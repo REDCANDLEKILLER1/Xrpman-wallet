@@ -870,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.3-xrpman-terminal2-no-splash-confirm';
+const APP_VERSION = 'v1.3.4-xrpman-terminal2-same-tab-open';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2224,17 +2224,23 @@ const Xaman = {
     return null;
   },
   showOverlay(p, label) {
-    const safe = (p.deepLink || '').replace(/'/g, "\\'");
+    this._deep = p.deepLink || '';
     const root = $('overlayRoot');
     root.innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Xaman.hideOverlay()">✕</button>
       <h2>APPROVE IN XAMAN</h2>
       <p class="note" style="text-align:center">Approve this <strong style="color:var(--neon)">${label}</strong> in Xaman. You'll be returned here automatically after signing.</p>
-      <button class="btn btn-buy" style="margin-top:12px" onclick="window.open('${safe}','_blank')">Open in Xaman</button>
+      <button class="btn btn-buy" style="margin-top:12px" onclick="Xaman.openSign()">Open in Xaman</button>
       ${p.qr ? `<div style="text-align:center;margin-top:12px"><img src="${p.qr}" style="width:170px;border-radius:10px;border:2px solid var(--neon)"><div class="note">Scan with another device</div></div>` : ''}
       <div class="spinner"></div>
       <div class="note" style="text-align:center;color:var(--yellow)">Waiting for approval…</div>
     </div></div>`;
+  },
+  // Navigate the CURRENT tab to Xaman (don't use window.open('_blank') — on Android that
+  // spawns a new context in the default browser, so the wallet returns to the wrong browser).
+  openSign() {
+    const url = this._deep; if (!url) return;
+    try { window.location.assign(url); } catch (e) { try { window.location.href = url; } catch (e2) { window.open(url, '_self'); } }
   },
   hideOverlay() { $('overlayRoot').innerHTML = ''; },
 
@@ -2577,7 +2583,7 @@ const Wallet = {
     el.innerHTML = keys.map(k => {
       const r = p[k];
       const label = r.label || r.txType || 'Signing request';
-      return `<div class="row"><span class="k">${label}</span><span class="v"><a href="${r.deepLink}" target="_blank">Open ↗</a></span></div>`;
+      return `<div class="row"><span class="k">${label}</span><span class="v"><a href="${r.deepLink}">Open ↗</a></span></div>`;
     }).join('');
   },
   hasTrustline() { return this._tokBal != null; },
