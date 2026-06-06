@@ -870,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.4-xrpman-terminal2-same-tab-open';
+const APP_VERSION = 'v1.3.5-xrpman-terminal2-return-to-chrome';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2148,8 +2148,23 @@ const Xaman = {
   clearPending(cid) { const p = this.pending(); delete p[cid]; lsSet('pending', p); Wallet.renderPending(); },
   newCid(prefix) { return (prefix || 'tx') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7); },
   returnUrl(cid) {
-    const u = location.origin + location.pathname + '?txid={txid}&cid=' + encodeURIComponent(cid);
-    return { web: u, app: u };
+    const https = location.origin + location.pathname + '?txid={txid}&cid=' + encodeURIComponent(cid);
+    try {
+      const ua = navigator.userAgent || '';
+      const androidChrome = /Android/i.test(ua) && /Chrome\//.test(ua)
+        && !/(EdgA|OPR|SamsungBrowser|Firefox|FxiOS|YaBrowser|UCBrowser|Brave)/i.test(ua);
+      if (androidChrome) {
+        // Android hands the wallet's https return to the phone's DEFAULT browser, which may not be
+        // the Chrome the user started in. Use an intent URL that targets Chrome specifically, with
+        // the plain https URL as a fallback if Chrome isn't installed. (Keep {txid} literal so the
+        // wallet still substitutes the signed tx hash.)
+        const fb = encodeURIComponent(https).replace(/%7B/g, '{').replace(/%7D/g, '}');
+        const intent = 'intent://' + location.host + location.pathname + '?txid={txid}&cid=' + encodeURIComponent(cid)
+          + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + fb + ';end';
+        return { web: intent, app: intent };
+      }
+    } catch (e) {}
+    return { web: https, app: https };
   },
 
   async create(txjson, { cid, label } = {}) {
