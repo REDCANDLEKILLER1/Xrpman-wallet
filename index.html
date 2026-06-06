@@ -160,7 +160,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .sheet .closex{position:absolute;right:16px;top:14px;background:none;border:none;color:var(--text-dim);font-size:1.3em}
 .confirm-line{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:.78em}
 .confirm-line .k{color:var(--text-dim)}.confirm-line .v{color:var(--text-bright);text-align:right;word-break:break-all;max-width:62%}
-.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2000;padding:11px 22px;font-family:'Orbitron',sans-serif;font-size:.72em;letter-spacing:1px;border:1px solid;border-radius:10px;backdrop-filter:blur(8px);max-width:90%;text-align:center}
+#toastWrap{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2000;display:flex;flex-direction:column;gap:8px;align-items:center;max-width:90%;pointer-events:none}
+.toast{pointer-events:auto;padding:11px 22px;font-family:'Orbitron',sans-serif;font-size:.72em;letter-spacing:1px;border:1px solid;border-radius:10px;backdrop-filter:blur(8px);max-width:100%;text-align:center}
 .toast.ok{background:rgba(0,40,0,.92);border-color:var(--neon);color:var(--neon)}
 .toast.err{background:rgba(40,0,0,.92);border-color:var(--red);color:var(--red)}
 .toast.work{background:rgba(40,30,0,.92);border-color:var(--yellow);color:var(--yellow)}
@@ -870,7 +871,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.2-xrpman-terminal2-ws-resolve';
+const APP_VERSION = 'v1.4.3-xrpman-terminal2-nextbtn-toasts-nodes';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -894,7 +895,7 @@ const CONFIG = {
     telegram: ''
   },
   about: 'RedCandleKiller is the name — $XRPMAN is the ticker. Powered by XMΣMΣ, a Ledger-born superhero shining light on the shadows, the true King of the Ledger.',
-  rpcNodes: ['wss://xrplcluster.com', 'wss://s1.ripple.com', 'wss://s2.ripple.com'],
+  rpcNodes: ['wss://xrplcluster.com', 'wss://xrpl.ws', 'wss://s1.ripple.com', 'wss://s2.ripple.com'],
 
   xamanProxyBase: 'https://setup-new--redcandlekiller.replit.app',
 
@@ -914,8 +915,13 @@ const now = () => Date.now();
 function lsGet(k, def) { try { const v = localStorage.getItem(VKEY + '_' + k); return v == null ? def : JSON.parse(v); } catch { return def; } }
 function lsSet(k, v) { try { localStorage.setItem(VKEY + '_' + k, JSON.stringify(v)); } catch {} }
 function toast(msg, type = 'ok', ms = 2600) {
+  let wrap = document.getElementById('toastWrap');
+  if (!wrap) { wrap = document.createElement('div'); wrap.id = 'toastWrap'; document.body.appendChild(wrap); }
+  // collapse exact duplicates that are already showing (avoids "submitted" over "submitted")
+  const dup = Array.from(wrap.children).find(c => c.textContent === msg);
+  if (dup) { dup.remove(); }
   const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg;
-  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+  wrap.appendChild(t); setTimeout(() => t.remove(), ms);
 }
 
 function curCode(c) {
@@ -1146,18 +1152,23 @@ const Diag = {
 };
 
 const XRPL = {
-  client: null, connecting: null,
+  client: null, connecting: null, _idx: 0,
+  _drop() { try { this.client && this.client.disconnect(); } catch (e) {} this.client = null; },
   async get() {
     if (this.client && this.client.isConnected()) return this.client;
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
       let lastErr;
-      for (const node of CONFIG.rpcNodes) {
+      const nodes = CONFIG.rpcNodes;
+      // start from the last good index so a node that just timed out isn't retried first
+      for (let k = 0; k < nodes.length; k++) {
+        const node = nodes[(this._idx + k) % nodes.length];
         try {
           DBG.info('XRPL connecting:', node);
-          const c = new xrpl.Client(node, { connectionTimeout: 12000, timeout: 25000 });
+          const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 20000 });
           await c.connect();
           DBG.info('✓ XRPL connected:', node);
+          this._idx = (this._idx + k) % nodes.length;
           this.client = c; this.connecting = null;
           return c;
         } catch (e) { lastErr = e; DBG.warn('XRPL node failed:', node, '·', e.message); }
@@ -1167,7 +1178,20 @@ const XRPL = {
     })();
     return this.connecting;
   },
-  async req(r) { const c = await this.get(); return c.request(r); }
+  // Retry once on a fresh node if a request fails/times out — public nodes are flaky and a
+  // connected-but-slow node would otherwise time out every request (the cause of balances
+  // needing 2-3 tries to load).
+  async req(r) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { const c = await this.get(); return await c.request(r); }
+      catch (e) {
+        DBG.warn('XRPL req failed (' + (r && r.command) + '), rotating node:', e.message);
+        this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;   // advance to a different node
+        this._drop();
+        if (attempt === 1) throw e;
+      }
+    }
+  }
 };
 
 const MarketData = {
@@ -2157,12 +2181,14 @@ const Xaman = {
     }
     let resp;
     try {
-      // Match the proven-working app exactly: send only { txjson }. No return_url (the OS would
-      // route an https return to the default browser), no options/custom_meta. We keep this tab
-      // alive and poll — opening Xaman via window.open never navigates this tab away.
+      // return_url gives the user a one-tap "Next" button in Xaman to come straight back to the
+      // app (huge for first-time users). The {txid} placeholder is filled in by Xaman. Resolution
+      // itself never depends on this — the alive tab finishes via the WebSocket/poll regardless of
+      // where the return lands — so it's pure convenience and safe to include.
+      const ret = location.origin + location.pathname + '?cid=' + encodeURIComponent(cid) + '&txid={txid}';
       resp = await fetch(this.base() + '/api/payload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ txjson })
+        body: JSON.stringify({ txjson, options: { return_url: { web: ret, app: ret } } })
       });
     } catch (netErr) {
       const msg = 'Cannot reach the Xaman proxy at ' + this.base() + '/api/payload (' + netErr.message + '). Check CONFIG.xamanProxyBase / the Replit proxy is awake.';
@@ -2185,6 +2211,9 @@ const Xaman = {
     const p = await this.create(txjson, { cid, label });
     this.showOverlay(p, label || txjson.TransactionType);
     const setWait = t => { const el = $('xWait'); if (el) el.textContent = t; };
+    // Claim this request so the focus/resume path won't ALSO resolve it (avoids double toasts).
+    this._awaiting = this._awaiting || {}; this._done = this._done || {};
+    if (p.cid) this._awaiting[p.cid] = 1;
 
     // Resolve from EITHER of two independent channels so we never depend on the proxy alone:
     //  1) the Xaman WebSocket (refs.websocket_status) — a direct connection to xumm.app with no
@@ -2235,6 +2264,7 @@ const Xaman = {
       try { const s = await this.status(p.uuid); if (s?.response?.account) result.account = s.response.account; } catch (e) {}
     }
     this.hideOverlay();
+    if (p.cid && (result.signed || result.rejected)) this._done[p.cid] = 1;   // focus/resume won't re-toast
     const rec = this.pending()[p.cid];
     if (rec) { rec.resolved = true; rec.signed = result.signed; rec.txid = result.txid; this.savePending(p.cid, rec); }
     if (result.signed) {
@@ -2243,6 +2273,7 @@ const Xaman = {
     } else if (result.rejected) {
       this.clearPending(p.cid);
     }
+    if (p.cid) delete this._awaiting[p.cid];
     return result;
   },
   async verifyLedger(txid) {
@@ -2330,6 +2361,8 @@ const Xaman = {
     history.replaceState(null, '', location.pathname + location.hash);
     lsSet('signReturnGrace', 0);   // grace window already honored by Lock.init on this boot
     if (txid === '{txid}') txid = '';
+    this._awaiting = this._awaiting || {}; this._done = this._done || {};
+    if (cid && (this._awaiting[cid] || this._done[cid])) return;   // live tab already resolving it
     if (!cid) { if (txid) this.verifyLedger(txid); return; }
     const rec = this.pending()[cid];
     if (rec && rec.uuid) {
@@ -2347,7 +2380,9 @@ const Xaman = {
   watchFocus() {
     const recheck = () => {
       const p = this.pending();
+      this._awaiting = this._awaiting || {}; this._done = this._done || {};
       Object.values(p).forEach(rec => {
+        if (this._awaiting[rec.cid] || this._done[rec.cid]) return;   // signAndWait owns this one
         if (rec.uuid && !rec.resolved) this.status(rec.uuid).then(s => {
           if (!s) return;
           if (s.meta?.signed) this._resolveSigned(rec.cid, s, '');
