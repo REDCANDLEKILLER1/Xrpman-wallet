@@ -870,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.6-xrpman-terminal2-stay-in-tab';
+const APP_VERSION = 'v1.4.0-xrpman-terminal2-newtab-sign';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2157,16 +2157,12 @@ const Xaman = {
     }
     let resp;
     try {
+      // Match the proven-working app exactly: send only { txjson }. No return_url (the OS would
+      // route an https return to the default browser), no options/custom_meta. We keep this tab
+      // alive and poll — opening Xaman via window.open never navigates this tab away.
       resp = await fetch(this.base() + '/api/payload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          txjson,
-          // No return_url on purpose: an https return is routed by the OS to the DEFAULT browser,
-          // not the one the user started in. We keep the originating tab alive and finish there
-          // when the user comes back (Back button / app switcher) — works on any browser/OS.
-          options: { expire: 120 },
-          custom_meta: { identifier: cid, blob: { cid } }
-        })
+        body: JSON.stringify({ txjson })
       });
     } catch (netErr) {
       const msg = 'Cannot reach the Xaman proxy at ' + this.base() + '/api/payload (' + netErr.message + '). Check CONFIG.xamanProxyBase / the Replit proxy is awake.';
@@ -2227,7 +2223,7 @@ const Xaman = {
     root.innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Xaman.hideOverlay()">✕</button>
       <h2>APPROVE IN XAMAN</h2>
-      <p class="note" style="text-align:center">Approve this <strong style="color:var(--neon)">${label}</strong> in Xaman, then come back to <b>this</b> browser — tap <b>Back</b> or use your app switcher. It finishes here automatically.</p>
+      <p class="note" style="text-align:center">Tap <b>Open in Xaman</b> and approve this <strong style="color:var(--neon)">${label}</strong>. Then switch back to <b>this</b> tab — it confirms here automatically. (Keep this tab open.)</p>
       <button class="btn btn-buy" style="margin-top:12px" onclick="Xaman.openSign()">Open in Xaman</button>
       ${p.qr ? `<div style="text-align:center;margin-top:12px"><img src="${p.qr}" style="width:170px;border-radius:10px;border:2px solid var(--neon)"><div class="note">Or scan with another device</div></div>` : ''}
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Xaman.recoverAll()">I've approved — check now</button>
@@ -2235,15 +2231,14 @@ const Xaman = {
       <div class="note" style="text-align:center;color:var(--yellow)">Waiting for approval…</div>
     </div></div>`;
   },
-  // Open Xaman from the CURRENT tab so we never spawn a new context in another browser. On mobile
-  // the OS intercepts the deeplink and opens the Xaman app while this tab stays alive in the
-  // background; the user returns here with Back. On desktop, open a new tab so this one keeps
-  // polling (desktop usually signs via the QR on a phone).
+  // Open Xaman WITHOUT navigating this tab away — that's the whole point. window.open keeps the
+  // app tab alive (and its signAndWait poll running) while the OS surfaces Xaman: on Chrome the
+  // deeplink opens the wallet app directly; on Edge/others it opens a xumm tab to launch from.
+  // Either way this tab stays put and resolves on return. (Do NOT use location.assign — it
+  // replaces this tab and kills the poll.)
   openSign() {
     const url = this._deep; if (!url) return;
-    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-    if (mobile) { try { window.location.assign(url); } catch (e) { window.open(url, '_self'); } }
-    else { window.open(url, '_blank'); }
+    window.open(url, '_blank');
   },
   hideOverlay() { $('overlayRoot').innerHTML = ''; },
 
