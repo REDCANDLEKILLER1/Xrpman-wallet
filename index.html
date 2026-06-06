@@ -870,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.0-xrpman-terminal2-newtab-sign';
+const APP_VERSION = 'v1.4.1-xrpman-terminal2-poll-resilient';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2185,9 +2185,14 @@ const Xaman = {
     const p = await this.create(txjson, { cid, label });
     this.showOverlay(p, label || txjson.TransactionType);
     let result = { signed: false };
+    let fails = 0;
+    const setWait = t => { const el = $('xWait'); if (el) el.textContent = t; };
     for (let i = 0; i < 80; i++) {
       await new Promise(r => setTimeout(r, 3000));
-      let s; try { s = await this.status(p.uuid); } catch { continue; }
+      let s;
+      try { s = await this.status(p.uuid); }
+      catch (e) { fails++; DBG.warn('Xaman poll: status fetch failed (will retry):', e.message); if (fails >= 2) setWait('Reconnecting… keep this tab open'); continue; }
+      if (fails) { fails = 0; setWait('Waiting for approval…'); }
       if (!s) continue;
       if (s.meta?.signed === true) { result = { signed: true, txid: s.response?.txid, account: s.response?.account, hex: s.response?.hex }; break; }
       if (s.meta?.signed === false && s.meta?.resolved) { result = { signed: false, rejected: true }; break; }
@@ -2228,7 +2233,7 @@ const Xaman = {
       ${p.qr ? `<div style="text-align:center;margin-top:12px"><img src="${p.qr}" style="width:170px;border-radius:10px;border:2px solid var(--neon)"><div class="note">Or scan with another device</div></div>` : ''}
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Xaman.recoverAll()">I've approved — check now</button>
       <div class="spinner"></div>
-      <div class="note" style="text-align:center;color:var(--yellow)">Waiting for approval…</div>
+      <div id="xWait" class="note" style="text-align:center;color:var(--yellow)">Waiting for approval…</div>
     </div></div>`;
   },
   // Open Xaman WITHOUT navigating this tab away — that's the whole point. window.open keeps the
@@ -2296,7 +2301,7 @@ const Xaman = {
         if (!s) return;
         if (s.meta?.signed) this._resolveSigned(cid, s, txid);
         else if (s.meta?.resolved) this.clearPending(cid);
-      });
+      }).catch(e => DBG.warn('consumeReturn status failed:', e.message));
     } else if (txid) {
       this.verifyLedger(txid);
     }
@@ -2310,7 +2315,7 @@ const Xaman = {
           if (!s) return;
           if (s.meta?.signed) this._resolveSigned(rec.cid, s, '');
           else if (s.meta?.resolved) this.clearPending(rec.cid);
-        });
+        }).catch(e => DBG.warn('focus recheck status failed (transient):', e.message));
       });
     };
     document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(); });
