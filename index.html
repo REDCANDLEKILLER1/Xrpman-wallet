@@ -6,9 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#00FF00">
 <title>XRPMan Token Terminal — $XRPMAN</title>
-<!-- Returning from a wallet signing round-trip: mark the boot BEFORE first paint so the
-     splash screen never flashes — we resume straight into the app instead. -->
-<script>try{if(/[?&](cid|txid)=/.test(location.search||'')){document.documentElement.classList.add('sign-return')}}catch(e){}</script>
+<!-- If we just stepped out to a wallet to sign (grace flag set on the way out), mark the boot
+     BEFORE first paint so the splash never flashes when the OS reloads this tab on return. -->
+<script>try{var _g=JSON.parse(localStorage.getItem('xrpman_terminal_signReturnGrace')||'0');if(_g&&(Date.now()-_g)<600000){document.documentElement.classList.add('sign-return')}}catch(e){}</script>
 <style>html.sign-return #splash-screen{display:none!important}</style>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/xrpl@2.14.0/build/xrpl-latest-min.js"></script>
@@ -870,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.5-xrpman-terminal2-return-to-chrome';
+const APP_VERSION = 'v1.3.6-xrpman-terminal2-stay-in-tab';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2147,26 +2147,6 @@ const Xaman = {
   savePending(cid, rec) { const p = this.pending(); p[cid] = rec; lsSet('pending', p); Wallet.renderPending(); },
   clearPending(cid) { const p = this.pending(); delete p[cid]; lsSet('pending', p); Wallet.renderPending(); },
   newCid(prefix) { return (prefix || 'tx') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7); },
-  returnUrl(cid) {
-    const https = location.origin + location.pathname + '?txid={txid}&cid=' + encodeURIComponent(cid);
-    try {
-      const ua = navigator.userAgent || '';
-      const androidChrome = /Android/i.test(ua) && /Chrome\//.test(ua)
-        && !/(EdgA|OPR|SamsungBrowser|Firefox|FxiOS|YaBrowser|UCBrowser|Brave)/i.test(ua);
-      if (androidChrome) {
-        // Android hands the wallet's https return to the phone's DEFAULT browser, which may not be
-        // the Chrome the user started in. Use an intent URL that targets Chrome specifically, with
-        // the plain https URL as a fallback if Chrome isn't installed. (Keep {txid} literal so the
-        // wallet still substitutes the signed tx hash.)
-        const fb = encodeURIComponent(https).replace(/%7B/g, '{').replace(/%7D/g, '}');
-        const intent = 'intent://' + location.host + location.pathname + '?txid={txid}&cid=' + encodeURIComponent(cid)
-          + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + fb + ';end';
-        return { web: intent, app: intent };
-      }
-    } catch (e) {}
-    return { web: https, app: https };
-  },
-
   async create(txjson, { cid, label } = {}) {
     cid = cid || this.newCid();
     lsSet('signReturnGrace', Date.now());   // stepping out to Xaman — skip the re-lock when we return
@@ -2181,7 +2161,10 @@ const Xaman = {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           txjson,
-          options: { expire: 120, return_url: this.returnUrl(cid) },
+          // No return_url on purpose: an https return is routed by the OS to the DEFAULT browser,
+          // not the one the user started in. We keep the originating tab alive and finish there
+          // when the user comes back (Back button / app switcher) — works on any browser/OS.
+          options: { expire: 120 },
           custom_meta: { identifier: cid, blob: { cid } }
         })
       });
@@ -2244,18 +2227,23 @@ const Xaman = {
     root.innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Xaman.hideOverlay()">✕</button>
       <h2>APPROVE IN XAMAN</h2>
-      <p class="note" style="text-align:center">Approve this <strong style="color:var(--neon)">${label}</strong> in Xaman. You'll be returned here automatically after signing.</p>
+      <p class="note" style="text-align:center">Approve this <strong style="color:var(--neon)">${label}</strong> in Xaman, then come back to <b>this</b> browser — tap <b>Back</b> or use your app switcher. It finishes here automatically.</p>
       <button class="btn btn-buy" style="margin-top:12px" onclick="Xaman.openSign()">Open in Xaman</button>
-      ${p.qr ? `<div style="text-align:center;margin-top:12px"><img src="${p.qr}" style="width:170px;border-radius:10px;border:2px solid var(--neon)"><div class="note">Scan with another device</div></div>` : ''}
+      ${p.qr ? `<div style="text-align:center;margin-top:12px"><img src="${p.qr}" style="width:170px;border-radius:10px;border:2px solid var(--neon)"><div class="note">Or scan with another device</div></div>` : ''}
+      <button class="btn btn-ghost" style="margin-top:8px" onclick="Xaman.recoverAll()">I've approved — check now</button>
       <div class="spinner"></div>
       <div class="note" style="text-align:center;color:var(--yellow)">Waiting for approval…</div>
     </div></div>`;
   },
-  // Navigate the CURRENT tab to Xaman (don't use window.open('_blank') — on Android that
-  // spawns a new context in the default browser, so the wallet returns to the wrong browser).
+  // Open Xaman from the CURRENT tab so we never spawn a new context in another browser. On mobile
+  // the OS intercepts the deeplink and opens the Xaman app while this tab stays alive in the
+  // background; the user returns here with Back. On desktop, open a new tab so this one keeps
+  // polling (desktop usually signs via the QR on a phone).
   openSign() {
     const url = this._deep; if (!url) return;
-    try { window.location.assign(url); } catch (e) { try { window.location.href = url; } catch (e2) { window.open(url, '_self'); } }
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    if (mobile) { try { window.location.assign(url); } catch (e) { window.open(url, '_self'); } }
+    else { window.open(url, '_blank'); }
   },
   hideOverlay() { $('overlayRoot').innerHTML = ''; },
 
@@ -2274,6 +2262,8 @@ const Xaman = {
     const label = rec.label || rec.txType || 'Transaction';
     const isTrade = /^(buy|sell)_/.test(cid || '');
     this.clearPending(cid);
+    this.hideOverlay();
+    lsSet('signReturnGrace', 0);   // resolved — let normal splash/lock resume on later opens
     if (id) {
       this.verifyLedger(id).then(ok => {
         if (ok) toast('✅ ' + label + ' successful', 'ok', 6000);
@@ -2333,16 +2323,28 @@ const Xaman = {
     window.addEventListener('pageshow', recheck);
   },
   async recoverAll() {
-    const p = this.pending(); const keys = Object.keys(p);
+    const p = this.pending(); const keys = Object.keys(p).filter(k => p[k] && p[k].uuid && !p[k].resolved);
     if (!keys.length) { toast('No pending sessions', 'work'); return; }
     toast('Re-checking ' + keys.length + ' session(s)…', 'work');
     for (const cid of keys) {
-      const rec = p[cid]; if (!rec.uuid) continue;
-      const s = await this.status(rec.uuid);
-      if (s?.meta?.signed && s.response?.txid) { await this.verifyLedger(s.response.txid); this.clearPending(cid); }
+      const s = await this.status(this.pending()[cid].uuid);
+      if (s?.meta?.signed) this._resolveSigned(cid, s, '');
       else if (s?.meta?.resolved) this.clearPending(cid);
     }
-    Wallet.refresh();
+  },
+  // Boot-time resume: if this browser has an unresolved sign request (e.g. the tab was killed
+  // while the user was in the wallet) finish it now — no return_url or URL params needed.
+  resumePending() {
+    const p = this.pending();
+    const keys = Object.keys(p).filter(k => p[k] && p[k].uuid && !p[k].resolved);
+    if (!keys.length) { lsSet('signReturnGrace', 0); return; }
+    keys.forEach(cid => {
+      this.status(p[cid].uuid).then(s => {
+        if (!s) return;
+        if (s.meta?.signed) this._resolveSigned(cid, s, '');
+        else if (s.meta?.resolved) this.clearPending(cid);
+      });
+    });
   }
 };
 
@@ -3288,13 +3290,12 @@ const Lock = {
     const st = lsGet('lockstate', { enabled: false, locked: false });
     // security: if a lock is configured, RE-LOCK on every app open (don't trust the last saved locked flag)
     this.locked = !!st.enabled;
-    // …except when returning from a wallet signing round-trip: the user unlocked
-    // moments ago to start it, and Xaman returns via a fresh page load. Honor a
-    // short grace window so they land back in the app instead of the lock screen.
-    const isSignReturn = /[?&](cid|txid)=/.test(location.search || '');
+    // …except when returning from a wallet signing round-trip: the user unlocked moments ago to
+    // start it. The grace flag (set when we stepped out to the wallet) signals that — so they
+    // land back in the app instead of the lock screen, on any browser, with or without a reload.
     const grace = lsGet('signReturnGrace', 0);
     const fresh = grace && (Date.now() - grace < 10 * 60 * 1000);
-    if (this.locked && isSignReturn && fresh) {
+    if (this.locked && fresh) {
       this.locked = false; st.locked = false; this.saveState(st); this.applyLocked(false);
       $('lockBtn').classList.toggle('on', st.enabled);
       return;
@@ -3650,7 +3651,7 @@ async function bootInner() {
   applyTokenChrome();
 
   Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init();
-  Xaman.consumeReturn(); Xaman.watchFocus();
+  Xaman.consumeReturn(); Xaman.resumePending(); Xaman.watchFocus();
   Swap.setMode('buy');
   Wallet.renderPending();
 
