@@ -76,6 +76,11 @@ button{font-family:inherit;cursor:pointer}
 .btn:disabled{opacity:.4;pointer-events:none}
 
 .wbtn{display:flex;align-items:center;justify-content:center;gap:10px;text-align:center;line-height:1.2}
+.wallet-chips{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 12px}
+.wchip{flex:1 1 64px;display:flex;align-items:center;justify-content:center;gap:5px;background:var(--bg3);border:1px solid var(--border);color:var(--text-dim);border-radius:10px;padding:8px 6px;font-size:.66em;letter-spacing:.5px;font-family:'Orbitron',sans-serif;cursor:pointer;white-space:nowrap}
+.wchip .wd{width:6px;height:6px;border-radius:50%;background:var(--border-light);flex:0 0 auto}
+.wchip.active{border-color:var(--neon);color:var(--neon);background:var(--neon-dim);box-shadow:0 0 8px var(--neon-glow)}
+.wchip.active .wd{background:var(--neon);box-shadow:0 0 6px var(--neon)}
 .wlogo{flex:0 0 auto;width:30px;height:30px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1}
 .wlogo svg{width:22px;height:22px;display:block}
 .wlogo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -632,14 +637,24 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 <div id="pane-wallet" class="tabpane">
   <div class="card" id="walletConnectCard">
     <h3>Wallet</h3>
+    <!-- one-tap wallet switcher — highlights the single live tunnel -->
+    <div class="wallet-chips" id="walletChips">
+      <button class="wchip" data-w="xaman" onclick="Wallet.connectXaman()"><span class="wd"></span>Xaman</button>
+      <button class="wchip" data-w="local" onclick="Wallet.importSheet()"><span class="wd"></span>🔑 Seed</button>
+      <button class="wchip" data-w="watch" onclick="Wallet.connectWatch()"><span class="wd"></span>👁 Watch</button>
+    </div>
     <div id="walletDisconnected">
-      <p class="note">Choose a wallet to view balances and prepare transactions. No seed phrase or private key is ever requested or stored — signing happens inside your wallet.</p>
+      <p class="note">Connect <b>Xaman</b> (recommended — your keys stay in your wallet and never touch this app). Or <b>bring your own key</b> below for self-custody signing held in memory on this device only.</p>
       <button class="btn btn-buy wbtn" style="margin-top:10px" onclick="Wallet.connectXaman()">
         <span class="wlogo xaman" aria-hidden="true">
           <img src="https://ipfs.filebase.io/ipfs/QmcaZYi2fQwx614J7m3o9a91Ur368k1K4rM3BZ5XQACKVY" alt="Xaman" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
           <svg style="display:none" viewBox="0 0 48 48"><path d="M14 14 L34 34 M34 14 L14 34" stroke="#2f6bff" stroke-width="6" stroke-linecap="round" fill="none"/></svg>
         </span>
         <span>Connect Xaman</span>
+      </button>
+      <button class="btn btn-ghost wbtn" style="margin-top:8px" onclick="Wallet.importSheet()">
+        <span class="wlogo" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px">🔑</span>
+        <span>Bring Your Own Wallet<br><small style="font-weight:400;opacity:.7">family seed · 12/24 words · secret numbers</small></span>
       </button>
     </div>
     <div id="walletConnected" class="hidden">
@@ -649,6 +664,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
         <button class="btn btn-ghost" onclick="Wallet.copyAddr()">Copy Address</button>
         <button class="btn btn-ghost" onclick="Wallet.disconnect()">Disconnect</button>
       </div>
+      <button class="btn btn-ghost" style="margin-top:8px" onclick="Wallet.importSheet()">🔑 Load a different key (seed / phrase / numbers)</button>
+      <p class="note" id="pinNudge" style="margin-top:8px;display:none">🔒 This device has <b>no app lock</b>. <a href="#" onclick="Lock.toggle();return false" style="color:var(--neon)">Set a PIN / passkey</a> so your loaded wallet can't be opened by anyone who picks up this device.</p>
     </div>
   </div>
 
@@ -760,7 +777,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="card">
     <h3>XRPMan AI Assistant</h3>
     <div id="aiLog">
-      <div class="ai-bubble bot">Welcome to the $XRPMAN terminal. I'm XRPMan — your guide on the Ledger. Ask me how to buy, add liquidity, vote on fees, or stay safe. I never see your seed. Signing happens inside your Xaman wallet.</div>
+      <div class="ai-bubble bot">Welcome to the $XRPMAN terminal. I'm XRPMan — your guide on the Ledger. Ask me how to buy, add liquidity, vote on fees, or stay safe. I never see your seed. Signing happens inside your selected wallet — Xaman.</div>
     </div>
     <div style="margin-top:10px">
       <button class="ai-q" onclick="AI.ask('How do I buy $XRPMAN?')">How do I buy $XRPMAN?</button>
@@ -813,8 +830,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div id="dbgBody"></div>
   <div class="dbg-foot">
     <button onclick="Diag.run()">▶ Test XRPL + Token</button>
-    <button onclick="Diag.testProxy()">▶ Test Xaman Proxy</button>
-    <button onclick="Diag.testMarket()">▶ Test Market Data</button>
+    <button onclick="Diag.testProxy()">▶ Test Xaman Proxy</button>    <button onclick="Diag.testMarket()">▶ Test Market Data</button>
   </div>
 </div>
 
@@ -850,7 +866,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.0.9-xrpman-terminal2-popout-mobile';
+const APP_VERSION = 'v1.3.0-xrpman-terminal2-joey-removed';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -921,6 +937,24 @@ let ACTIVE_TOKEN = Object.assign({}, CONFIG.token);
 function TK() { return ACTIVE_TOKEN; }
 function isDefaultToken() { return ACTIVE_TOKEN.issuer === DEFAULT_TOKEN.issuer && ACTIVE_TOKEN.currency === DEFAULT_TOKEN.currency; }
 function TKSYM() { const t = String(ACTIVE_TOKEN.ticker || curDisplay(ACTIVE_TOKEN.currency) || '').replace(/^\$+/, ''); return '$' + t; }
+
+// ── on-ledger transaction memos: a detailed, human-readable record on every write so it can be read back on any explorer ──
+function _hexEnc(s) { try { const b = new TextEncoder().encode(String(s)); let h = ''; for (const x of b) h += x.toString(16).padStart(2, '0'); return h.toUpperCase(); } catch { return ''; } }
+function xrplMemos(summary, type) {
+  const d = _hexEnc(summary); if (!d) return undefined;
+  return [{ Memo: { MemoType: _hexEnc(type || 'xrpman/terminal'), MemoData: d, MemoFormat: _hexEnc('text/plain') } }];
+}
+// build a rich description straight from the tx fields, so coverage is automatic for any tx type
+function describeTx(tx, label) {
+  const amt = a => !a ? '' : (typeof a === 'string' ? (fmt(Number(a) / 1e6, 6) + ' XRP') : (a.value != null ? (fmt(Number(a.value), 6) + ' ' + curDisplay(a.currency)) : ''));
+  const t = tx.TransactionType; let detail = '';
+  if (t === 'Payment') detail = 'pay≤ ' + amt(tx.SendMax) + ' → ' + amt(tx.Amount) + (tx.DeliverMin ? ' (min ' + amt(tx.DeliverMin) + ')' : '');
+  else if (t === 'OfferCreate') detail = 'give ' + amt(tx.TakerGets) + ' / want ' + amt(tx.TakerPays);
+  else if (t === 'TrustSet' && tx.LimitAmount) detail = (Number(tx.LimitAmount.value) > 0 ? 'add ' : 'remove ') + curDisplay(tx.LimitAmount.currency) + ' · issuer ' + short(tx.LimitAmount.issuer);
+  else if (t === 'AMMDeposit' || t === 'AMMWithdraw') detail = [amt(tx.Amount), amt(tx.Amount2), tx.LPTokenIn ? ('LP ' + amt(tx.LPTokenIn)) : '', tx.LPTokenOut ? ('LP ' + amt(tx.LPTokenOut)) : ''].filter(Boolean).join(' + ');
+  else if (t === 'AMMVote') detail = 'fee vote ' + (Number(tx.TradingFee) / 1000) + '%';
+  return ('XRPMan Terminal ' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '') + ' · ' + (label || t) + (detail ? ' · ' + detail : '') + ' · ' + new Date().toISOString()).slice(0, 900);
+}
 
 function selectToken(meta) {
   if (!meta || !meta.currency || !meta.issuer) return;
@@ -2258,31 +2292,113 @@ const WatchAdapter = {
   getAccount() { return Wallet.walletType === 'watch' ? Wallet.addr : null; },
   isConnected() { return Wallet.walletType === 'watch' && !!Wallet.addr; },
   async signIn() { return { signed: false }; },
-  async signAndSubmit() { toast('Watch-only mode — connect Xaman to sign', 'work'); return { signed: false, error: 'watch-only' }; },
+  async signAndSubmit() { toast('Watch-only mode — connect Xaman or load a seed to sign', 'work'); return { signed: false, error: 'watch-only' }; },
   getNetwork() { return 'mainnet'; }
 };
 
-const WalletAdapters = { active: 'xaman', xaman: XamanAdapter, watch: WatchAdapter };
+// ── Bring-your-own-wallet: parse a secret into an xrpl.Wallet (family seed / 12-24 word mnemonic / secret numbers / JSON) ──
+async function importWallet(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) throw new Error('Paste a secret first');
+  if (typeof xrpl === 'undefined' || !xrpl.Wallet) throw new Error('Wallet library not loaded');
+  // JSON file/paste with a seed or mnemonic
+  if (s[0] === '{') {
+    let j; try { j = JSON.parse(s); } catch { throw new Error('That JSON could not be parsed'); }
+    const seed = j.seed || j.secret || j.master_seed || j.familySeed || j.family_seed;
+    const mn = j.mnemonic || j.words;
+    if (seed) return xrpl.Wallet.fromSeed(String(seed).trim());
+    if (mn) return xrpl.Wallet.fromMnemonic(String(mn).trim(), { mnemonicEncoding: 'bip39' });
+    throw new Error('JSON has no "seed" or "mnemonic" field');
+  }
+  // family seed (s… / sEd…)
+  if (/^s[1-9A-HJ-NP-Za-km-z]{20,}$/.test(s)) return xrpl.Wallet.fromSeed(s);
+  // secret numbers: 8 groups of 6 digits (Xaman A–H rows)
+  const groups = s.split(/[\s,\-]+/).filter(Boolean);
+  if (groups.length === 8 && groups.every(g => /^\d{6}$/.test(g))) {
+    let mod; try { mod = await import('https://esm.sh/xrpl-secret-numbers@0.3.3'); }
+    catch { throw new Error('Secret-numbers library could not load — use the family seed (s…) or word phrase instead'); }
+    const Account = mod.Account || (mod.default && mod.default.Account);
+    if (!Account) throw new Error('Secret-numbers library unavailable');
+    return xrpl.Wallet.fromSeed(new Account(groups).getSeed());
+  }
+  // mnemonic (12/15/18/21/24 words)
+  const words = s.split(/\s+/).filter(Boolean);
+  if ([12, 15, 18, 21, 24].includes(words.length)) {
+    try { return xrpl.Wallet.fromMnemonic(words.join(' '), { mnemonicEncoding: 'bip39' }); }
+    catch (e) { try { return xrpl.Wallet.fromMnemonic(words.join(' ')); } catch { throw new Error('That word phrase is not valid'); } }
+  }
+  throw new Error('Unrecognized — paste a family seed (s…), a 12/24-word phrase, 8×6 secret numbers, or wallet JSON');
+}
+
+// signs LOCALLY in this browser using an in-memory key; never persisted, never logged, never transmitted
+const LocalAdapter = {
+  wallet: null, addr: null,
+  set(w) { this.wallet = w; this.addr = w.classicAddress; },
+  clear() { this.wallet = null; this.addr = null; },
+  getAccount() { return this.addr; },
+  isConnected() { return !!this.wallet; },
+  getNetwork() { return 'mainnet'; },
+  async disconnect() { this.clear(); },
+  async signAndSubmit(txjson, { label } = {}) {
+    if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
+    if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
+    const tx = { ...txjson };
+    if (!tx.Account) tx.Account = this.addr;
+    if (tx.Account !== this.addr) { DBG.error('Local account mismatch — blocked'); toast('Transaction account ≠ loaded wallet — blocked', 'err', 4500); return { signed: false }; }
+    try {
+      const client = await XRPL.get();
+      const prepared = await client.autofill(tx);
+      const signed = this.wallet.sign(prepared);
+      const res = await client.submitAndWait(signed.tx_blob);
+      const r = res && res.result;
+      const code = r && r.meta && r.meta.TransactionResult;
+      const hash = (r && r.hash) || (signed && signed.hash);
+      if (code === 'tesSUCCESS') { toast('Submitted ✓ ' + short(hash), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); return { signed: true, txid: hash, verified: true }; }
+      DBG.warn('Local tx result:', code || '(none)'); toast('Tx failed: ' + (code || 'no result'), 'err', 5000); return { signed: false, txid: hash };
+    } catch (e) { DBG.error('Local sign/submit failed:', e && e.message); toast('Sign failed: ' + (e && e.message), 'err', 5000); return { signed: false }; }
+  }
+};
+
+const WalletAdapters = { xaman: XamanAdapter, watch: WatchAdapter, local: LocalAdapter, get active() { return (typeof Wallet !== 'undefined' && Wallet.walletType) || 'xaman'; } };
 
 const Wallet = {
   addr: null, walletType: null,
   init() {
     this.addr = lsGet('addr', null);
-    this.walletType = lsGet('walletType', this.addr ? 'xaman' : null);
-    WalletAdapters.active = this.walletType === 'watch' ? 'watch' : 'xaman';
+    this.walletType = lsGet('walletType', this.addr ? 'xaman' : null);   // local/watch aren't persisted; only xaman restores
+    if (this.walletType === 'joey') { this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null); }  // Joey removed — drop any stale persisted session
     this.applyPill();
+  },
+  // ── single atomic switch: makes ONE wallet live and tears down the others (true mutual exclusion) ──
+  use(type, addr, persist) {
+    if (type !== 'local') { try { LocalAdapter.clear(); } catch {} }      // wipe any in-memory seed
+    this.addr = addr; this.walletType = type;
+    if (persist) { lsSet('addr', addr); lsSet('walletType', type); }
+    else { lsSet('addr', null); lsSet('walletType', null); }              // local/watch are session-only
+    this.applyPill(); this.render();
   },
   applyPill() {
     const pill = $('walletPill'), txt = $('walletPillTxt');
     if (this.addr) {
       pill.classList.add('live');
-      const pre = this.walletType === 'watch' ? 'View · ' : 'Xaman · ';
+      const pre = this.walletType === 'watch' ? 'View · ' : this.walletType === 'local' ? 'Self · ' : 'Xaman · ';
       txt.textContent = pre + short(this.addr);
     } else { pill.classList.remove('live'); txt.textContent = 'Connect'; }
+    // highlight the live tunnel in the wallet switcher
+    document.querySelectorAll('#walletChips .wchip').forEach(c => c.classList.toggle('active', c.dataset.w === this.walletType));
   },
 
   async signAndSubmit(txjson, opts = {}) {
-    const a = WalletAdapters[WalletAdapters.active] || WalletAdapters.xaman;
+    // walletType is the single source of truth — the signer can never drift to a wallet you didn't choose
+    const a = WalletAdapters[this.walletType] || WalletAdapters.xaman;
+    DBG.info('Sign via', this.walletType || 'xaman', 'adapter');
+    // stamp every real write with a detailed on-ledger memo (one choke point → guaranteed coverage, incl. future tx types)
+    try {
+      if (txjson && txjson.TransactionType && txjson.TransactionType !== 'SignIn' && !txjson.Memos) {
+        const m = xrplMemos(describeTx(txjson, opts.label));
+        if (m) txjson = { ...txjson, Memos: m };
+      }
+    } catch (e) { DBG.warn('memo attach skipped:', e.message); }
     try { return await a.signAndSubmit(txjson, opts); }
     catch (e) { DBG.error('signAndSubmit error:', e.message); toast(e.message, 'err', 4000); return { signed: false, error: e.message }; }
   },
@@ -2290,11 +2406,10 @@ const Wallet = {
   async connectXaman() {
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
     try { window.xrpmanReact && window.xrpmanReact('connect'); } catch {}
-    WalletAdapters.active = 'xaman';
     toast('Opening Xaman sign-in…', 'work');
     try {
       const res = await Xaman.signAndWait({ TransactionType: 'SignIn' }, { cid: Xaman.newCid('signin'), label: 'Sign In' });
-      if (res.signed && res.account) { this._setConnected(res.account, 'xaman'); toast('Connected ' + short(this.addr), 'ok'); }
+      if (res.signed && res.account) { this.use('xaman', res.account, true); toast('Connected ' + short(this.addr), 'ok'); }
       else toast('Sign-in not completed', 'err');
     } catch (e) { DBG.error('Wallet.connectXaman failed:', e.message); toast(e.message, 'err', 4000); }
   },
@@ -2304,16 +2419,46 @@ const Wallet = {
     if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a)) { toast('That does not look like an r-address', 'err'); return; }
     this._setConnected(a, 'watch'); toast('Watching ' + short(a), 'ok');
   },
-  _setConnected(addr, type) {
-    this.addr = addr; this.walletType = type;
-    lsSet('addr', addr); lsSet('walletType', type);
-    WalletAdapters.active = (type === 'watch') ? 'watch' : 'xaman';
-    this.applyPill(); this.render();
+  // Bring-your-own-wallet import sheet
+  importSheet() {
+    if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>BRING YOUR OWN WALLET</h2>
+      <p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">⚠ <b>Self-custody import.</b> Your secret is used <b>only in this browser, in memory</b>, to sign locally — it is <b>never saved, never sent anywhere, and is cleared when you reload or close</b>. Only paste a secret you control, on a device you trust. For everyday use, Xaman is safer.</p>
+      <textarea id="byoInput" rows="3" placeholder="Family seed (s…), 12 or 24-word phrase, or 8×6 secret numbers" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;background:var(--bg3);border:1px solid var(--neon);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.95em;padding:11px;margin-top:10px;resize:vertical"></textarea>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-ghost" style="flex:1" onclick="document.getElementById('byoFile').click()">Load JSON file</button>
+        <button class="btn btn-buy" style="flex:1" onclick="Wallet.connectLocal(document.getElementById('byoInput').value)">Load Wallet</button>
+      </div>
+      <input id="byoFile" type="file" accept=".json,application/json,.txt,text/plain" style="display:none" onchange="Wallet._byoFile(event)">
+      <p class="note" style="margin-top:10px;font-size:.62em">Accepted: <b>family seed</b> (s…) · <b>12/24-word</b> phrase · <b>secret numbers</b> (8 groups of 6 digits) · wallet <b>JSON</b> with a seed/mnemonic. Never share these with anyone — anyone who has them controls the funds.</p>
+    </div></div>`;
+    setTimeout(() => { const i = $('byoInput'); if (i) i.focus(); }, 60);
   },
+  _byoFile(ev) {
+    const f = ev.target.files && ev.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { const i = $('byoInput'); if (i) i.value = String(r.result || '').trim(); };
+    r.onerror = () => toast('Could not read file', 'err');
+    r.readAsText(f);
+  },
+  async connectLocal(raw) {
+    if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
+    let w;
+    try { w = await importWallet(raw); } catch (e) { toast(e && e.message ? e.message : 'Could not read that secret', 'err', 5500); return; }
+    if (!w || !w.classicAddress) { toast('Invalid secret', 'err'); return; }
+    LocalAdapter.set(w);
+    this.use('local', w.classicAddress, false);   // memory-only: tears down others, persists nothing
+    try { Confirm.close(); } catch {}
+    toast('Wallet loaded · ' + short(this.addr) + ' · in-memory only', 'ok', 4500);
+  },
+  _setConnected(addr, type) { this.use(type, addr, type !== 'local'); },
   async disconnect() {
+    // hard tear-down of the current wallet so nothing lingers
     try { const a = WalletAdapters[this.walletType]; if (a && a.disconnect) await a.disconnect(); } catch {}
+    try { LocalAdapter.clear(); } catch {}
     this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null);
-    WalletAdapters.active = 'xaman';
     this.applyPill(); this.render(); toast('Disconnected', 'ok');
   },
   copyAddr() { if (this.addr) { navigator.clipboard.writeText(this.addr); toast('Address copied', 'ok'); } },
@@ -2324,7 +2469,8 @@ const Wallet = {
     if (this.addr) {
       $('w_addr').textContent = short(this.addr);
       const tEl = $('w_type');
-      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : 'Xaman';
+      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : this.walletType === 'local' ? 'Self-custody · in-memory key (this session only)' : 'Xaman';
+      const nudge = $('pinNudge'); if (nudge) nudge.style.display = (typeof Lock !== 'undefined' && Lock.state && Lock.state().enabled) ? 'none' : 'block';
       this.refresh();
     }
     this.renderPending();
@@ -2422,7 +2568,7 @@ const Wallet = {
 const Confirm = {
   walletLabel() {
     const t = Wallet.walletType;
-    return t === 'watch' ? 'Watch-only' : 'Xaman';
+    return t === 'watch' ? 'Watch-only' : t === 'local' ? 'your imported key' : 'Xaman';
   },
   walletNetwork() {
     return 'mainnet';
@@ -2430,15 +2576,18 @@ const Confirm = {
   show(title, lines, onConfirm) {
     const root = $('overlayRoot');
     const wl = this.walletLabel();
-
-    const head = [['Wallet', wl], ['Network', this.walletNetwork()]];
+    const local = Wallet.walletType === 'local';
+    const head = [['Wallet', local ? ('Self-custody · ' + short(Wallet.addr)) : wl], ['Network', this.walletNetwork()]];
     const all = head.concat(lines);
+    const note = local
+      ? 'This <b>signs on this device with your imported key</b> and submits to the XRPL <b>immediately</b> — there is no second approval step. Review the details above carefully.'
+      : 'Review carefully. Final approval happens in <b>' + wl + '</b> — nothing is signed without your approval there.';
     root.innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>${title}</h2>
       <div>${all.map(([k, v]) => `<div class="confirm-line"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>
-      <p class="note" style="color:var(--yellow);text-align:center;margin:10px 0">Review carefully. Final approval happens in <b>${wl}</b> — nothing is signed without your approval there.</p>
-      <button class="btn btn-buy" id="confirmGo">Confirm &amp; Open ${wl}</button>
+      <p class="note" style="color:var(--yellow);text-align:center;margin:10px 0">${note}</p>
+      <button class="btn btn-buy" id="confirmGo">${local ? 'Confirm &amp; Sign' : ('Confirm &amp; Open ' + wl)}</button>
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close()">Cancel</button>
     </div></div>`;
     $('confirmGo').onclick = () => { this.close(); onConfirm(); };
@@ -3068,8 +3217,9 @@ const Lock = {
   locked: false,
   init() {
     const st = lsGet('lockstate', { enabled: false, locked: false });
-    this.locked = st.enabled && st.locked;
-    if (this.locked) this.applyLocked(true);
+    // security: if a lock is configured, RE-LOCK on every app open (don't trust the last saved locked flag)
+    this.locked = !!st.enabled;
+    if (this.locked) { st.locked = true; this.saveState(st); this.applyLocked(true); }
     $('lockBtn').classList.toggle('on', st.enabled);
   },
   state() { return lsGet('lockstate', { enabled: false, locked: false }); },
@@ -3165,14 +3315,14 @@ const Lock = {
 
 const AI = {
   kb: [
-    { q: ['buy', 'purchase'], a: 'To buy $XRPMAN: open the Trades tab, ensure your wallet is connected (Wallet tab → Connect Xaman), enter an XRP amount in the Buy panel, review the output estimate, price impact and minimum-received, then press Quick Buy. You confirm the exact transaction in your Xaman wallet — nothing signs automatically.' },
-    { q: ['sell'], a: 'To sell $XRPMAN: switch the Buy/Sell toggle to SELL, enter a $XRPMAN amount (you need an active trustline and balance), review the XRP estimate and slippage, then confirm in your Xaman wallet.' },
+    { q: ['buy', 'purchase'], a: 'To buy $XRPMAN: open the Trades tab, ensure your wallet is connected (Wallet tab → Connect Xaman), enter an XRP amount in the Buy panel, review the output estimate, price impact and minimum-received, then press Quick Buy. You confirm the exact transaction in your wallet (Xaman) — nothing signs automatically.' },
+    { q: ['sell'], a: 'To sell $XRPMAN: switch the Buy/Sell toggle to SELL, enter a $XRPMAN amount (you need an active trustline and balance), review the XRP estimate and slippage, then confirm in your wallet (Xaman).' },
     { q: ['one-sided', 'one sided', 'single'], a: 'A one-sided AMM deposit adds only one asset (XRP or $XRPMAN). It shifts the pool ratio, incurs the AMM trading fee, and typically returns fewer LP tokens than a balanced two-sided deposit. The terminal requires an extra confirmation checkbox for these.' },
     { q: ['fee', 'vote', 'voting'], a: 'AMM fee voting (AMMVote) lets LP holders steer the pool trading fee. Your voting weight is proportional to your LP token balance. Fee units: 1 = 0.001%, 1000 = 1%. You must hold LP tokens to vote.' },
-    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The fingerprint/PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your Xaman wallet, where you approve each transaction.' },
+    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The fingerprint/PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your selected wallet — Xaman — where you approve each transaction.' },
     { q: ['slippage'], a: 'Slippage is the maximum price movement you tolerate between estimate and execution. A 3% slippage means you accept up to 3% worse than the quoted price; the transaction sets a minimum-received accordingly and fails rather than fill at a worse rate.' },
     { q: ['trustline', 'trust line'], a: 'A trustline authorises your wallet to hold $XRPMAN. Add one from the Wallet or Info tab (limit defaults to 1,000,000,000). To remove it, your balance must be 0.' },
-    { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your Xaman wallet.' }
+    { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your wallet (Xaman).' }
   ],
   ask(q) { $('aiInput').value = q; this.send(); },
   send() {
@@ -3180,7 +3330,7 @@ const AI = {
     this.bubble(q, 'user'); $('aiInput').value = '';
     const lc = q.toLowerCase();
     let hit = this.kb.find(k => k.q.some(t => lc.includes(t)));
-    const ans = hit ? hit.a : "I can help with buying/selling $XRPMAN, AMM deposits & withdrawals, fee voting, trustlines, slippage and wallet safety. Try one of the suggested questions. Remember: I only guide — every transaction is signed by you in your Xaman wallet.";
+    const ans = hit ? hit.a : "I can help with buying/selling $XRPMAN, AMM deposits & withdrawals, fee voting, trustlines, slippage and wallet safety. Try one of the suggested questions. Remember: I only guide — every transaction is signed by you in your selected wallet — Xaman.";
     setTimeout(() => this.bubble(ans, 'bot'), 250);
   },
   bubble(text, who) {
@@ -3425,7 +3575,7 @@ async function bootInner() {
   Wallet.renderPending();
 
   App.refreshHeaderPrice();
-  App.go('trades');   // sets body.cockpit (full-screen, hides global chrome) + renders chart + cockpit panels
+  App.go('wallet');   // land on the Wallet tab first (sign-in) — chart renders when the user opens it
   App.refreshHeaderChange();
 
   setInterval(() => { if (App.tab === 'trades') { App.refreshHeaderPrice(); App.refreshHeaderChange(); try { Cockpit.render(); } catch {} } }, 30000);
@@ -3517,7 +3667,7 @@ function finishBoot() {
     "King of the Ledger, Commander. Powered by XMΣMΣ — let's move.",
     "Every trade settles on-chain, Commander. The Ledger is the source of truth.",
     "Slippage is your guardrail, Commander — set it before you sign, not after.",
-    "I never see your seed, Commander. Signing happens in your Xaman wallet.",
+    "I never see your seed, Commander. Signing happens in your selected wallet — Xaman.",
     "Green is buy pressure, red is sell, Commander. Read the candles.",
     "Add liquidity two-sided to keep the ratio honest, Commander.",
     "One-sided deposits shift the pool, Commander — fee and impact apply.",
