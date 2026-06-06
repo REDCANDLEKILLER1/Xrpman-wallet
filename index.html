@@ -866,7 +866,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.0-xrpman-terminal2-joey-removed';
+const APP_VERSION = 'v1.3.1-xrpman-terminal2-xaman-return';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2158,7 +2158,12 @@ const Xaman = {
     let resp;
     try {
       resp = await fetch(this.base() + '/api/payload', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txjson })
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          txjson,
+          options: { expire: 120, return_url: this.returnUrl(cid) },
+          custom_meta: { identifier: cid, blob: { cid } }
+        })
       });
     } catch (netErr) {
       const msg = 'Cannot reach the Xaman proxy at ' + this.base() + '/api/payload (' + netErr.message + '). Check CONFIG.xamanProxyBase / the Replit proxy is awake.';
@@ -2191,10 +2196,9 @@ const Xaman = {
     this.hideOverlay();
     const rec = this.pending()[p.cid];
     if (rec) { rec.resolved = true; rec.signed = result.signed; rec.txid = result.txid; this.savePending(p.cid, rec); }
-    if (result.signed && result.txid) {
-      const ok = await this.verifyLedger(result.txid);
-      result.verified = ok;
-      this.clearPending(p.cid);
+    if (result.signed) {
+      if (result.txid) result.verified = await this.verifyLedger(result.txid);
+      this.clearPending(p.cid);   // clear on any signed result — SignIn has no txid
     } else if (result.rejected) {
       this.clearPending(p.cid);
     }
@@ -2241,9 +2245,18 @@ const Xaman = {
       toast('Resuming signing session…', 'work');
 
       this.status(rec.uuid).then(s => {
-        const id = txid || s?.response?.txid;
-        if (s?.meta?.signed && id) { this.verifyLedger(id).then(() => this.clearPending(cid)); Wallet.refresh(); }
-        else if (s?.meta?.resolved) this.clearPending(cid);
+        if (!s) return;
+        if (s.meta?.signed) {
+          const acct = s.response?.account;
+          // sign-in / connect returns an account but NO txid — log the user in here
+          if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast('Connected ' + short(acct), 'ok'); }
+          const id = txid || s.response?.txid;
+          if (id) this.verifyLedger(id);
+          this.clearPending(cid);
+          Wallet.refresh();
+        } else if (s.meta?.resolved) {
+          this.clearPending(cid);
+        }
       });
     } else if (txid) {
       this.verifyLedger(txid);
@@ -2255,7 +2268,14 @@ const Xaman = {
       const p = this.pending();
       Object.values(p).forEach(rec => {
         if (rec.uuid && !rec.resolved) this.status(rec.uuid).then(s => {
-          if (s?.meta?.signed && s.response?.txid) { this.verifyLedger(s.response.txid).then(() => this.clearPending(rec.cid)); Wallet.refresh(); }
+          if (!s) return;
+          if (s.meta?.signed) {
+            const acct = s.response?.account;
+            // sign-in / connect returns an account but NO txid — log the user in here too
+            if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast('Connected ' + short(acct), 'ok'); }
+            if (s.response?.txid) this.verifyLedger(s.response.txid);
+            this.clearPending(rec.cid); Wallet.refresh();
+          } else if (s.meta?.resolved) { this.clearPending(rec.cid); }
         });
       });
     };
