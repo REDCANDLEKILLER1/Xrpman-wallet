@@ -6,6 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#00FF00">
 <title>XRPMan Token Terminal — $XRPMAN</title>
+<!-- Returning from a wallet signing round-trip: mark the boot BEFORE first paint so the
+     splash screen never flashes — we resume straight into the app instead. -->
+<script>try{if(/[?&](cid|txid)=/.test(location.search||'')){document.documentElement.classList.add('sign-return')}}catch(e){}</script>
+<style>html.sign-return #splash-screen{display:none!important}</style>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/xrpl@2.14.0/build/xrpl-latest-min.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4/dist/lightweight-charts.standalone.production.js"></script>
@@ -866,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.2-xrpman-terminal2-return-resume';
+const APP_VERSION = 'v1.3.3-xrpman-terminal2-no-splash-confirm';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2234,6 +2238,43 @@ const Xaman = {
   },
   hideOverlay() { $('overlayRoot').innerHTML = ''; },
 
+  // Finish a signed payload after the fact. Mobile returns via a fresh page load, so the
+  // original in-memory poll is gone — this logs sign-ins in, shows a clear success/fail
+  // message, refreshes balances, and surfaces the new trade in the history.
+  _resolveSigned(cid, s, txidFromUrl) {
+    this._done = this._done || {};
+    if (cid && this._done[cid]) return;   // process each request once (focus fires repeatedly)
+    if (cid) this._done[cid] = 1;
+    const rec = this.pending()[cid] || {};
+    const acct = s.response?.account;
+    // sign-in / connect returns an account but NO txid — log the user in here
+    if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast('Connected ' + short(acct), 'ok'); }
+    const id = txidFromUrl || s.response?.txid || '';
+    const label = rec.label || rec.txType || 'Transaction';
+    const isTrade = /^(buy|sell)_/.test(cid || '');
+    this.clearPending(cid);
+    if (id) {
+      this.verifyLedger(id).then(ok => {
+        if (ok) toast('✅ ' + label + ' successful', 'ok', 6000);
+        else if (ok === false) toast('⚠ ' + label + ' did not succeed on-ledger', 'err', 6000);
+        else toast(label + ' submitted — confirming…', 'work', 5000);
+        try { Wallet.refresh(); } catch (e) {}
+        if (isTrade) this._showMyTrades();
+        // ledger + indexer can lag a few seconds — refresh once more so the new trade shows
+        setTimeout(() => { try { Wallet.refresh(); if (isTrade) this._showMyTrades(); else if (typeof App !== 'undefined' && App.tab === 'tx') Tx.render(); } catch (e) {} }, 4500);
+      });
+    } else {
+      try { Wallet.refresh(); } catch (e) {}   // sign-in / connect (no txid)
+    }
+  },
+  _showMyTrades() {
+    try {
+      Tx.sub = 'my';
+      document.querySelectorAll('#txTabs button').forEach(x => x.classList.toggle('active', x.dataset.txt === 'my'));
+      if (typeof App !== 'undefined' && App.go) App.go('tx'); else Tx.render();
+    } catch (e) {}
+  },
+
   consumeReturn() {
     const q = location.search; if (q.indexOf('cid') < 0 && q.indexOf('txid') < 0) return;
     const p = new URLSearchParams(q);
@@ -2241,24 +2282,14 @@ const Xaman = {
     history.replaceState(null, '', location.pathname + location.hash);
     lsSet('signReturnGrace', 0);   // grace window already honored by Lock.init on this boot
     if (txid === '{txid}') txid = '';
-    if (!cid) return;
+    if (!cid) { if (txid) this.verifyLedger(txid); return; }
     const rec = this.pending()[cid];
     if (rec && rec.uuid) {
       toast('Resuming signing session…', 'work');
-
       this.status(rec.uuid).then(s => {
         if (!s) return;
-        if (s.meta?.signed) {
-          const acct = s.response?.account;
-          // sign-in / connect returns an account but NO txid — log the user in here
-          if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast('Connected ' + short(acct), 'ok'); }
-          const id = txid || s.response?.txid;
-          if (id) this.verifyLedger(id);
-          this.clearPending(cid);
-          Wallet.refresh();
-        } else if (s.meta?.resolved) {
-          this.clearPending(cid);
-        }
+        if (s.meta?.signed) this._resolveSigned(cid, s, txid);
+        else if (s.meta?.resolved) this.clearPending(cid);
       });
     } else if (txid) {
       this.verifyLedger(txid);
@@ -2271,13 +2302,8 @@ const Xaman = {
       Object.values(p).forEach(rec => {
         if (rec.uuid && !rec.resolved) this.status(rec.uuid).then(s => {
           if (!s) return;
-          if (s.meta?.signed) {
-            const acct = s.response?.account;
-            // sign-in / connect returns an account but NO txid — log the user in here too
-            if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast('Connected ' + short(acct), 'ok'); }
-            if (s.response?.txid) this.verifyLedger(s.response.txid);
-            this.clearPending(rec.cid); Wallet.refresh();
-          } else if (s.meta?.resolved) { this.clearPending(rec.cid); }
+          if (s.meta?.signed) this._resolveSigned(rec.cid, s, '');
+          else if (s.meta?.resolved) this.clearPending(rec.cid);
         });
       });
     };
@@ -3667,8 +3693,14 @@ function finishBoot() {
   }
   pad.addEventListener('pointerdown', function (e) { e.preventDefault(); run(); });
   pad.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); } });
-  // Returning from a wallet signing round-trip → skip the manual thumb-scan and enter automatically
-  try { if (/[?&](cid|txid)=/.test(location.search || '')) run(); } catch (e) {}
+  // Returning from a wallet signing round-trip → don't show the splash at all (it's already
+  // hidden by CSS before paint). Mark it done so the assistant/boot proceed straight into the app.
+  try {
+    if (document.documentElement.classList.contains('sign-return')) {
+      var sp = document.getElementById('splash-screen');
+      if (sp) { sp.dataset.done = '1'; sp.style.display = 'none'; }
+    }
+  } catch (e) {}
 })();
 </script>
 
