@@ -80,8 +80,6 @@ button{font-family:inherit;cursor:pointer}
 .wlogo svg{width:22px;height:22px;display:block}
 .wlogo img{width:100%;height:100%;object-fit:cover;display:block}
 .wlogo.xaman{background:#0b1020;box-shadow:0 0 8px rgba(47,107,255,.5);border:1px solid rgba(47,107,255,.6)}
-.wlogo.joey{width:34px;height:34px;border-radius:8px;overflow:hidden;background:rgba(0,0,0,.35);border:1px solid currentColor;box-shadow:0 0 10px var(--neon-glow)}
-.wlogo.joey img{border-radius:6px}
 input,select{width:100%;background:#000;border:1px solid var(--border-light);border-radius:var(--radius-sm);color:var(--text-bright);padding:11px;font-family:'Share Tech Mono',monospace;font-size:1em}
 input:focus,select:focus{outline:none;border-color:var(--neon)}
 label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;margin:8px 0 4px;text-transform:uppercase}
@@ -643,10 +641,6 @@ body.cockpit .dock-body{padding:4px 12px 12px}
         </span>
         <span>Connect Xaman</span>
       </button>
-      <button class="btn btn-neon wbtn" style="margin-top:8px" onclick="Wallet.connectJoey()">
-        <span class="wlogo joey" aria-hidden="true"><img src="https://ipfs.filebase.io/ipfs/QmX6nLj3o31jdX9nDptYEcvMbiS1G9LMPbX4KmtHaVkXig" alt="Joey Wallet" onerror="this.replaceWith(document.createTextNode('🦘'))"></span>
-        <span>Connect Joey Wallet<br><small style="font-weight:400;opacity:.7">WalletConnect</small></span>
-      </button>
     </div>
     <div id="walletConnected" class="hidden">
       <div class="row"><span class="k">Wallet</span><span class="v" id="w_type">—</span></div>
@@ -766,7 +760,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="card">
     <h3>XRPMan AI Assistant</h3>
     <div id="aiLog">
-      <div class="ai-bubble bot">Welcome to the $XRPMAN terminal. I'm XRPMan — your guide on the Ledger. Ask me how to buy, add liquidity, vote on fees, or stay safe. I never see your seed. Signing happens inside your selected wallet — Xaman or Joey.</div>
+      <div class="ai-bubble bot">Welcome to the $XRPMAN terminal. I'm XRPMan — your guide on the Ledger. Ask me how to buy, add liquidity, vote on fees, or stay safe. I never see your seed. Signing happens inside your Xaman wallet.</div>
     </div>
     <div style="margin-top:10px">
       <button class="ai-q" onclick="AI.ask('How do I buy $XRPMAN?')">How do I buy $XRPMAN?</button>
@@ -820,7 +814,6 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="dbg-foot">
     <button onclick="Diag.run()">▶ Test XRPL + Token</button>
     <button onclick="Diag.testProxy()">▶ Test Xaman Proxy</button>
-    <button onclick="Diag.testJoey()">▶ Test Joey Config</button>
     <button onclick="Diag.testMarket()">▶ Test Market Data</button>
   </div>
 </div>
@@ -891,22 +884,8 @@ const CONFIG = {
 
   remoteConfigUrl: '',
 
-  ohlcBase: 'https://api.xrpl.to/v1',
-
-  reownProjectId: '1da549509195117e405fc79444228606',
-  joeyProductionOrigin: 'https://redcandlekiller.xyz',
-  joeyAltOrigins: ['https://www.redcandlekiller.xyz', 'https://xrpman-wallet.vercel.app'],
-  joeyDeeplink: 'joey://settings/wc?uri=',
-
-  joeyChains: { mainnet: 'xrpl:0', testnet: 'xrpl:1', devnet: 'xrpl:2' },
-  joeyDefaultNetwork: 'mainnet',
-  joeyMethods: ['xrpl_signTransaction', 'xrpl_signTransactionFor'],
-
-  joeyCdnUniversalProvider: 'https://esm.sh/@walletconnect/universal-provider@2',
-  joeyCdnClient: 'https://esm.sh/@joey-wallet/wc-client'
+  ohlcBase: 'https://api.xrpl.to/v1'
 };
-const REOWN_PROJECT_ID = CONFIG.reownProjectId;
-const JOEY_PRODUCTION_ORIGIN = CONFIG.joeyProductionOrigin;
 
 const $ = id => document.getElementById(id);
 const fmt = (n, d = 4) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
@@ -1106,36 +1085,6 @@ const Diag = {
       DBG.info('✓ Proxy OK. uuid:', j.uuid, '| deeplink:', j.next && j.next.always ? 'yes' : 'no', '| qr:', j.refs && j.refs.qr_png ? 'yes' : 'no');
       DBG.info('Signing should work. If the wallet still does not open, the deeplink/QR above is the next thing to check.');
     } catch (e) { DBG.error('✗ Network/CORS error reaching proxy:', e.message, '— is the Replit proxy awake and is CONFIG.xamanProxyBase correct?'); }
-    DBG.info('───── DIAGNOSTIC COMPLETE ─────');
-  },
-  async testJoey() {
-    DBG.open();
-    DBG.info('───── DIAGNOSTIC: JOEY / WALLETCONNECT ─────');
-    DBG.info('Reown Project ID present:', REOWN_PROJECT_ID ? 'yes (' + REOWN_PROJECT_ID.slice(0, 6) + '…)' : 'NO ❌');
-    DBG.info('Current app origin:', location.origin || '(none)', '| protocol:', location.protocol);
-    DBG.info('Production origin target:', JOEY_PRODUCTION_ORIGIN);
-    DBG.info('Allowed origins (Reown allowlist):', [JOEY_PRODUCTION_ORIGIN].concat(CONFIG.joeyAltOrigins).join(', '));
-    if (!/^https:$/.test(location.protocol)) DBG.warn('⚠ Not on https — WalletConnect requires a secure origin. Host at ' + JOEY_PRODUCTION_ORIGIN + '.');
-    if (location.origin && location.origin !== JOEY_PRODUCTION_ORIGIN && !CONFIG.joeyAltOrigins.includes(location.origin))
-      DBG.warn('⚠ Domain not ready: current origin "' + location.origin + '" is not ' + JOEY_PRODUCTION_ORIGIN + '. Add it to the Reown dashboard allowlist for testing, or test from production once DNS is live.');
-    DBG.info('Selected network:', JoeyAdapter.network, '(' + JoeyAdapter.chain + ')');
-    DBG.info('Joey adapter loaded:', JoeyAdapter._loaded ? 'yes' : 'not yet (lazy)');
-    DBG.info('WalletConnect session:', JoeyAdapter.isConnected() ? 'active' : 'none');
-    DBG.info('WalletConnect topic:', JoeyAdapter.sessionTopic() || '(none)');
-    DBG.info('Joey account:', JoeyAdapter.account || '(none)');
-    DBG.info('Joey chain:', JoeyAdapter.chain);
-    try {
-      DBG.info('Loading WalletConnect modules…');
-      await JoeyAdapter._load();
-      DBG.info('✓ UniversalProvider module loaded:', JoeyAdapter.UniversalProvider ? 'yes' : 'no', '| Joey wc-client:', JoeyAdapter.joeyClient ? 'yes' : 'no (using universal-provider)');
-      DBG.info('Initializing provider (no connect)…');
-      await JoeyAdapter._ensureProvider();
-      DBG.info('✓ Provider initializable with Reown project ID. Joey config looks good.');
-      DBG.info('Next: tap "Connect Joey Wallet" in the Wallet tab to open the WalletConnect/Joey session.');
-    } catch (e) {
-      DBG.error('✗ Joey provider init failed:', e.message);
-      DBG.error('Common causes: blocked CDN (esm.sh), non-https origin, or origin not in the Reown allowlist.');
-    }
     DBG.info('───── DIAGNOSTIC COMPLETE ─────');
   },
   async testMarket() {
@@ -2309,190 +2258,25 @@ const WatchAdapter = {
   getAccount() { return Wallet.walletType === 'watch' ? Wallet.addr : null; },
   isConnected() { return Wallet.walletType === 'watch' && !!Wallet.addr; },
   async signIn() { return { signed: false }; },
-  async signAndSubmit() { toast('Watch-only mode — connect Xaman or Joey to sign', 'work'); return { signed: false, error: 'watch-only' }; },
+  async signAndSubmit() { toast('Watch-only mode — connect Xaman to sign', 'work'); return { signed: false, error: 'watch-only' }; },
   getNetwork() { return 'mainnet'; }
 };
 
-const JoeyAdapter = {
-  provider: null, UniversalProvider: null, joeyClient: null, session: null, account: null,
-  network: CONFIG.joeyDefaultNetwork, _loaded: false,
-  get chain() { return CONFIG.joeyChains[this.network] || 'xrpl:0'; },
-  getNetwork() { return this.network; },
-  getAccount() { return this.account; },
-  isConnected() { return !!(this.provider && this.session && this.account); },
-  sessionTopic() { return (this.session && this.session.topic) || (this.provider && this.provider.session && this.provider.session.topic) || null; },
-  setNetwork(n) { if (CONFIG.joeyChains[n]) { this.network = n; lsSet('joeyNetwork', n); DBG.info('Joey network →', n, '(' + this.chain + ')'); } },
-  async _load() {
-    if (this._loaded) return;
-    DBG.info('Joey: loading WalletConnect modules from CDN…');
-    try { this.joeyClient = await import(CONFIG.joeyCdnClient); DBG.info('Joey: @joey-wallet/wc-client loaded'); }
-    catch (e) { this.joeyClient = null; DBG.warn('Joey: @joey-wallet/wc-client not loadable (' + e.message + ') — falling back to @walletconnect/universal-provider directly'); }
-    const mod = await import(CONFIG.joeyCdnUniversalProvider);
-    this.UniversalProvider = mod.UniversalProvider || mod.default || mod;
-    if (!this.UniversalProvider || !this.UniversalProvider.init) throw new Error('UniversalProvider failed to load from CDN');
-    this._loaded = true;
-  },
-  async _ensureProvider() {
-    await this._load();
-    if (this.provider) return this.provider;
-    const meta = { name: 'XRPMan Token Terminal', description: 'XRPMan $XRPMAN token terminal',
-      url: CONFIG.joeyProductionOrigin, icons: [CONFIG.appLogo] };
-    this.provider = await this.UniversalProvider.init({ projectId: REOWN_PROJECT_ID, metadata: meta });
-    try { if (this.provider.session) { this.session = this.provider.session; this._setAcctFromSession(); } } catch {}
-    return this.provider;
-  },
-  _setAcctFromSession() {
-    try {
-      const ns = this.session && this.session.namespaces;
-      let accts = (ns && ns.xrpl && ns.xrpl.accounts) || [];
-      // some wallets place accounts under a different namespace key — fall back to the first namespace that has any
-      if (!accts.length && ns) { for (const k of Object.keys(ns)) { const a = ns[k] && ns[k].accounts; if (a && a.length) { accts = a; break; } } }
-      if (!accts.length) { DBG.warn('Joey: session has no accounts to read'); return; }
-      const caip = String(accts[0]);
-      DBG.info('Joey CAIP account:', caip);
-      let raw = caip.split(':').pop().trim();
-      // account_info needs a CLASSIC r-address — convert X-addresses (and strip any destination tag)
-      if (raw && (raw[0] === 'X' || raw[0] === 'T') && typeof xrpl !== 'undefined' && xrpl.isValidXAddress && xrpl.isValidXAddress(raw)) {
-        try { raw = xrpl.xAddressToClassicAddress(raw).classicAddress; DBG.info('Joey: converted X-address → classic', raw); }
-        catch (e) { DBG.warn('Joey: X-address decode failed:', e.message); }
-      }
-      if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(raw)) DBG.warn('Joey: resolved account is not a classic r-address →', raw);
-      this.account = raw;
-      const parts = caip.split(':');
-      if (parts.length >= 2) { const cid = parts[0] + ':' + parts[1]; const n = Object.keys(CONFIG.joeyChains).find(k => CONFIG.joeyChains[k] === cid); if (n) this.network = n; }
-    } catch (e) { DBG.warn('Joey _setAcctFromSession:', e.message); }
-  },
-  async connect() {
-    await this._ensureProvider();
-    if (this.isConnected()) return { account: this.account };
-    const onUri = (uri) => this._showConnectOverlay(uri);
-    this.provider.on('display_uri', onUri);
-    try {
-      const session = await this.provider.connect({
-        namespaces: { xrpl: { methods: CONFIG.joeyMethods, chains: [this.chain], events: ['chainChanged', 'accountsChanged'] } }
-      });
-      this.session = session || this.provider.session;
-      this._setAcctFromSession();
-      if (!this.account) throw new Error('Joey returned no XRPL account');
-      DBG.info('Joey connected:', this.account, '| chain', this.chain);
-      return { account: this.account };
-    } finally { try { this.provider.removeListener && this.provider.removeListener('display_uri', onUri); } catch {} this._hideOverlay(); }
-  },
-  async disconnect() {
-    try { if (this.provider && this.session) await this.provider.disconnect(); } catch (e) { DBG.warn('Joey disconnect:', e.message); }
-    this.session = null; this.account = null;
-  },
-  async signAndSubmit(txjson, { cid, label } = {}) {
-    try { await this._ensureProvider(); } catch (e) { toast('Joey not ready: ' + e.message, 'err', 4500); return { signed: false }; }
-
-    if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
-    if (!this.isConnected()) { toast('Joey wallet not connected', 'err'); return { signed: false }; }
-    txjson = { ...txjson };
-    if (!txjson.Account) txjson.Account = this.account;
-    if (txjson.Account !== this.account) { DBG.error('Joey account mismatch — blocked:', txjson.Account, '≠', this.account); toast('Transaction account ≠ connected Joey account — blocked', 'err', 4500); return { signed: false }; }
-    this._showSignOverlay(label || txjson.TransactionType);
-    let res;
-    try {
-      const signCall = (this.joeyClient && this.joeyClient.core && this.joeyClient.core.methods && this.joeyClient.core.methods.signTransaction)
-        ? this.joeyClient.core.methods.signTransaction({ provider: this.provider, chainId: this.chain, request: { tx_json: txjson, options: { autofill: true, submit: true } } })
-        : this.provider.request({ method: 'xrpl_signTransaction', params: { tx_json: txjson, options: { autofill: true, submit: true } } }, this.chain);
-      // Joey signs+submits, then replies over the WalletConnect relay. If that reply is lost (relay decrypt error),
-      // the promise would hang forever → cap it so the UI always recovers.
-      res = await Promise.race([
-        signCall,
-        new Promise((_, rej) => setTimeout(() => rej(new Error('__joey_timeout__')), 90000))
-      ]);
-    } catch (e) {
-      this._hideOverlay();
-      if (e && e.message === '__joey_timeout__') {
-        DBG.warn('Joey sign timed out (90s): no relay reply — likely a WalletConnect session/relay decrypt issue. The tx may already have submitted (Joey submits on approve).');
-        toast('No reply from Joey. If you approved it, the trade likely went through — refreshing your balance. If this keeps happening, Disconnect & reconnect Joey in the Wallet tab.', 'work', 8000);
-        setTimeout(() => { try { Wallet.refresh(); } catch {} }, 2500);
-        return { signed: false, timeout: true };
-      }
-      const rej = /reject|denied|cancel|user/i.test(e.message || '');
-      DBG.warn('Joey sign ' + (rej ? 'rejected' : 'failed') + ':', e.message);
-      if (!rej) toast('Joey signing failed: ' + e.message, 'err', 4500);
-      return { signed: false, rejected: rej };
-    }
-    this._hideOverlay();
-    const txid = res && (res.hash || res.tx_hash || res.txid || res.tx_id
-      || (res.result && (res.result.hash || (res.result.tx_json && res.result.tx_json.hash)))
-      || (res.tx_json && res.tx_json.hash));
-    const signed = !!(txid || (res && (res.tx_blob || res.signedTransaction || res.signed_tx_blob || res.tx_json)));
-    if (!signed) { DBG.warn('Joey returned no signature/txid:', JSON.stringify(res || {}).slice(0, 220)); return { signed: false }; }
-    let verified = null;
-    if (txid) verified = await Xaman.verifyLedger(txid);
-    DBG.info('Joey signed. txid:', txid || '(none returned by wallet)');
-    return { signed: true, txid, account: this.account, verified, raw: res };
-  },
-  // best deeplink to foreground Joey for an existing session (ignore a bare "joey://" with no route — Joey rejects it)
-  _peerRedirect() {
-    try { const r = this.session && this.session.peer && this.session.peer.metadata && this.session.peer.metadata.redirect; const link = r && (r.native || r.universal); return (link && /^[a-z][a-z0-9+.-]*:\/\/.+/i.test(link)) ? link : null; } catch { return null; }
-  },
-  _openLink(url) { try { window.location.href = url; } catch (e) { try { window.open(url, '_blank'); } catch {} } },
-  _showConnectOverlay(uri) {
-    const safeUri = uri.replace(/'/g, "\\'");
-    const deep = (CONFIG.joeyDeeplink + encodeURIComponent(uri)).replace(/'/g, "\\'");   // documented format: joey://settings/wc?uri=
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
-      <button class="closex" onclick="JoeyAdapter._hideOverlay()">✕</button>
-      <h2>CONNECT JOEY WALLET</h2>
-      <p class="note" style="text-align:center">Approve the WalletConnect session in Joey (network: <b>${this.network}</b>).</p>
-      <button class="btn btn-buy" style="margin-top:12px" onclick="JoeyAdapter._openLink('${deep}')">Open in Joey Wallet</button>
-      <button class="btn btn-ghost" style="margin-top:8px" onclick="navigator.clipboard.writeText('${safeUri}').then(()=>toast('WalletConnect URI copied — paste it into Joey','ok'))">Copy WalletConnect URI</button>
-      <p class="note" style="text-align:center;color:var(--yellow);margin-top:8px">If Joey shows "Invalid Deep Link", tap <b>Copy WalletConnect URI</b> and paste it into Joey's WalletConnect / scan screen — that always works.</p>
-      <div class="spinner"></div>
-      <div class="note" style="text-align:center">Waiting for Joey approval…</div>
-    </div></div>`;
-  },
-  _showSignOverlay(label) {
-    const redir = this._peerRedirect();
-    const openBtn = redir
-      ? `<button class="btn btn-buy" style="margin-top:12px" onclick="JoeyAdapter._openLink('${redir.replace(/'/g, "\\'")}')">Open Joey Wallet</button>`
-      : '';
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
-      <button class="closex" onclick="JoeyAdapter._hideOverlay()">✕</button>
-      <h2>APPROVE IN JOEY WALLET</h2>
-      <p class="note" style="text-align:center">Open the <b>Joey</b> app to approve this <strong style="color:var(--neon)">${label}</strong> (network: <b>${this.network}</b>). The request was sent to your paired Joey — open it from your home screen or its notification if it doesn't pop up.</p>
-      ${openBtn}
-      <div class="spinner"></div>
-      <div class="note" style="text-align:center;color:var(--yellow)">Waiting for Joey approval…</div>
-    </div></div>`;
-  },
-  _hideOverlay() { $('overlayRoot').innerHTML = ''; }
-};
-const WalletAdapters = { active: 'xaman', xaman: XamanAdapter, joey: JoeyAdapter, watch: WatchAdapter };
+const WalletAdapters = { active: 'xaman', xaman: XamanAdapter, watch: WatchAdapter };
 
 const Wallet = {
   addr: null, walletType: null,
   init() {
     this.addr = lsGet('addr', null);
     this.walletType = lsGet('walletType', this.addr ? 'xaman' : null);
-    const jn = lsGet('joeyNetwork', null); if (jn) JoeyAdapter.network = jn;
-    WalletAdapters.active = this.walletType === 'joey' ? 'joey' : this.walletType === 'watch' ? 'watch' : 'xaman';
+    WalletAdapters.active = this.walletType === 'watch' ? 'watch' : 'xaman';
     this.applyPill();
-    // FirstLedger-style: rehydrate the persistent Joey WalletConnect session on boot (no QR, no reconnect)
-    if (this.walletType === 'joey') this.rehydrateJoey();
-  },
-  async rehydrateJoey() {
-    try {
-      await JoeyAdapter._ensureProvider();
-      if (JoeyAdapter.isConnected()) {
-        // prefer the live session's account if it drifted from what we stored
-        if (JoeyAdapter.account && JoeyAdapter.account !== this.addr) { this.addr = JoeyAdapter.account; lsSet('addr', this.addr); }
-        DBG.info('Joey session restored — account', JoeyAdapter.account, '| topic', JoeyAdapter.sessionTopic() || '(n/a)', '| chain', JoeyAdapter.chain);
-        this.applyPill();
-        if (this.addr) this.refresh();   // pull balances now that the session is back (updates wallet + trade form)
-      } else {
-        DBG.warn('Joey: stored wallet but no live WalletConnect session yet — will resume from session store, or reconnect once if it has expired.');
-      }
-    } catch (e) { DBG.warn('Joey rehydrate failed (CDN/network?):', e.message); }
   },
   applyPill() {
     const pill = $('walletPill'), txt = $('walletPillTxt');
     if (this.addr) {
       pill.classList.add('live');
-      const pre = this.walletType === 'joey' ? 'Joey · ' : this.walletType === 'watch' ? 'View · ' : 'Xaman · ';
+      const pre = this.walletType === 'watch' ? 'View · ' : 'Xaman · ';
       txt.textContent = pre + short(this.addr);
     } else { pill.classList.remove('live'); txt.textContent = 'Connect'; }
   },
@@ -2514,29 +2298,16 @@ const Wallet = {
       else toast('Sign-in not completed', 'err');
     } catch (e) { DBG.error('Wallet.connectXaman failed:', e.message); toast(e.message, 'err', 4000); }
   },
-  async connectJoey() {
-    if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
-    try { window.xrpmanReact && window.xrpmanReact('connect'); } catch {}
-    const prev = this.walletType;
-    WalletAdapters.active = 'joey';
-    toast('Opening Joey / WalletConnect…', 'work');
-    try {
-      const res = await JoeyAdapter.connect();
-      if (res && res.account) { this._setConnected(res.account, 'joey'); toast('Joey connected ' + short(this.addr), 'ok'); }
-      else { WalletAdapters.active = prev || 'xaman'; toast('Joey connection not completed', 'err'); }
-    } catch (e) { WalletAdapters.active = prev || 'xaman'; DBG.error('Wallet.connectJoey failed:', e.message); toast('Joey: ' + e.message, 'err', 4500); }
-  },
   connectWatch() {
     const a = (prompt('Enter an XRPL r-address to watch (read-only, no signing):') || '').trim();
     if (!a) return;
     if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a)) { toast('That does not look like an r-address', 'err'); return; }
     this._setConnected(a, 'watch'); toast('Watching ' + short(a), 'ok');
   },
-  setJoeyNetwork(n) { JoeyAdapter.setNetwork(n); const sel = $('joeyNet'); if (sel) sel.value = n; },
   _setConnected(addr, type) {
     this.addr = addr; this.walletType = type;
     lsSet('addr', addr); lsSet('walletType', type);
-    WalletAdapters.active = (type === 'joey') ? 'joey' : (type === 'watch') ? 'watch' : 'xaman';
+    WalletAdapters.active = (type === 'watch') ? 'watch' : 'xaman';
     this.applyPill(); this.render();
   },
   async disconnect() {
@@ -2549,14 +2320,11 @@ const Wallet = {
   async render() {
     $('walletDisconnected').classList.toggle('hidden', !!this.addr);
     $('walletConnected').classList.toggle('hidden', !this.addr);
-    const jn = $('joeyNet'); if (jn) jn.value = JoeyAdapter.network;
     if (!this.addr) { const hl = $('holdingsList'); if (hl) hl.innerHTML = '<p class="note">Connect or view a wallet to see the tokens it holds.</p>'; }
     if (this.addr) {
       $('w_addr').textContent = short(this.addr);
       const tEl = $('w_type');
-      if (tEl) tEl.textContent = this.walletType === 'joey'
-        ? ('Joey Wallet · ' + JoeyAdapter.network + ' · session ' + (JoeyAdapter.isConnected() ? 'active' : 'restoring…'))
-        : this.walletType === 'watch' ? 'Watch-only' : 'Xaman';
+      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : 'Xaman';
       this.refresh();
     }
     this.renderPending();
@@ -2654,10 +2422,10 @@ const Wallet = {
 const Confirm = {
   walletLabel() {
     const t = Wallet.walletType;
-    return t === 'joey' ? 'Joey Wallet' : t === 'watch' ? 'Watch-only' : 'Xaman';
+    return t === 'watch' ? 'Watch-only' : 'Xaman';
   },
   walletNetwork() {
-    return Wallet.walletType === 'joey' ? JoeyAdapter.network : 'mainnet';
+    return 'mainnet';
   },
   show(title, lines, onConfirm) {
     const root = $('overlayRoot');
@@ -3397,14 +3165,14 @@ const Lock = {
 
 const AI = {
   kb: [
-    { q: ['buy', 'purchase'], a: 'To buy $XRPMAN: open the Trades tab, ensure your wallet is connected (Wallet tab → Connect Xaman), enter an XRP amount in the Buy panel, review the output estimate, price impact and minimum-received, then press Quick Buy. You confirm the exact transaction in your wallet (Xaman or Joey) — nothing signs automatically.' },
-    { q: ['sell'], a: 'To sell $XRPMAN: switch the Buy/Sell toggle to SELL, enter a $XRPMAN amount (you need an active trustline and balance), review the XRP estimate and slippage, then confirm in your wallet (Xaman or Joey).' },
+    { q: ['buy', 'purchase'], a: 'To buy $XRPMAN: open the Trades tab, ensure your wallet is connected (Wallet tab → Connect Xaman), enter an XRP amount in the Buy panel, review the output estimate, price impact and minimum-received, then press Quick Buy. You confirm the exact transaction in your Xaman wallet — nothing signs automatically.' },
+    { q: ['sell'], a: 'To sell $XRPMAN: switch the Buy/Sell toggle to SELL, enter a $XRPMAN amount (you need an active trustline and balance), review the XRP estimate and slippage, then confirm in your Xaman wallet.' },
     { q: ['one-sided', 'one sided', 'single'], a: 'A one-sided AMM deposit adds only one asset (XRP or $XRPMAN). It shifts the pool ratio, incurs the AMM trading fee, and typically returns fewer LP tokens than a balanced two-sided deposit. The terminal requires an extra confirmation checkbox for these.' },
     { q: ['fee', 'vote', 'voting'], a: 'AMM fee voting (AMMVote) lets LP holders steer the pool trading fee. Your voting weight is proportional to your LP token balance. Fee units: 1 = 0.001%, 1000 = 1%. You must hold LP tokens to vote.' },
-    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The fingerprint/PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your selected wallet — Xaman or Joey — where you approve each transaction.' },
+    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The fingerprint/PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your Xaman wallet, where you approve each transaction.' },
     { q: ['slippage'], a: 'Slippage is the maximum price movement you tolerate between estimate and execution. A 3% slippage means you accept up to 3% worse than the quoted price; the transaction sets a minimum-received accordingly and fails rather than fill at a worse rate.' },
     { q: ['trustline', 'trust line'], a: 'A trustline authorises your wallet to hold $XRPMAN. Add one from the Wallet or Info tab (limit defaults to 1,000,000,000). To remove it, your balance must be 0.' },
-    { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your wallet (Xaman or Joey).' }
+    { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your Xaman wallet.' }
   ],
   ask(q) { $('aiInput').value = q; this.send(); },
   send() {
@@ -3412,7 +3180,7 @@ const AI = {
     this.bubble(q, 'user'); $('aiInput').value = '';
     const lc = q.toLowerCase();
     let hit = this.kb.find(k => k.q.some(t => lc.includes(t)));
-    const ans = hit ? hit.a : "I can help with buying/selling $XRPMAN, AMM deposits & withdrawals, fee voting, trustlines, slippage and wallet safety. Try one of the suggested questions. Remember: I only guide — every transaction is signed by you in your selected wallet — Xaman or Joey.";
+    const ans = hit ? hit.a : "I can help with buying/selling $XRPMAN, AMM deposits & withdrawals, fee voting, trustlines, slippage and wallet safety. Try one of the suggested questions. Remember: I only guide — every transaction is signed by you in your Xaman wallet.";
     setTimeout(() => this.bubble(ans, 'bot'), 250);
   },
   bubble(text, who) {
@@ -3749,7 +3517,7 @@ function finishBoot() {
     "King of the Ledger, Commander. Powered by XMΣMΣ — let's move.",
     "Every trade settles on-chain, Commander. The Ledger is the source of truth.",
     "Slippage is your guardrail, Commander — set it before you sign, not after.",
-    "I never see your seed, Commander. Signing happens in your selected wallet — Xaman or Joey.",
+    "I never see your seed, Commander. Signing happens in your Xaman wallet.",
     "Green is buy pressure, red is sell, Commander. Read the candles.",
     "Add liquidity two-sided to keep the ratio honest, Commander.",
     "One-sided deposits shift the pool, Commander — fee and impact apply.",
