@@ -870,7 +870,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.1-xrpman-terminal2-poll-resilient';
+const APP_VERSION = 'v1.4.2-xrpman-terminal2-ws-resolve';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2171,7 +2171,7 @@ const Xaman = {
     }
     if (!resp.ok) throw new Error('Xaman proxy error ' + resp.status + ' from ' + this.base() + '/api/payload');
     const data = await resp.json();
-    const rec = { cid, label: label || txjson.TransactionType, uuid: data.uuid, deepLink: data.next?.always, qr: data.refs?.qr_png, created: now(), resolved: false, txType: txjson.TransactionType };
+    const rec = { cid, label: label || txjson.TransactionType, uuid: data.uuid, deepLink: data.next?.always, qr: data.refs?.qr_png, wsUrl: data.refs?.websocket_status, created: now(), resolved: false, txType: txjson.TransactionType };
     this.savePending(cid, rec);
     return { ...rec };
   },
@@ -2184,18 +2184,55 @@ const Xaman = {
   async signAndWait(txjson, { cid, label } = {}) {
     const p = await this.create(txjson, { cid, label });
     this.showOverlay(p, label || txjson.TransactionType);
-    let result = { signed: false };
-    let fails = 0;
     const setWait = t => { const el = $('xWait'); if (el) el.textContent = t; };
-    for (let i = 0; i < 80; i++) {
-      await new Promise(r => setTimeout(r, 3000));
-      let s;
-      try { s = await this.status(p.uuid); }
-      catch (e) { fails++; DBG.warn('Xaman poll: status fetch failed (will retry):', e.message); if (fails >= 2) setWait('Reconnecting… keep this tab open'); continue; }
-      if (fails) { fails = 0; setWait('Waiting for approval…'); }
-      if (!s) continue;
-      if (s.meta?.signed === true) { result = { signed: true, txid: s.response?.txid, account: s.response?.account, hex: s.response?.hex }; break; }
-      if (s.meta?.signed === false && s.meta?.resolved) { result = { signed: false, rejected: true }; break; }
+
+    // Resolve from EITHER of two independent channels so we never depend on the proxy alone:
+    //  1) the Xaman WebSocket (refs.websocket_status) — a direct connection to xumm.app with no
+    //     proxy and no CORS; it pushes { signed, txid } the instant the user approves.
+    //  2) the proxy status poll (same as the proven-working app) — a fallback / source of account
+    //     for SignIn (which has no txid).
+    let ws = null;
+    const result = await new Promise((resolve) => {
+      let done = false;
+      const finish = (r) => { if (done) return; done = true; resolve(r); };
+
+      // Channel 1 — Xaman WebSocket
+      try {
+        if (p.wsUrl && typeof WebSocket !== 'undefined') {
+          ws = new WebSocket(p.wsUrl);
+          ws.onmessage = (ev) => {
+            let m; try { m = JSON.parse(ev.data); } catch { return; }
+            if (typeof m.signed === 'boolean') {
+              if (m.signed) { DBG.info('Xaman WS: signed', m.txid || '(no txid)'); finish({ signed: true, txid: m.txid || '', account: m.signer || '' }); }
+              else { DBG.info('Xaman WS: rejected'); finish({ signed: false, rejected: true }); }
+            } else if (m.expired) { DBG.info('Xaman WS: expired'); finish({ signed: false }); }
+          };
+          ws.onerror = () => DBG.warn('Xaman WS error (poll still running)');
+        }
+      } catch (e) { DBG.warn('Xaman WS open failed:', e.message); }
+
+      // Channel 2 — proxy status poll
+      (async () => {
+        let fails = 0;
+        for (let i = 0; i < 80 && !done; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          if (done) return;
+          let s;
+          try { s = await this.status(p.uuid); }
+          catch (e) { fails++; DBG.warn('Xaman poll: status fetch failed (will retry):', e.message); if (fails >= 2) setWait('Reconnecting… keep this tab open'); continue; }
+          if (fails) { fails = 0; setWait('Waiting for approval…'); }
+          if (!s) continue;
+          if (s.meta?.signed === true) { finish({ signed: true, txid: s.response?.txid, account: s.response?.account, hex: s.response?.hex }); return; }
+          if (s.meta?.signed === false && s.meta?.resolved) { finish({ signed: false, rejected: true }); return; }
+        }
+        finish({ signed: false });   // timeout
+      })();
+    });
+    try { if (ws) ws.close(); } catch (e) {}
+
+    // If a channel reported signed for a SignIn (no txid) without an account, fetch it once.
+    if (result.signed && !result.txid && !result.account) {
+      try { const s = await this.status(p.uuid); if (s?.response?.account) result.account = s.response.account; } catch (e) {}
     }
     this.hideOverlay();
     const rec = this.pending()[p.cid];
