@@ -866,7 +866,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.3.1-xrpman-terminal2-xaman-return';
+const APP_VERSION = 'v1.3.2-xrpman-terminal2-return-resume';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2150,6 +2150,7 @@ const Xaman = {
 
   async create(txjson, { cid, label } = {}) {
     cid = cid || this.newCid();
+    lsSet('signReturnGrace', Date.now());   // stepping out to Xaman — skip the re-lock when we return
 
     const existing = this.pending()[cid];
     if (existing && existing.uuid && !existing.resolved) {
@@ -2238,6 +2239,7 @@ const Xaman = {
     const p = new URLSearchParams(q);
     let txid = p.get('txid') || ''; const cid = p.get('cid') || '';
     history.replaceState(null, '', location.pathname + location.hash);
+    lsSet('signReturnGrace', 0);   // grace window already honored by Lock.init on this boot
     if (txid === '{txid}') txid = '';
     if (!cid) return;
     const rec = this.pending()[cid];
@@ -3239,6 +3241,17 @@ const Lock = {
     const st = lsGet('lockstate', { enabled: false, locked: false });
     // security: if a lock is configured, RE-LOCK on every app open (don't trust the last saved locked flag)
     this.locked = !!st.enabled;
+    // …except when returning from a wallet signing round-trip: the user unlocked
+    // moments ago to start it, and Xaman returns via a fresh page load. Honor a
+    // short grace window so they land back in the app instead of the lock screen.
+    const isSignReturn = /[?&](cid|txid)=/.test(location.search || '');
+    const grace = lsGet('signReturnGrace', 0);
+    const fresh = grace && (Date.now() - grace < 10 * 60 * 1000);
+    if (this.locked && isSignReturn && fresh) {
+      this.locked = false; st.locked = false; this.saveState(st); this.applyLocked(false);
+      $('lockBtn').classList.toggle('on', st.enabled);
+      return;
+    }
     if (this.locked) { st.locked = true; this.saveState(st); this.applyLocked(true); }
     $('lockBtn').classList.toggle('on', st.enabled);
   },
@@ -3654,6 +3667,8 @@ function finishBoot() {
   }
   pad.addEventListener('pointerdown', function (e) { e.preventDefault(); run(); });
   pad.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); } });
+  // Returning from a wallet signing round-trip → skip the manual thumb-scan and enter automatically
+  try { if (/[?&](cid|txid)=/.test(location.search || '')) run(); } catch (e) {}
 })();
 </script>
 
