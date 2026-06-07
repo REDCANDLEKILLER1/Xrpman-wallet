@@ -173,6 +173,9 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .toast.work{background:rgba(40,30,0,.92);border-color:var(--yellow);color:var(--yellow)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .spinner{width:34px;height:34px;border:3px solid var(--neon-dim);border-top:3px solid var(--neon);border-radius:50%;animation:spin .8s linear infinite;margin:14px auto}
+.btn-spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-left:7px;opacity:.85}
+.btn.is-busy,button.is-busy{opacity:.8;cursor:progress}
+.btn:disabled,button:disabled{opacity:.55;cursor:not-allowed}
 
 #lockscreen{position:fixed;inset:0;z-index:1500;background:rgba(6,6,8,.98);backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
 .fingerprint{width:96px;height:96px;border-radius:50%;border:2px solid var(--neon);display:flex;align-items:center;justify-content:center;font-size:3em;color:var(--neon);box-shadow:0 0 24px var(--neon-glow);animation:pulse 2.4s ease-in-out infinite;cursor:pointer;transition:transform .1s,box-shadow .1s}
@@ -802,7 +805,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <div id="pairBSel" class="pair-sel">— pick a token —</div>
       <input id="pairBInput" class="pair-input" placeholder="Type a ticker, or 'XRP'…" oninput="Pools.searchSide('b',this.value)">
       <div id="pairBRes" class="pair-res"></div>
-      <button class="btn btn-neon" style="margin-top:12px" onclick="Pools.viewPair()">View Pool</button>
+      <button class="btn btn-neon" style="margin-top:12px" onclick="Pools.viewPair(this)">View Pool</button>
       <div id="pairPoolView" style="margin-top:12px"></div>
     </div>
   </div>
@@ -982,7 +985,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.2-xrpman-terminal2-pin-only-menu';
+const APP_VERSION = 'v1.6.3-xrpman-terminal2-busy-spinners';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2782,13 +2785,16 @@ const Wallet = {
   async connect() { return this.connectXaman(); },
   async connectXaman() {
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
+    if (Busy.isBusy('connect')) { toast('Already opening Xaman…', 'work'); return; }   // ignore double-tap
     try { window.xrpmanReact && window.xrpmanReact('connect'); } catch {}
     toast('Opening Xaman sign-in…', 'work');
-    try {
-      const res = await Xaman.signAndWait({ TransactionType: 'SignIn' }, { cid: Xaman.newCid('signin'), label: 'Sign In' });
-      if (res.signed && res.account) { this.use('xaman', res.account, true); toast('Connected ' + short(this.addr), 'ok'); }
-      else toast('Sign-in not completed', 'err');
-    } catch (e) { DBG.error('Wallet.connectXaman failed:', e.message); toast(e.message, 'err', 4000); }
+    return Busy.run('connect', null, null, async () => {
+      try {
+        const res = await Xaman.signAndWait({ TransactionType: 'SignIn' }, { cid: Xaman.newCid('signin'), label: 'Sign In' });
+        if (res.signed && res.account) { this.use('xaman', res.account, true); toast('Connected ' + short(this.addr), 'ok'); }
+        else toast('Sign-in not completed', 'err');
+      } catch (e) { DBG.error('Wallet.connectXaman failed:', e.message); toast(e.message, 'err', 4000); }
+    }, 180000);
   },
   connectWatch() {
     const a = (prompt('Enter an XRPL r-address to watch (read-only, no signing):') || '').trim();
@@ -2983,6 +2989,25 @@ const Wallet = {
   }
 };
 
+// Central "busy" helper: disables a button + shows an inline spinner while an async action runs, and
+// GUARANTEES the control is restored (try/finally + a safety timeout) so the UI can never get stuck
+// mid-action. A re-press of the same logical action (by key) while it's running is ignored.
+const Busy = {
+  _keys: new Set(),
+  isBusy(key) { return this._keys.has(key); },
+  async run(key, btn, label, fn, timeoutMs) {
+    if (key && this._keys.has(key)) return;            // already running — swallow the double-tap
+    if (key) this._keys.add(key);
+    let old = null;
+    if (btn) { old = btn.innerHTML; btn.disabled = true; btn.classList.add('is-busy'); btn.innerHTML = (label || 'Working…') + '<span class="btn-spin"></span>'; }
+    let done = false;
+    const finish = () => { if (done) return; done = true; if (key) this._keys.delete(key); if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); if (old != null) btn.innerHTML = old; } };
+    const safety = setTimeout(finish, timeoutMs || 60000);   // backstop: never hang forever
+    try { return await fn(); }
+    finally { clearTimeout(safety); finish(); }
+  }
+};
+
 const Confirm = {
   walletLabel() {
     const t = Wallet.walletType;
@@ -3008,9 +3033,18 @@ const Confirm = {
       <button class="btn btn-buy" id="confirmGo">${local ? 'Confirm &amp; Sign' : ('Confirm &amp; Open ' + wl)}</button>
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close()">Cancel</button>
     </div></div>`;
-    $('confirmGo').onclick = () => { this.close(); onConfirm(); };
+    // Keep the sheet up with a spinner on the confirm button while the action runs, so the trade/
+    // deposit/etc. can't be double-fired, then close when it settles. Busy guarantees restore.
+    // Cancel stays usable so the user is never trapped during a slow wallet round-trip.
+    $('confirmGo').onclick = function () {
+      Busy.run('confirm', this, (local ? 'Signing' : 'Opening ' + wl) + '…', async () => {
+        try { await onConfirm(); }
+        catch (e) { DBG.error('confirm action failed: ' + (e && e.message)); toast((e && e.message) || 'Action failed', 'err', 4000); }
+        finally { Confirm.close(); }
+      }, 180000);   // allow time for the wallet round-trip
+    };
   },
-  close() { $('overlayRoot').innerHTML = ''; }
+  close() { Busy._keys.delete('confirm'); $('overlayRoot').innerHTML = ''; }
 };
 
 const Swap = {
@@ -3314,10 +3348,13 @@ const Pools = {
     $('pair' + side.toUpperCase() + 'Res').innerHTML = '';
     $('pair' + side.toUpperCase() + 'Input').value = '';
   },
-  async viewPair() {
+  async viewPair(btn) {
     const out = $('pairPoolView'); if (!out) return;
     if (!this._a || !this._b) { out.innerHTML = '<p class="note">Pick both assets first.</p>'; return; }
     if (this._a.xrp && this._b.xrp) { out.innerHTML = '<p class="note">Pick two different assets.</p>'; return; }
+    return Busy.run('viewpair', btn, 'Loading…', () => this._viewPair(out), 30000);
+  },
+  async _viewPair(out) {
     out.innerHTML = '<div class="spinner"></div>';
     const p = await Data.poolFor(this._a, this._b);
     if (!p) { out.innerHTML = `<p class="note">No AMM pool found for ${this._a.label} / ${this._b.label}. It may not exist yet.</p>`; return; }
@@ -4120,18 +4157,19 @@ const UI = {
   },
   async loadDiscover() {
     const el = $('searchResults'); if (!el) return;
-    el.innerHTML = '<div class="spinner"></div>';
-    // Always surface the curated tokens first so they're never "unfindable".
-    let html = `<div class="disco-h">⭐ Featured</div>` + this.featuredTokens().map(t => this.tokenRow(t)).join('');
-
-    if (Wallet.addr) {
-      const mine = await this.myTokens();
-      if (mine.length) html += `<div class="disco-h">👛 Your tokens</div>` + mine.map(m => this.tokenRow(m, { balance: m.balance })).join('');
-    }
-
-    const trend = await MarketData.trending();
-    if (trend.length) html += `<div class="disco-h">🔥 Trending</div>` + trend.slice(0, 20).map(t => this.tokenRow(t)).join('');
-    if ($('searchResults')) $('searchResults').innerHTML = html;
+    // Curated tokens render instantly; the rest streams in below a spinner that always resolves.
+    const feat = `<div class="disco-h">⭐ Featured</div>` + this.featuredTokens().map(t => this.tokenRow(t)).join('');
+    el.innerHTML = feat + '<div class="spinner"></div>';
+    let html = feat;
+    try {
+      if (Wallet.addr) {
+        const mine = await this.myTokens();
+        if (mine.length) html += `<div class="disco-h">👛 Your tokens</div>` + mine.map(m => this.tokenRow(m, { balance: m.balance })).join('');
+      }
+      const trend = await MarketData.trending();
+      if (trend.length) html += `<div class="disco-h">🔥 Trending</div>` + trend.slice(0, 20).map(t => this.tokenRow(t)).join('');
+    } catch (e) { DBG.warn('loadDiscover: ' + e.message); }
+    if ($('searchResults')) $('searchResults').innerHTML = html;   // always clears the spinner
   },
 
   // ── Browse: full token list with sort/filter, scrollable, tap to open ──
@@ -4209,16 +4247,22 @@ const UI = {
     const seq = ++st._seq;                        // newest fetch wins; older in-flight ones bail
     st._loading = true;
     const more = $('browseMoreBtn'); if (more) { more.disabled = true; more.textContent = 'Loading…'; }
-    let page = await MarketData.browse(def.api, st.dir, st._start, this.BROWSE_PAGE);
-    if (this.browseState !== st || st._seq !== seq || !$('browseResults')) return;  // stale / sheet closed
-    page = page || [];
-    const seen = {}; st._list.forEach(t => seen[t.issuer + '|' + t.currency] = 1);
-    const fresh = page.filter(t => { const k = t.issuer + '|' + t.currency; if (seen[k]) return false; seen[k] = 1; return true; });
-    st._list = st._list.concat(fresh);
-    st._start += this.BROWSE_PAGE;
-    if (page.length < this.BROWSE_PAGE || fresh.length === 0) st._done = true;   // source exhausted (or no new rows)
-    st._loading = false;
-    this.browseRender();
+    try {
+      let page = await MarketData.browse(def.api, st.dir, st._start, this.BROWSE_PAGE);
+      if (this.browseState !== st || st._seq !== seq || !$('browseResults')) return;  // stale / sheet closed
+      page = page || [];
+      const seen = {}; st._list.forEach(t => seen[t.issuer + '|' + t.currency] = 1);
+      const fresh = page.filter(t => { const k = t.issuer + '|' + t.currency; if (seen[k]) return false; seen[k] = 1; return true; });
+      st._list = st._list.concat(fresh);
+      st._start += this.BROWSE_PAGE;
+      if (page.length < this.BROWSE_PAGE || fresh.length === 0) st._done = true;   // source exhausted (or no new rows)
+    } catch (e) {
+      DBG.warn('browse fetch: ' + e.message);
+      if (!st._list.length) st._done = true;      // nothing loaded → stop the spinner with an empty state
+    } finally {
+      st._loading = false;
+      if (this.browseState === st && $('browseResults')) this.browseRender();   // always replaces the spinner
+    }
   },
   browseRender() {
     const el = $('browseResults'); if (!el || !this.browseState) return;
