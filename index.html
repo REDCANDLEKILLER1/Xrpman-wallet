@@ -2623,8 +2623,9 @@ const Wallet = {
     this.use('local', w.classicAddress, false);   // memory-only: tears down others, persists nothing
     try { Confirm.close(); } catch {}
     toast('Wallet loaded · ' + short(this.addr) + ' · in-memory only', 'ok', 4500);
+    try { Lock.promptSetup(); } catch {}   // in-memory seed can sign — strongly suggest a lock
   },
-  _setConnected(addr, type) { this.use(type, addr, type !== 'local'); },
+  _setConnected(addr, type) { this.use(type, addr, type !== 'local'); if (type === 'xaman') { try { Lock.promptSetup(); } catch {} } },
   async disconnect() {
     // hard tear-down of the current wallet so nothing lingers
     try { const a = WalletAdapters[this.walletType]; if (a && a.disconnect) await a.disconnect(); } catch {}
@@ -3491,7 +3492,24 @@ const Lock = {
   _doUnlock() {
     const s = this.state(); s.locked = false; this.saveState(s); this.locked = false; this.applyLocked(false);
     toast('Unlocked', 'ok');
-  }
+  },
+  // Offered once after a wallet connects (if no lock is set). Not naggy: a "Not now" is remembered,
+  // and the passive pinNudge banner on the Wallet tab still reminds them afterwards.
+  promptSetup() {
+    if (this.state().enabled) return;                   // already protected
+    if (lsGet('lockPromptDismissed', false)) return;    // respected an earlier "Not now"
+    setTimeout(() => {
+      if (this.state().enabled) return;
+      $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+        <button class="closex" onclick="Lock.dismissPrompt()">✕</button>
+        <h2>🔒 LOCK THIS APP?</h2>
+        <p class="note" style="text-align:center">Your wallet is connected. Add a quick unlock so nobody who picks up this device can open the app. It locks the screen only — it never sees your seed and never signs anything.</p>
+        <button class="btn btn-buy" style="margin-top:12px" onclick="Confirm.close();Lock.setup()">Enable Face ID / PIN</button>
+        <button class="btn btn-ghost" style="margin-top:8px" onclick="Lock.dismissPrompt()">Not now</button>
+      </div></div>`;
+    }, 700);
+  },
+  dismissPrompt() { lsSet('lockPromptDismissed', true); try { Confirm.close(); } catch {} }
 };
 
 const AI = {
