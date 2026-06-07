@@ -47,6 +47,7 @@ button{font-family:inherit;cursor:pointer}
 .token-avatar{width:38px;height:38px;border-radius:50%;border:2px solid var(--neon);object-fit:cover;background:var(--bg3);flex-shrink:0}
 .token-title{font-family:'Orbitron',sans-serif;font-weight:900;font-size:1.05em;color:var(--text-bright);display:flex;align-items:center;gap:6px}
 .verified{color:var(--cyan);font-size:.8em}
+.popular{color:var(--yellow);font-size:.78em}
 .token-sub{font-size:.62em;color:var(--text-dim);margin-top:1px}
 .tokenbar .price-now{margin-left:auto;text-align:right}
 .tokenbar .price-now .p{font-family:'Orbitron',sans-serif;font-weight:700;color:var(--neon);font-size:.95em}
@@ -896,7 +897,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.8-xrpman-terminal2-browse-paging';
+const APP_VERSION = 'v1.4.9-xrpman-terminal2-split-badge';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1255,14 +1256,16 @@ const MarketData = {
     if (icon && /^[a-f0-9]{32,}$/i.test(icon)) icon = 'https://s1.xrpl.to/token/' + icon;
     if (!icon) icon = this.logoUrl(t);
     const trustlines = Number(t.trustlines || t.holders || t.trustLines || 0) || 0;
+    const kyc = !!(t.verified || t.kyc);
     return {
       currency, issuer, ticker: String(ticker).slice(0, 24), icon,
       price: Number(t.exch || t.price || t.priceXRP || 0) || null,
       ch24: (t.pro24h != null ? t.pro24h : (t.change24h != null ? t.change24h : null)),
-      // ✔ = curated/KYC by the data source, OR a token with real traction (500+ holders). The
-      // holder heuristic is a deliberate product choice so established low-cap tokens (which the
-      // source may not have flagged) still read as legitimate. See VERIFIED_HOLDER_MIN.
-      verified: !!(t.verified || t.kyc) || trustlines >= VERIFIED_HOLDER_MIN,
+      // verified (green ✔) = curated / KYC'd by the data source — an authoritative trust signal.
+      verified: kyc,
+      // popular (amber ◆) = not curated, but has real traction (>=500 holders). A softer signal so
+      // established low-cap tokens read as legitimate without implying KYC. See VERIFIED_HOLDER_MIN.
+      popular: !kyc && trustlines >= VERIFIED_HOLDER_MIN,
       vol24h: Number(t.vol24hxrp || t.volume24h || t.vol24h || t.volume || 0) || 0,
       mcap: Number(t.marketcap || t.marketcapxrp || t.mcap || t.marketCap || 0) || 0,
       trustlines,
@@ -3728,7 +3731,7 @@ const UI = {
       : Registry.iconHtml(t.issuer, t.currency, 'ic');
     return `<div class="tokrow tap" onclick="UI.pickToken('${meta}')">
       ${icon}
-      <div class="nm"><div class="t">${t.ticker || curDisplay(t.currency)}${t.verified ? ' <span class="verified">✔</span>' : ''}</div><div class="s">${short(t.issuer)}${opts.sub ? ' · ' + opts.sub : ''}</div></div>
+      <div class="nm"><div class="t">${t.ticker || curDisplay(t.currency)}${t.verified ? ' <span class="verified" title="Verified · curated/KYC">✔</span>' : t.popular ? ' <span class="popular" title="Popular · 500+ holders">◆</span>' : ''}</div><div class="s">${short(t.issuer)}${opts.sub ? ' · ' + opts.sub : ''}</div></div>
       ${right}
     </div>`;
   },
@@ -3844,7 +3847,7 @@ const UI = {
     const def = this.BROWSE_SORTS.find(s => s.id === st.sort) || this.BROWSE_SORTS[0];
     const dir = st.dir === 'asc' ? 1 : -1;
     let list = st._list.slice().sort((a, b) => dir * ((Number(a[def.metric]) || 0) - (Number(b[def.metric]) || 0)));
-    if (st.verified) list = list.filter(t => t.verified);
+    if (st.verified) list = list.filter(t => t.verified || t.popular);   // "verified" filter includes popular (500+ holders)
     if (st.q) list = list.filter(t => (t.ticker || '').toLowerCase().includes(st.q) || (t.issuer || '').toLowerCase().includes(st.q));
     if (!list.length) {
       el.innerHTML = st._done
