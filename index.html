@@ -376,6 +376,7 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .ckpt-row::-webkit-scrollbar{display:none}
 .ind-chip{background:var(--bg3);border:1px solid var(--border);color:var(--text-dim);border-radius:7px;padding:4px 9px;font-size:.62em;white-space:nowrap;font-family:'Share Tech Mono',monospace}
 .ind-chip.active{border-color:var(--neon);color:var(--neon);box-shadow:0 0 6px var(--neon-glow)}
+.ind-chip.scan{border-color:var(--neon);color:var(--neon);font-size:.78em;box-shadow:0 0 8px var(--neon-glow)}
 .ckpt-meters{display:flex;gap:6px;padding:3px 10px;flex:0 0 auto}
 .ckpt-meter{flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:.58em;color:var(--text-dim);min-width:0}
 .ckpt-meter .mh{display:flex;justify-content:space-between;align-items:center}
@@ -525,6 +526,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button data-tf="24h">24h</button><button data-tf="7d">7d</button>
     </div>
     <div class="seg"><button id="ctCandle" class="active" onclick="Chart.setType('candle')">Candle</button><button id="ctLine" onclick="Chart.setType('line')">Line</button></div>
+    <button class="ind-chip scan" title="AI Scan — pin key chart events" onclick="Chart.scan()">🧠</button>
     <button class="ind-chip" title="Indicators" onclick="Chart.settings()">⚙</button>
     <button class="ind-chip" id="ckptMoreCtl" title="More chart options" onclick="Cockpit.toggleSecondary()">▾</button>
   </div>
@@ -864,12 +866,11 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div class="bottomnav" id="nav">
+  <button data-tab="wallet" class="active" onclick="App.go('wallet')"><span class="ic">👛</span>Wallet</button>
   <button data-tab="discover" onclick="App.go('discover')"><span class="ic">🔎</span>Discover</button>
-  <button data-tab="trades" class="active" onclick="App.go('trades')"><span class="ic">📈</span>Chart</button>
-  <button data-tab="tx" onclick="App.go('tx')"><span class="ic">⇄</span>Orders</button>
-  <button class="nav-scan" title="AI Scan — pin key events" onclick="Chart.scan()"><span class="scan-circle">🧠</span><span class="scan-lbl">AI SCAN</span></button>
+  <button data-tab="trades" onclick="App.go('trades')"><span class="ic">📈</span>Chart</button>
   <button data-tab="amm" onclick="App.go('amm')"><span class="ic">💧</span>AMM</button>
-  <button data-tab="wallet" onclick="App.go('wallet')"><span class="ic">👛</span>Wallet</button>
+  <button data-tab="tx" onclick="App.go('tx')"><span class="ic">⇄</span>Orders</button>
 </div>
 
 <div id="lockscreen" class="hidden">
@@ -933,7 +934,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.5.4-xrpman-terminal2-onboarding-lock';
+const APP_VERSION = 'v1.5.5-xrpman-terminal2-featured-xmeme-nav';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1020,6 +1021,11 @@ function tokPrec(v) { return Number(v).toPrecision(15).replace(/\.?0+$/, '').rep
 function isLPCurrency(c) { return typeof c === 'string' && c.length === 40 && /^03/i.test(c); }
 
 const DEFAULT_TOKEN = Object.assign({}, CONFIG.token);
+// Extra curated tokens pinned under $XRPMAN in the Featured row (Discover + Browse).
+const FEATURED_EXTRA = [
+  { currency: '$XMEME', issuer: 'r4UPddYeGeZgDhSGPkooURsQtmGda4oYQW', ticker: 'XMEME', display: '$XMEME',
+    icon: 'https://xumm.app/avatar/r4UPddYeGeZgDhSGPkooURsQtmGda4oYQW_200.png', price: null, verified: true }
+];
 let ACTIVE_TOKEN = Object.assign({}, CONFIG.token);
 function TK() { return ACTIVE_TOKEN; }
 function isDefaultToken() { return ACTIVE_TOKEN.issuer === DEFAULT_TOKEN.issuer && ACTIVE_TOKEN.currency === DEFAULT_TOKEN.currency; }
@@ -3970,18 +3976,22 @@ const UI = {
     const t = DEFAULT_TOKEN;
     return { currency: t.currency, issuer: t.issuer, ticker: t.ticker, display: t.display, icon: CONFIG.appLogo, price: null, verified: true };
   },
-  homeTokenMatch(q) {
+  // All curated/featured tokens, $XRPMAN first then the FEATURED_EXTRA list (e.g. $XMEME).
+  featuredTokens() { return [this.homeToken(), ...FEATURED_EXTRA.map(t => Object.assign({}, t))]; },
+  // Which featured tokens match a query (by ticker / display / currency / issuer).
+  featuredMatch(q) {
     q = (q || '').toLowerCase().replace(/^\$/, '');
-    if (!q) return null;
-    const t = DEFAULT_TOKEN;
-    const names = [String(t.ticker || '').toLowerCase(), String(t.display || '').toLowerCase().replace(/^\$/, ''), String(t.currency || '').toLowerCase().replace(/^\$/, ''), t.issuer.toLowerCase()];
-    return names.some(n => n && n.includes(q)) ? this.homeToken() : null;
+    if (!q) return [];
+    return this.featuredTokens().filter(t => {
+      const names = [String(t.ticker || '').toLowerCase(), String(t.display || '').toLowerCase().replace(/^\$/, ''), String(t.currency || '').toLowerCase().replace(/^\$/, ''), String(t.issuer || '').toLowerCase()];
+      return names.some(n => n && n.includes(q));
+    });
   },
   async loadDiscover() {
     const el = $('searchResults'); if (!el) return;
     el.innerHTML = '<div class="spinner"></div>';
-    // Always surface the app's own token first so it's never "unfindable".
-    let html = `<div class="disco-h">⭐ Featured</div>` + this.tokenRow(this.homeToken());
+    // Always surface the curated tokens first so they're never "unfindable".
+    let html = `<div class="disco-h">⭐ Featured</div>` + this.featuredTokens().map(t => this.tokenRow(t)).join('');
 
     if (Wallet.addr) {
       const mine = await this.myTokens();
@@ -4088,12 +4098,12 @@ const UI = {
     if (st.verified) list = list.filter(t => t.verified || t.popular);   // "verified" filter includes popular (500+ holders)
     if (st.q) list = list.filter(t => (t.ticker || '').toLowerCase().includes(st.q) || (t.issuer || '').toLowerCase().includes(st.q));
 
-    // Pin the app's own token to the very top so it's always one tap away (and de-dupe it from the body).
-    const home = this.homeToken();
-    const homeKey = home.issuer + '|' + curCode(home.currency);
-    list = list.filter(t => (t.issuer + '|' + curCode(t.currency)) !== homeKey);
-    const showHome = !st.q || 'xrpman'.includes(st.q) || (home.ticker || '').toLowerCase().includes(st.q) || home.issuer.toLowerCase().includes(st.q);
-    const featured = showHome ? `<div class="disco-h">⭐ Featured</div>` + this.tokenRow(home) : '';
+    // Pin curated tokens ($XRPMAN, $XMEME) to the very top so they're always one tap away (de-duped from the body).
+    const feats = this.featuredTokens();
+    const featKeys = new Set(feats.map(f => f.issuer + '|' + curCode(f.currency)));
+    list = list.filter(t => !featKeys.has(t.issuer + '|' + curCode(t.currency)));
+    const shown = st.q ? this.featuredMatch(st.q) : feats;
+    const featured = shown.length ? `<div class="disco-h">⭐ Featured</div>` + shown.map(f => this.tokenRow(f)).join('') : '';
 
     if (!list.length) {
       el.innerHTML = featured + (st._done
@@ -4131,9 +4141,11 @@ const UI = {
     el.innerHTML = '<div class="spinner"></div>';
     let list = await MarketData.searchTokens(v);
     if (!$('searchResults')) return;
-    // Guarantee the app's own token shows for its name/ticker even if the market index misses it.
-    const home = this.homeTokenMatch(v);
-    if (home && !list.some(t => t.issuer === home.issuer && curCode(t.currency) === curCode(home.currency))) list = [home, ...list];
+    // Guarantee curated tokens show for their name/ticker even if the market index misses them
+    // (prepended in reverse so $XRPMAN ends up first, then $XMEME, above any market hits).
+    this.featuredMatch(v).reverse().forEach(f => {
+      if (!list.some(t => t.issuer === f.issuer && curCode(t.currency) === curCode(f.currency))) list = [f, ...list];
+    });
     if (!list.length) { $('searchResults').innerHTML = '<p class="note">No tokens found (or data source rate-limited — try again, or see 🐞 Test Market Data).</p>'; return; }
     $('searchResults').innerHTML = `<div class="disco-h">Results</div>` + list.slice(0, 25).map(t => this.tokenRow(t)).join('');
   },
