@@ -300,16 +300,28 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 /* our own chart now — drop the lightweight-charts attribution logo everywhere */
 #tv-attr-logo,a#tv-attr-logo,#chart a[id^="tv-attr"],#cwChart a[id^="tv-attr"],.tv-lightweight-charts a[href*="tradingview"]{display:none!important}
 /* compact trade band + form (mockup-style, always visible) */
-.ckpt-trade{display:flex;align-items:stretch;gap:6px;padding:3px 10px;flex:0 0 auto}
-.ckpt-trade .tb-bal{display:flex;flex-direction:column;justify-content:center;font-size:.5em;color:var(--text-dim);min-width:50px}
+.ckpt-trade{display:flex;align-items:center;gap:10px;padding:6px 10px 2px;flex:0 0 auto}
+.ckpt-trade .tb-bal{display:flex;flex-direction:column;justify-content:center;font-size:.5em;color:var(--text-dim);flex:1;min-width:0}
 .ckpt-trade .tb-bal.r{text-align:right;align-items:flex-end}
-.ckpt-trade .tb-bal b{color:var(--text-bright);font-weight:400;font-size:1.3em}
-.ckpt-trade .ckpt-buy,.ckpt-trade .ckpt-sell{flex:1;padding:7px 0;font-size:.9em;border-radius:10px}
+.ckpt-trade .tb-bal .l{opacity:.7;letter-spacing:.5px}
+.ckpt-trade .tb-bal b{color:var(--text-bright);font-weight:400;font-size:1.3em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+/* compact BUY/SELL side selector — a toggle that only picks the side; the TRADE button fires it */
+.seg.side{display:flex;flex:0 0 auto;background:var(--bg3);border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.seg.side button{padding:5px 14px;border:none;background:transparent;color:var(--text-dim);font-family:'Orbitron',sans-serif;font-weight:700;font-size:.62em;letter-spacing:1px;cursor:pointer;transition:background .12s,color .12s}
+.seg.side button.buy.active{background:linear-gradient(135deg,#00FF00,#00a300);color:#001500}
+.seg.side button.sell.active{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff}
 .ckpt-form{padding:0 10px 4px;flex:0 0 auto}
 .seg.sm button,.chips.sm .chip{font-size:.58em;padding:4px 7px}
-.ckpt-io{display:flex;gap:8px;margin:4px 0}
-.ckpt-io .fmini{flex:1;display:flex;flex-direction:column;font-size:.62em;font-weight:700;color:#e0b020;gap:3px;letter-spacing:.5px}
+.ckpt-io{display:flex;gap:8px;margin:4px 0;align-items:flex-end}
+.ckpt-io .fmini{flex:1;min-width:0;display:flex;flex-direction:column;font-size:.62em;font-weight:700;color:#e0b020;gap:3px;letter-spacing:.5px;white-space:nowrap}
 .ckpt-io .fmini input{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:#ffcc00;font-size:1.6em;width:100%;font-family:'Share Tech Mono',monospace;text-shadow:0 0 8px rgba(255,204,0,.45)}
+/* TRADE action button — sits beside the PAY/GET amounts, coloured by the selected side */
+.ckpt-exec{flex:0 0 auto;align-self:flex-end;padding:11px 16px;border:none;border-radius:9px;font-family:'Orbitron',sans-serif;font-weight:700;letter-spacing:1px;font-size:.78em;cursor:pointer}
+.ckpt-exec.buy{background:linear-gradient(135deg,#00FF00,#00a300);color:#001500;box-shadow:0 0 16px var(--neon-glow)}
+.ckpt-exec.sell{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff;box-shadow:0 0 16px rgba(255,77,136,.25)}
+.ckpt-exec:active{transform:translateY(1px)}
+.limitrow{display:flex;flex-direction:column;font-size:.62em;font-weight:700;color:#e0b020;gap:3px;letter-spacing:.5px;margin:0 0 4px;white-space:nowrap}
+.limitrow input{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:#ffcc00;font-size:1.4em;width:100%;font-family:'Share Tech Mono',monospace}
 .ckpt-io .fmini input::placeholder{color:rgba(255,204,0,.4)}
 @keyframes inflash{0%,100%{border-color:var(--border);box-shadow:none}50%{border-color:var(--neon);box-shadow:0 0 12px var(--neon)}}
 .ckpt-io .fmini input.flash{animation:inflash .5s ease-in-out 2}
@@ -379,7 +391,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   body.cockpit #chart{min-height:240px}
   /* trade controls breathe a little more in the side column */
   body.cockpit .ck-side .ckpt-io .fmini input{font-size:1.75em}
-  body.cockpit .ck-side .ckpt-buy,body.cockpit .ck-side .ckpt-sell{padding:11px 0;font-size:1em}
+  body.cockpit .ck-side .seg.side button{padding:8px 18px;font-size:.72em}
+  body.cockpit .ck-side .ckpt-exec{padding:13px 20px;font-size:.9em}
 }
 </style>
 </head>
@@ -520,20 +533,23 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div>
   </div><!-- /ck-main -->
   <div class="ck-side">
-  <!-- ── trade band: balances flank BUY / SELL ── -->
+  <!-- ── trade band: balances flank the compact BUY/SELL side toggle ── -->
   <div class="ckpt-trade">
     <div class="tb-bal"><span class="l">XRP</span><b id="ckptXrpBal">—</b></div>
-    <button class="ckpt-buy active" id="ckptBuyBtn" onclick="Cockpit.buy()">BUY</button>
-    <button class="ckpt-sell" id="ckptSellBtn" onclick="Cockpit.sell()">SELL</button>
+    <div class="seg side" id="ckptSide">
+      <button class="buy active" id="ckptBuyBtn" onclick="Cockpit.setSide('buy')">BUY</button>
+      <button class="sell" id="ckptSellBtn" onclick="Cockpit.setSide('sell')">SELL</button>
+    </div>
     <div class="tb-bal r"><span class="l" id="ckptTokBalLbl">$XRPMAN</span><b id="ckptTokBal">—</b></div>
   </div>
   <!-- ── compact trade form (always visible) ── -->
   <div class="ckpt-form">
     <div class="ckpt-io">
       <label class="fmini">YOU PAY (<span id="payCur">XRP</span>)<input id="amtInput" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
-      <label class="fmini" id="limitPriceWrap" style="display:none">LIMIT (XRP/<span id="limitSym">XRPMAN</span>)<input id="limitPrice" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
       <label class="fmini">YOU GET<div class="getval" id="estOut">—</div></label>
+      <button class="ckpt-exec buy" id="ckptExecBtn" onclick="Cockpit.execute()">TRADE</button>
     </div>
+    <label class="fmini limitrow" id="limitPriceWrap" style="display:none">LIMIT PRICE (XRP/<span id="limitSym">XRPMAN</span>)<input id="limitPrice" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
     <div class="ckpt-formrow">
       <div class="seg sm" id="ckptOrderType"><button class="active" onclick="Swap.setOrderType('market')">Market</button><button onclick="Swap.setOrderType('limit')">Limit</button></div>
       <div class="chips sm">
@@ -2123,11 +2139,19 @@ const Cockpit = {
   toggleInd(k) { const ind = Chart._indState(); ind[k] = !ind[k]; lsSet('chartInd', ind); if (k === 'markers' && !ind[k]) Chart.markers = null; this.renderChips(); Chart.render(); },
   toggleSecondary() { const e = $('ckptSecondaryCtl'); if (e) e.classList.toggle('hidden'); },
   _payCur() { const e = $('payCur'); if (e) e.textContent = Swap.mode === 'sell' ? TKSYM() : 'XRP'; },
-  // big BUY/SELL: first tap arms the direction (+focus); with an amount entered it executes via the confirm sheet
-  buy() { try { Swap.setMode('buy'); } catch {} this._syncActions('buy'); this._payCur(); const a = $('amtInput'); const v = Number((a || {}).value); if (v > 0) Swap.confirm(); else { toast('Enter an amount to buy first', 'work'); this._flashAmt(); } },
-  sell() { try { Swap.setMode('sell'); } catch {} this._syncActions('sell'); this._payCur(); const a = $('amtInput'); const v = Number((a || {}).value); if (v > 0) Swap.confirm(); else { toast('Enter an amount to sell first', 'work'); this._flashAmt(); } },
+  // BUY/SELL are a compact toggle that only picks the side; the separate TRADE button fires the order.
+  setSide(mode) { try { Swap.setMode(mode); } catch {} this._syncActions(mode); this._payCur(); },
+  execute() { const a = $('amtInput'); const v = Number((a || {}).value); if (v > 0) Swap.confirm(); else { toast('Enter an amount first', 'work'); this._flashAmt(); } },
+  // thin aliases so any other caller still works (pick the side, then fire)
+  buy() { this.setSide('buy'); this.execute(); },
+  sell() { this.setSide('sell'); this.execute(); },
   _flashAmt() { const a = $('amtInput'); if (!a) return; a.focus(); a.classList.remove('flash'); void a.offsetWidth; a.classList.add('flash'); },
-  _syncActions(mode) { const b = $('ckptBuyBtn'), s = $('ckptSellBtn'); if (b) b.classList.toggle('active', mode === 'buy'); if (s) s.classList.toggle('active', mode === 'sell'); },
+  _syncActions(mode) {
+    const b = $('ckptBuyBtn'), s = $('ckptSellBtn');
+    if (b) b.classList.toggle('active', mode === 'buy');
+    if (s) s.classList.toggle('active', mode === 'sell');
+    const ex = $('ckptExecBtn'); if (ex) ex.className = 'ckpt-exec ' + mode;   // recolour TRADE by side
+  },
   _favKey() { return 'fav_' + TK().issuer + '_' + curCode(TK().currency); },
   toggleFav() { const cur = !lsGet(this._favKey(), false); lsSet(this._favKey(), cur); this.applyFav(); toast(cur ? 'Added to favorites' : 'Removed from favorites', 'ok', 1500); },
   applyFav() { const cur = lsGet(this._favKey(), false); const e = $('ckptFav'); if (e) { e.textContent = cur ? '★' : '☆'; e.classList.toggle('dim', !cur); } }
@@ -3728,6 +3752,7 @@ async function bootInner() {
   Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init();
   Xaman.consumeReturn(); Xaman.resumePending(); Xaman.watchFocus();
   Swap.setMode('buy');
+  Cockpit._syncActions('buy'); Cockpit._payCur();
   Wallet.renderPending();
 
   App.refreshHeaderPrice();
