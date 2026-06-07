@@ -780,8 +780,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 <div id="pane-amm" class="tabpane">
   <div class="seg" id="poolsSeg" style="margin-bottom:10px">
     <button data-pv="mine" class="active" onclick="Pools.show('mine')">👛 My Positions</button>
-    <button data-pv="explore" onclick="Pools.show('explore')">🔭 Explore Pairs</button>
-    <button data-pv="xrpman" onclick="Pools.show('xrpman')">⭐ $XRPMAN</button>
+    <button data-pv="explore" onclick="Pools.show('explore')">🔭 Find Pools</button>
+    <button data-pv="xrpman" id="poolsTabPool" onclick="Pools.show('xrpman')">⭐ $XRPMAN</button>
   </div>
 
   <!-- MINE: every AMM pool this wallet holds LP tokens in -->
@@ -792,28 +792,20 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     </div>
   </div>
 
-  <!-- EXPLORE: pick any two assets (token/token like $BOO/$666, or token/XRP) and view their pool -->
+  <!-- FIND POOLS: the app finds the live XRP pools for the tokens you actually hold (you can't pair
+       a token you don't own). Tap one to open it and add liquidity. -->
   <div id="pv-explore" class="hidden">
     <div class="card">
-      <h3>Explore a Pair</h3>
-      <p class="note">Pick two assets to view their AMM pool — e.g. <b>$BOO / $666</b>, or any token / <b>XRP</b>.</p>
-      <label class="fl">Asset A</label>
-      <div id="pairASel" class="pair-sel">XRP</div>
-      <input id="pairAInput" class="pair-input" placeholder="Type a ticker, or 'XRP'…" oninput="Pools.searchSide('a',this.value)">
-      <div id="pairARes" class="pair-res"></div>
-      <label class="fl" style="margin-top:8px">Asset B</label>
-      <div id="pairBSel" class="pair-sel">— pick a token —</div>
-      <input id="pairBInput" class="pair-input" placeholder="Type a ticker, or 'XRP'…" oninput="Pools.searchSide('b',this.value)">
-      <div id="pairBRes" class="pair-res"></div>
-      <button class="btn btn-neon" style="margin-top:12px" onclick="Pools.viewPair(this)">View Pool</button>
-      <div id="pairPoolView" style="margin-top:12px"></div>
+      <h3>Pools You Can Join</h3>
+      <p class="note">Live XRP pools for the tokens in your wallet — you can only pair a token you actually hold. Tap a pool to view it and add liquidity. To join a new one, buy/hold its token first.</p>
+      <div id="poolsExplore" style="margin-top:8px"><p class="note">Connect a wallet to find pools.</p></div>
     </div>
   </div>
 
-  <!-- $XRPMAN pool — the full deposit / withdraw / fee-vote engine (unchanged) -->
+  <!-- Pool engine — full deposit / withdraw / fee-vote, generic over the active token / XRP -->
   <div id="pv-xrpman" class="hidden">
   <div class="card">
-    <h3>XRP / $XRPMAN Pool</h3>
+    <h3 id="amm_title">XRP / $XRPMAN Pool</h3>
     <div class="row"><span class="k">Pool Liquidity</span><span class="v" id="amm_liq">—</span></div>
     <div class="row"><span class="k">XRP Reserve</span><span class="v" id="amm_xrp">—</span></div>
     <div class="row"><span class="k" id="amm_tok_lbl">$XRPMAN Reserve</span><span class="v" id="amm_tok">—</span></div>
@@ -839,7 +831,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <option value="empty">Empty-pool first deposit</option>
     </select>
     <div id="depXrpWrap"><label class="fl">XRP amount</label><input id="depXrp" type="number" inputmode="decimal" placeholder="0.0" oninput="AMM.estDeposit()"></div>
-    <div id="depTokWrap"><label class="fl">$XRPMAN amount</label><input id="depTok" type="number" inputmode="decimal" placeholder="0.0" oninput="AMM.estDeposit()"></div>
+    <div id="depTokWrap"><label class="fl" id="depTokLbl">$XRPMAN amount</label><input id="depTok" type="number" inputmode="decimal" placeholder="0.0" oninput="AMM.estDeposit()"></div>
     <div id="depLpWrap" class="hidden"><label class="fl">Target LP tokens</label><input id="depLp" type="number" inputmode="decimal" placeholder="0.0" oninput="AMM.estDeposit()"></div>
     <div class="chips" style="margin:8px 0">
       <button class="chip" onclick="AMM.depPct(25)">25%</button>
@@ -873,7 +865,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button class="chip" onclick="AMM.wdPct(100)">Max</button>
     </div>
     <div class="confirm-line"><span class="k">Est. XRP out</span><span class="v" id="wdEstXrp">—</span></div>
-    <div class="confirm-line"><span class="k">Est. $XRPMAN out</span><span class="v" id="wdEstTok">—</span></div>
+    <div class="confirm-line"><span class="k" id="wdEstTokLbl">Est. $XRPMAN out</span><span class="v" id="wdEstTok">—</span></div>
     <div id="wdWarn" class="warn-box hidden"></div>
     <div id="wdCheckWrap" class="checkrow hidden"><input type="checkbox" id="wdCheck"><label for="wdCheck">I understand one-sided withdrawals incur price impact and fees.</label></div>
     <button class="btn btn-sell" onclick="AMM.withdraw()">Withdraw</button>
@@ -985,7 +977,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.4-xrpman-terminal2-pin-unlock-fix';
+const APP_VERSION = 'v1.6.5-xrpman-terminal2-pools-autodiscover';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3292,15 +3284,57 @@ const AMM_FLAGS = {
 // Pools tab — unifies "my LP positions", a token/token pair explorer, and the full $XRPMAN AMM engine.
 const Pools = {
   view: 'mine',
-  _a: { xrp: true, label: 'XRP' },   // Explore: Asset A defaults to XRP
-  _b: null,
   render() { this.show(this.view); },
   show(v) {
     this.view = v;
     document.querySelectorAll('#poolsSeg button').forEach(b => b.classList.toggle('active', b.dataset.pv === v));
     ['mine', 'explore', 'xrpman'].forEach(x => { const el = $('pv-' + x); if (el) el.classList.toggle('hidden', x !== v); });
     if (v === 'mine') this.renderMine();
+    else if (v === 'explore') this.renderExplore();
     else if (v === 'xrpman') AMM.render();
+  },
+  // The app finds pools FOR YOU: the live XRP pool of every token in your wallet (+ featured tokens).
+  // You can only pair a token you hold, so we never ask you to type a pair that can't exist.
+  async renderExplore() {
+    const el = $('poolsExplore'); if (!el) return;
+    if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect a wallet to find the pools you can join.</p>'; return; }
+    el.innerHTML = '<div class="spinner"></div>';
+    try {
+      const { lines } = await Data.account(Wallet.addr);
+      // candidate tokens: featured + everything the wallet has a trustline to (de-duped)
+      const seen = new Set(), cands = [];
+      const add = t => { const k = t.issuer + '|' + curCode(t.currency); if (!seen.has(k)) { seen.add(k); cands.push(t); } };
+      UI.featuredTokens().forEach(t => add({ currency: t.currency, issuer: t.issuer, ticker: t.ticker }));
+      (lines || []).filter(l => !isLPCurrency(l.currency)).forEach(l => add({ currency: l.currency, issuer: l.account, ticker: curDisplay(l.currency) }));
+      const list = cands.slice(0, 40);   // cap the lookups
+      // probe each token's XRP pool (small concurrency so it stays snappy)
+      const found = [];
+      let i = 0;
+      const worker = async () => { while (i < list.length) { const t = list[i++]; const p = await Data.poolFor({ currency: t.currency, issuer: t.issuer }, { xrp: true }); if (p) found.push({ t, p }); } };
+      await Promise.all(Array.from({ length: Math.min(6, list.length || 1) }, worker));
+      if (!found.length) { el.innerHTML = '<p class="note">No live XRP pools found for your tokens. Buy/hold a token that has an AMM pool (e.g. $XRPMAN) and it’ll appear here.</p>'; return; }
+      // sort by liquidity (XRP side) desc
+      found.sort((a, b) => (b.p.a.xrp ? b.p.a.amount : b.p.b.amount) - (a.p.a.xrp ? a.p.a.amount : a.p.b.amount));
+      el.innerHTML = found.map(({ t, p }) => {
+        const sym = (t.ticker || curDisplay(t.currency) || '').replace(/^\$+/, '');
+        const xrpRes = p.a.xrp ? p.a.amount : p.b.amount;
+        const meta = encodeURIComponent(JSON.stringify({ currency: t.currency, issuer: t.issuer, ticker: t.ticker }));
+        return `<div class="tokrow tap" onclick="Pools.openPool('${meta}')">
+          <div class="nm"><div class="t">$${sym} / XRP</div><div class="s">Fee ${(p.fee / 1000).toFixed(3)}% · ${abbrNum(xrpRes)} XRP liq</div></div>
+          <div class="amt"><div class="t">Open ›</div></div>
+        </div>`;
+      }).join('');
+    } catch (e) { el.innerHTML = '<p class="note">Couldn’t find pools: ' + e.message + '</p>'; }
+  },
+  // Open a discovered pool in the full engine by making it the active token (engine is generic over TK()/XRP).
+  openPool(metaEnc) {
+    try {
+      const t = JSON.parse(decodeURIComponent(metaEnc));
+      this.view = 'xrpman';          // set first so selectToken's re-render lands on the pool view
+      selectToken(t);
+      this.show('xrpman');
+      toast('Loaded ' + ('$' + (t.ticker || curDisplay(t.currency)).replace(/^\$+/, '')) + ' / XRP pool', 'ok');
+    } catch (e) { DBG.warn('openPool: ' + e.message); }
   },
   async renderMine() {
     const el = $('poolsMine'); if (!el) return;
@@ -3321,66 +3355,6 @@ const Pools = {
       el.innerHTML = rows.join('');
     } catch (e) { el.innerHTML = '<p class="note">Couldn’t load positions: ' + e.message + '</p>'; }
   },
-  // Explore: live token search per side; typing "xrp" picks XRP.
-  async searchSide(side, q) {
-    const res = $('pair' + side.toUpperCase() + 'Res'); if (!res) return;
-    q = (q || '').trim();
-    if (!q) { res.innerHTML = ''; return; }
-    if (q.toLowerCase() === 'xrp') {
-      res.innerHTML = `<div class="tokrow tap" onclick="Pools.setSide('${side}',null)"><div class="nm"><div class="t">XRP</div><div class="s">native</div></div></div>`;
-      return;
-    }
-    if (q.length < 2) { res.innerHTML = ''; return; }
-    res.innerHTML = '<div class="spinner"></div>';
-    const list = await MarketData.searchTokens(q);
-    const feats = UI.featuredMatch(q);
-    const all = [...feats, ...list].slice(0, 12);
-    if (!all.length) { res.innerHTML = '<p class="note">No tokens found.</p>'; return; }
-    res.innerHTML = all.map(t => {
-      const meta = encodeURIComponent(JSON.stringify({ currency: t.currency, issuer: t.issuer, ticker: t.ticker || curDisplay(t.currency) }));
-      return `<div class="tokrow tap" onclick="Pools.setSide('${side}','${meta}')"><div class="nm"><div class="t">${t.ticker || curDisplay(t.currency)}</div><div class="s">${short(t.issuer)}</div></div></div>`;
-    }).join('');
-  },
-  setSide(side, metaEnc) {
-    const spec = metaEnc ? (() => { const t = JSON.parse(decodeURIComponent(metaEnc)); return { xrp: false, currency: t.currency, issuer: t.issuer, label: (t.ticker || curDisplay(t.currency)) }; })() : { xrp: true, label: 'XRP' };
-    this['_' + side] = spec;
-    $('pair' + side.toUpperCase() + 'Sel').textContent = spec.label + (spec.xrp ? '' : ' · ' + short(spec.issuer));
-    $('pair' + side.toUpperCase() + 'Res').innerHTML = '';
-    $('pair' + side.toUpperCase() + 'Input').value = '';
-  },
-  async viewPair(btn) {
-    const out = $('pairPoolView'); if (!out) return;
-    if (!this._a || !this._b) { out.innerHTML = '<p class="note">Pick both assets first.</p>'; return; }
-    if (this._a.xrp && this._b.xrp) { out.innerHTML = '<p class="note">Pick two different assets.</p>'; return; }
-    return Busy.run('viewpair', btn, 'Loading…', () => this._viewPair(out), 30000);
-  },
-  async _viewPair(out) {
-    out.innerHTML = '<div class="spinner"></div>';
-    const p = await Data.poolFor(this._a, this._b);
-    if (!p) { out.innerHTML = `<p class="note">No AMM pool found for ${this._a.label} / ${this._b.label}. It may not exist yet.</p>`; return; }
-    let mine = '';
-    if (Wallet.addr) {
-      try {
-        const { lines } = await Data.account(Wallet.addr);
-        const lp = (lines || []).find(l => l.account === p.account && isLPCurrency(l.currency));
-        if (lp && Number(lp.balance) > 0) {
-          const share = p.lpSupply ? Number(lp.balance) / p.lpSupply * 100 : 0;
-          mine = `<div class="confirm-line"><span class="k">Your LP</span><span class="v">${fmt(Number(lp.balance), 6)} (${fmt(share, 4)}%)</span></div>`;
-        }
-      } catch {}
-    }
-    const price = p.a.amount && p.b.amount ? `1 ${p.a.label} ≈ ${fmt(p.b.amount / p.a.amount, 6)} ${p.b.label}` : '—';
-    out.innerHTML = `<div class="card" style="margin:0">
-      <h3>${p.aLabel} / ${p.bLabel} Pool</h3>
-      <div class="confirm-line"><span class="k">${p.aLabel} reserve</span><span class="v">${fmt(p.a.amount, 4)}</span></div>
-      <div class="confirm-line"><span class="k">${p.bLabel} reserve</span><span class="v">${fmt(p.b.amount, 4)}</span></div>
-      <div class="confirm-line"><span class="k">Price</span><span class="v">${price}</span></div>
-      <div class="confirm-line"><span class="k">Trading fee</span><span class="v">${(p.fee / 1000).toFixed(3)}%</span></div>
-      <div class="confirm-line"><span class="k">LP supply</span><span class="v">${fmt(p.lpSupply, 4)}</span></div>
-      ${mine}
-      <p class="note" style="margin-top:8px">Adding / removing liquidity for non-$XRPMAN pairs is coming next — for now this is a read-only view.</p>
-    </div>`;
-  }
 };
 
 const AMM = {
@@ -3392,9 +3366,22 @@ const AMM = {
       ['deposit', 'withdraw', 'vote'].forEach(t => $('amm-' + t).classList.toggle('hidden', t !== this.tab));
     });
   },
+  // Re-label the engine for whatever token is active (it's generic over TK()/XRP).
+  _applyLabels() {
+    const sym = TKSYM();
+    const set = (id, txt) => { const e = $(id); if (e) e.textContent = txt; };
+    set('amm_title', 'XRP / ' + sym + ' Pool');
+    set('amm_tok_lbl', sym + ' Reserve');
+    set('depTokLbl', sym + ' amount');
+    set('wdEstTokLbl', 'Est. ' + sym + ' out');
+    set('poolsTabPool', '⭐ ' + sym);
+    const dm = $('depMode'); if (dm && dm.options.length >= 3) { dm.options[0].text = 'Two-sided (XRP + ' + sym + ')'; dm.options[2].text = 'One-sided ' + sym + ' only'; }
+    const wm = $('wdMode'); if (wm && wm.options.length >= 3) { wm.options[0].text = 'Two-sided (burn LP → XRP + ' + sym + ')'; wm.options[2].text = 'One-sided ' + sym + ' only'; }
+  },
   async render() {
+    this._applyLabels();
     const pool = await Data.getPool(true);
-    if (!pool) { $('amm_liq').textContent = 'No active pool'; return; }
+    if (!pool) { $('amm_liq').textContent = 'No active pool for ' + TKSYM() + ' / XRP'; return; }
     $('amm_xrp').textContent = fmt(pool.xrp, 4) + ' XRP';
     $('amm_tok').textContent = fmt(pool.tok, 2) + ' ' + TKSYM();
     $('amm_liq').textContent = fmt(pool.xrp * 2, 2) + ' XRP (≈)';
