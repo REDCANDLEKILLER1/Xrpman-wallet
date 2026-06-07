@@ -973,7 +973,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.0-xrpman-terminal2-pools';
+const APP_VERSION = 'v1.6.1-xrpman-terminal2-biometric-fix';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3780,12 +3780,14 @@ const Lock = {
   requireSetup() { this.chooseSetup(true); },        // first-run / no-lock enforcement (can't be skipped)
   // The "pick your unlock method" sheet. mandatory=true → no escape until a lock is set.
   chooseSetup(mandatory) {
+    const bioBlocked = this._webauthnReason();   // non-null → Face/Touch can't run in this context
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       ${mandatory ? '' : '<button class="closex" onclick="Confirm.close()">✕</button>'}
       <h2>🔒 SECURE THIS APP</h2>
       <p class="note" style="text-align:center">Choose how to unlock XRPMan Terminal. This guards the app screen only — it never sees your seed and never signs anything.</p>
-      <button class="btn btn-buy btn-flash" style="margin-top:12px" onclick="Lock.setupBiometric(${!!mandatory})">👤 Use Face ID / Fingerprint</button>
-      <button class="btn btn-neon" style="margin-top:8px" onclick="Lock.setupPin(${!!mandatory})">🔢 Use a PIN</button>
+      <button class="btn ${bioBlocked ? 'btn-ghost' : 'btn-buy btn-flash'}" style="margin-top:12px" onclick="Lock.setupBiometric(${!!mandatory})">👤 Use Face ID / Fingerprint</button>
+      ${bioBlocked ? `<p class="note" style="text-align:center;color:var(--yellow);margin-top:4px">Face/Touch ${bioBlocked}.</p>` : ''}
+      <button class="btn ${bioBlocked ? 'btn-buy btn-flash' : 'btn-neon'}" style="margin-top:8px" onclick="Lock.setupPin(${!!mandatory})">🔢 Use a PIN</button>
       ${mandatory ? '<p class="note" style="text-align:center;opacity:.7;margin-top:12px">A lock is required to continue.</p>' : ''}
     </div></div>`;
   },
@@ -3803,28 +3805,47 @@ const Lock = {
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close();Lock.toggle()">🔒 Lock now</button>
     </div></div>`;
   },
+  // Why WebAuthn (Face/Touch) can't run here, or null if it can. The two big real-world blockers are
+  // a non-secure context (opening the downloaded file:// copy) and in-app browser webviews.
+  _webauthnReason() {
+    if (!window.isSecureContext) return 'needs the live site over https — open redcandlekiller.xyz (not a downloaded/offline copy)';
+    if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) return "isn't supported by this browser — open in Safari or Chrome (in-app browsers can't do passkeys)";
+    return null;
+  },
+  // Turn a WebAuthn error into a human reason so it never feels like a dead placeholder.
+  _webauthnHint(e) {
+    const nm = (e && e.name) || 'Error';
+    if (nm === 'NotAllowedError') return 'cancelled or timed out';
+    if (nm === 'SecurityError') return 'blocked — open redcandlekiller.xyz directly (https)';
+    if (nm === 'NotSupportedError' || nm === 'AbortError') return "this device/browser can't do Face/Touch here";
+    if (nm === 'InvalidStateError') return 'a passkey already exists for this device';
+    return nm;
+  },
   async setupBiometric(mandatory) {
-    toast('Opening Face ID / fingerprint…', 'work', 1500);
-    const useBio = window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
-    if (!useBio) { toast('No biometric on this device — set a PIN instead', 'err', 3500); return this.setupPin(mandatory); }
+    const blocked = this._webauthnReason();
+    if (blocked) { toast('Face/Touch ' + blocked + '. Use a PIN for now.', 'err', 7000); return this.setupPin(mandatory); }
+    toast('Opening Face ID / fingerprint…', 'work', 2500);
     try {
       const cred = await navigator.credentials.create({
         publicKey: {
           challenge: crypto.getRandomValues(new Uint8Array(32)),
-          rp: { name: 'XRPMan Terminal' },
-          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'xrpman-terminal', displayName: 'XRPMan' },
+          rp: { name: 'XRPMan Terminal', id: location.hostname },   // explicit RP id = current domain
+          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'xrpman-terminal', displayName: 'XRPMan Terminal' },
           pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
-          timeout: 60000
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+          timeout: 60000, attestation: 'none'
         }
       });
       if (cred) {
-        this.saveState({ enabled: true, locked: false, method: 'webauthn', credId: btoa(String.fromCharCode(...new Uint8Array(cred.rawId))) });
-        $('lockBtn').classList.add('on'); toast('Face/Fingerprint lock enabled', 'ok');
+        this.saveState({ enabled: true, locked: false, method: 'webauthn', rpId: location.hostname, credId: btoa(String.fromCharCode(...new Uint8Array(cred.rawId))) });
+        $('lockBtn').classList.add('on'); toast('Face / fingerprint lock enabled ✔', 'ok');
         return this._afterSetup(mandatory);
       }
-    } catch (e) {  }
-    toast("Biometric setup didn't finish — you can use a PIN", 'err', 3500);
+      toast('No passkey was created — using a PIN', 'err', 4000);
+    } catch (e) {
+      DBG.warn('WebAuthn create failed: ' + ((e && e.name) || '') + ' · ' + (e && e.message));
+      toast('Face/Touch ' + this._webauthnHint(e) + ' — using a PIN instead', 'err', 6000);
+    }
     return this.setupPin(mandatory);
   },
   async setupPin(mandatory) {
@@ -3859,28 +3880,33 @@ const Lock = {
   async unlock() {
     const s = this.state();
     if (s.method === 'webauthn') {
+      const blocked = this._webauthnReason();
+      if (blocked) { toast('Face/Touch ' + blocked + ' — use the Reset link below', 'err', 6000); this._showEscape(); return; }
       // Acknowledge the tap instantly — the native Face ID / passkey sheet can take a beat to surface,
       // so without this the tap feels dead (esp. on iOS).
-      toast('Authenticating…', 'work', 1500);
+      toast('Authenticating…', 'work', 2000);
       try {
         await navigator.credentials.get({
           publicKey: {
             challenge: crypto.getRandomValues(new Uint8Array(32)),
+            rpId: s.rpId || location.hostname,           // must match the RP id used at creation
             allowCredentials: s.credId ? [{ type: 'public-key', id: Uint8Array.from(atob(s.credId), c => c.charCodeAt(0)) }] : [],
             userVerification: 'required', timeout: 60000
           }
         });
         this._doUnlock(); return;
       } catch (e) {
+        DBG.warn('WebAuthn get failed: ' + ((e && e.name) || '') + ' · ' + (e && e.message));
         // A passkey is bound to the domain it was created on — if the app moved domains (preview →
         // custom domain) it can never verify here. Make the escape obvious rather than leaving a dead tap.
-        toast("Couldn't verify on this device/domain — use the Reset link below", 'err', 4000);
-        const esc = $('lockEscape'); if (esc) { esc.style.color = 'var(--neon)'; esc.style.fontSize = '.9em'; }
+        toast('Face/Touch ' + this._webauthnHint(e) + " — use the Reset link below", 'err', 5000);
+        this._showEscape();
       }
     } else if (s.method === 'pin') {
       $('pinWrap').classList.remove('hidden');
     }
   },
+  _showEscape() { const esc = $('lockEscape'); if (esc) { esc.style.color = 'var(--neon)'; esc.style.fontSize = '.9em'; } },
   async tryPin() {
     const s = this.state(); const pin = $('pinInput').value;
     const salt = Uint8Array.from(atob(s.salt), c => c.charCodeAt(0));
