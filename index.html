@@ -462,9 +462,9 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div>
   <!-- ── 2) search + app controls (controls live here so they stay reachable on the chart tab) ── -->
   <div class="searchrow">
-    <div class="searchbar" onclick="UI.searchOpen()">
-      <span class="si">⌕</span>
-      <span class="st"><b>Search</b> any token, ticker, wallet</span>
+    <div class="searchbar" role="search" onclick="UI.searchOpen()">
+      <span class="si">🔍</span>
+      <span class="st"><b>Search a token</b> — type a ticker e.g. XRPMAN</span>
       <button class="sk sbrowse" onclick="event.stopPropagation();UI.browseOpen()" title="Browse all XRPL tokens">▦ BROWSE</button>
     </div>
     <div class="strip-ctl">
@@ -718,8 +718,9 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="row"><span class="k">LP Tokens</span><span class="v" id="bal_lp">—</span></div>
     <div class="row"><span class="k">Trustline</span><span class="v" id="w_trustline">—</span></div>
     <div style="display:flex;gap:8px;margin-top:10px">
-      <button class="btn btn-neon" onclick="Wallet.addTrustline()">Add Trustline</button>
-      <button class="btn btn-ghost" onclick="Wallet.removeTrustline()">Remove Trustline</button>
+      <button class="btn btn-buy" id="btnBuyToken" style="display:none" onclick="Swap.setMode('buy');App.go('trades')">Buy $XRPMAN</button>
+      <button class="btn btn-neon" id="btnAddTrust" onclick="Wallet.addTrustline()">Add Trustline</button>
+      <button class="btn btn-ghost" id="btnRemoveTrust" style="display:none" onclick="Wallet.removeTrustline()">Remove Trustline</button>
     </div>
   </div>
 
@@ -907,7 +908,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.5.0-xrpman-terminal2-slippage';
+const APP_VERSION = 'v1.5.1-xrpman-terminal2-trustline-search';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2710,6 +2711,7 @@ const Wallet = {
     try { const a = WalletAdapters[this.walletType]; if (a && a.disconnect) await a.disconnect(); } catch {}
     try { LocalAdapter.clear(); } catch {}
     this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null);
+    this._tokBal = null; this._xrpBal = null; this._hasTrust = false; this._applyTrustlineUI();
     this.applyPill(); this.render(); toast('Disconnected', 'ok');
   },
   copyAddr() { if (this.addr) { navigator.clipboard.writeText(this.addr); toast('Address copied', 'ok'); } },
@@ -2755,6 +2757,8 @@ const Wallet = {
         $('bal_token').textContent = tl ? fmt(Number(tl.balance), 4) + ' ' + TKSYM() : '0 ' + TKSYM();
         $('w_trustline').textContent = tl ? 'Active (limit ' + fmt(Number(tl.limit), 0) + ')' : 'None';
         this._tokBal = tl ? Number(tl.balance) : 0;
+        this._hasTrust = !!tl;            // true presence of the trustline (not just "balance known")
+        this._applyTrustlineUI();
 
         let lpBal = '0';
         try {
@@ -2812,7 +2816,16 @@ const Wallet = {
       return `<div class="row"><span class="k">${label}</span><span class="v"><a href="${r.deepLink}">Open ↗</a></span></div>`;
     }).join('');
   },
-  hasTrustline() { return this._tokBal != null; },
+  hasTrustline() { return !!this._hasTrust; },
+  // Swap the Wallet-tab trustline buttons to match state: once a trustline is active the prominent
+  // call-to-action becomes "Buy", not the now-redundant "Add Trustline" (tester confusion fix).
+  _applyTrustlineUI() {
+    const has = !!this._hasTrust;
+    const add = $('btnAddTrust'), buy = $('btnBuyToken'), rem = $('btnRemoveTrust');
+    if (add) add.style.display = has ? 'none' : '';
+    if (buy) { buy.style.display = has ? '' : 'none'; buy.textContent = 'Buy ' + TKSYM(); }
+    if (rem) rem.style.display = has ? '' : 'none';
+  },
   async addTrustline() {
     if (!this.addr) { toast('Connect wallet first', 'work'); return; }
     const tx = {
@@ -3751,8 +3764,8 @@ const UI = {
   searchOpen() {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2>DISCOVER TOKENS</h2>
-      <input id="searchInput" placeholder="🔍  Token name, ticker, or r-address…" oninput="UI.searchDebounced(this.value)" onkeydown="if(event.key==='Enter')UI.searchNow(this.value)">
+      <h2>SEARCH TOKENS</h2>
+      <input id="searchInput" placeholder="🔍  Type a ticker (e.g. XRPMAN), name, or r-address…" oninput="UI.searchDebounced(this.value)" onkeydown="if(event.key==='Enter')UI.searchNow(this.value)">
       <div id="searchResults" style="margin-top:6px"></div>
     </div></div>`;
     setTimeout(() => { const i = $('searchInput'); if (i) i.focus(); }, 60);
@@ -3776,10 +3789,23 @@ const UI = {
       ${right}
     </div>`;
   },
+  // The app's own token, shaped like a search/discover row so it's always tappable & findable.
+  homeToken() {
+    const t = DEFAULT_TOKEN;
+    return { currency: t.currency, issuer: t.issuer, ticker: t.ticker, display: t.display, icon: CONFIG.appLogo, price: null, verified: true };
+  },
+  homeTokenMatch(q) {
+    q = (q || '').toLowerCase().replace(/^\$/, '');
+    if (!q) return null;
+    const t = DEFAULT_TOKEN;
+    const names = [String(t.ticker || '').toLowerCase(), String(t.display || '').toLowerCase().replace(/^\$/, ''), String(t.currency || '').toLowerCase().replace(/^\$/, ''), t.issuer.toLowerCase()];
+    return names.some(n => n && n.includes(q)) ? this.homeToken() : null;
+  },
   async loadDiscover() {
     const el = $('searchResults'); if (!el) return;
     el.innerHTML = '<div class="spinner"></div>';
-    let html = '';
+    // Always surface the app's own token first so it's never "unfindable".
+    let html = `<div class="disco-h">⭐ Featured</div>` + this.tokenRow(this.homeToken());
 
     if (Wallet.addr) {
       const mine = await this.myTokens();
@@ -3788,7 +3814,6 @@ const UI = {
 
     const trend = await MarketData.trending();
     if (trend.length) html += `<div class="disco-h">🔥 Trending</div>` + trend.slice(0, 20).map(t => this.tokenRow(t)).join('');
-    if (!html) html = '<p class="note">Type a token name or ticker above to search the XRPL.</p>';
     if ($('searchResults')) $('searchResults').innerHTML = html;
   },
 
@@ -3924,8 +3949,11 @@ const UI = {
     }
     if (v.length < 2) { el.innerHTML = '<p class="note">Type at least 2 characters…</p>'; return; }
     el.innerHTML = '<div class="spinner"></div>';
-    const list = await MarketData.searchTokens(v);
+    let list = await MarketData.searchTokens(v);
     if (!$('searchResults')) return;
+    // Guarantee the app's own token shows for its name/ticker even if the market index misses it.
+    const home = this.homeTokenMatch(v);
+    if (home && !list.some(t => t.issuer === home.issuer && curCode(t.currency) === curCode(home.currency))) list = [home, ...list];
     if (!list.length) { $('searchResults').innerHTML = '<p class="note">No tokens found (or data source rate-limited — try again, or see 🐞 Test Market Data).</p>'; return; }
     $('searchResults').innerHTML = `<div class="disco-h">Results</div>` + list.slice(0, 25).map(t => this.tokenRow(t)).join('');
   },
