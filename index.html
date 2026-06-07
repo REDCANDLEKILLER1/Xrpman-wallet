@@ -2184,14 +2184,14 @@ const Xaman = {
     }
     let resp;
     try {
-      // return_url gives the user a one-tap "Next" button in Xaman to come straight back to the
-      // app (huge for first-time users). The {txid} placeholder is filled in by Xaman. Resolution
-      // itself never depends on this — the alive tab finishes via the WebSocket/poll regardless of
-      // where the return lands — so it's pure convenience and safe to include.
-      const ret = location.origin + location.pathname + '?cid=' + encodeURIComponent(cid) + '&txid={txid}';
+      // Intentionally NO return_url. Per Xaman's own guidance, omitting it makes the wallet show a
+      // native "Close" button after signing, and the OS returns the user to the EXACT browser tab
+      // that launched the request (plain app-switching, not a URL navigation — so it can never land
+      // in the wrong browser, and Xaman never hangs on a return it can't honor). This tab confirms
+      // via the WebSocket/poll below regardless, so the return path was never needed.
       resp = await fetch(this.base() + '/api/payload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ txjson, options: { return_url: { web: ret, app: ret } } })
+        body: JSON.stringify({ txjson })
       });
     } catch (netErr) {
       const msg = 'Cannot reach the Xaman proxy at ' + this.base() + '/api/payload (' + netErr.message + '). Check CONFIG.xamanProxyBase / the Replit proxy is awake.';
