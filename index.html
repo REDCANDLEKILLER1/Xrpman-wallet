@@ -2296,7 +2296,10 @@ const Xaman = {
     const rec = this.pending()[p.cid];
     if (rec) { rec.resolved = true; rec.signed = result.signed; rec.txid = result.txid; this.savePending(p.cid, rec); }
     if (result.signed) {
-      if (result.txid) result.verified = await this.verifyLedger(result.txid);
+      // Don't block the UI on ledger confirmation — the tx is already signed and submitted. Verify
+      // in the background; verifyLedger() toasts "Confirmed on ledger ✔" once it validates. This is
+      // the difference between the app feeling instant and appearing to hang ~15s after you approve.
+      if (result.txid) this.verifyLedger(result.txid).catch(() => {});
       this.clearPending(p.cid);   // clear on any signed result — SignIn has no txid
     } else if (result.rejected) {
       this.clearPending(p.cid);
@@ -2937,7 +2940,11 @@ const Swap = {
     try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
     Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid(this.mode), label: (this.mode === 'buy' ? 'Buy' : 'Sell') + ' ' + TKSYM() });
-      if (res.signed) { toast('Order submitted', 'ok'); setTimeout(() => { Wallet.refresh(); App.refreshHeaderPrice(); }, 3500); }
+      if (res.signed) {
+        toast(res.txid ? 'Submitted ✔ — confirming on ledger…' : 'Submitted ✔', 'ok');
+        try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}                       // optimistic refresh now
+        setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 4000);  // and again once the ledger settles
+      }
     });
   },
   async renderOrderBook() {
