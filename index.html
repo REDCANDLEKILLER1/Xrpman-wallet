@@ -240,8 +240,14 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 #xrpman-next{flex-shrink:0;width:32px;height:32px;border-radius:50%;cursor:pointer;border:1px solid rgba(0,255,0,.4);color:#00ff00;background:rgba(0,40,0,.5);box-shadow:0 0 8px rgba(0,255,0,.2);display:flex;align-items:center;justify-content:center}
 @media (prefers-reduced-motion: reduce){#thumb-scan.scanning .ts-scanline,#thumb-scan:not(.scanning):not(.granted) .ts-print,#xrpman-strip .xrp-scan,#xrpman-dot,#xrpman-cursor,#boot-greeter .bg-dot,#boot-greeter .bg-cursor{animation:none}}
 
-#dbgBtn{position:fixed;right:10px;bottom:80px;z-index:1400;width:42px;height:42px;border-radius:50%;background:#0c0c10;border:1px solid var(--border-light);color:var(--neon);font-size:1.1em;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.6)}
-#dbgBtn.haserr{border-color:var(--red);color:var(--red);box-shadow:0 0 12px rgba(255,51,51,.5);animation:pulse 1.6s infinite}
+/* the debug log now lives at the bottom of the ☰ menu; the header ☰ shows a red dot only when there are errors */
+#menuBtn{position:relative}
+#menuBtn.haserr::after{content:'';position:absolute;top:1px;right:1px;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 6px var(--red);animation:errpulse 1.6s infinite}
+@keyframes errpulse{0%,100%{opacity:1}50%{opacity:.35}}
+.menu-foot{margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;align-items:center}
+.menu-ver{font-size:.62em;color:var(--text-dim);letter-spacing:.5px}
+.menu-dbg{background:transparent;border:1px solid var(--border-light);color:var(--text-dim);font-size:.64em;padding:6px 12px;border-radius:8px;cursor:pointer;font-family:inherit}
+.menu-dbg.err{border-color:var(--red);color:var(--red);animation:errpulse 1.6s infinite}
 #dbgPanel{position:fixed;inset:0;z-index:1600;background:rgba(2,4,2,.97);display:flex;flex-direction:column;padding:10px;padding-top:max(10px,env(safe-area-inset-top))}
 .dbg-head{display:flex;justify-content:space-between;align-items:center;font-family:'Orbitron',sans-serif;font-size:.72em;color:var(--neon);letter-spacing:1px;margin-bottom:8px}
 .dbg-head button{background:var(--bg3);border:1px solid var(--border-light);color:var(--text);border-radius:6px;padding:6px 10px;font-size:.92em;margin-left:5px}
@@ -453,7 +459,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="strip-ctl">
       <div id="walletPill" class="wallet-pill" onclick="App.go('wallet')"><span class="dot"></span><span id="walletPillTxt">Connect</span></div>
       <button id="bellBtn" class="iconbtn" title="Alerts" onclick="UI.bell()">🔔</button>
-      <button class="iconbtn" title="Menu" onclick="UI.menu()">☰</button>
+      <button id="menuBtn" class="iconbtn" title="Menu" onclick="UI.menu()">☰</button>
       <button id="lockBtn" class="iconbtn" title="Lock / Unlock" onclick="Lock.toggle()">🔒</button>
     </div>
   </div>
@@ -840,7 +846,6 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div>
 </div>
 
-<button id="dbgBtn" onclick="DBG.toggle()" title="Debug / error log">🐞</button>
 <div id="dbgPanel" class="hidden">
   <div class="dbg-head">
     <span>DEBUG LOG · <span id="dbgVer"></span></span>
@@ -1063,7 +1068,7 @@ const DBG = {
       el.innerHTML = this.buf.map(e => '<span class="' + (e.level === 'error' ? 'e' : '') + '">' + e.line.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</span>').join('\n');
       el.scrollTop = el.scrollHeight;
     }
-    const btn = $('dbgBtn'); if (btn) btn.classList.toggle('haserr', this.buf.some(e => e.level === 'error'));
+    const btn = $('menuBtn'); if (btn) btn.classList.toggle('haserr', this.buf.some(e => e.level === 'error'));
   },
   text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\n\n' + this.buf.map(e => e.line).join('\n'); },
   copy() { navigator.clipboard.writeText(this.text()).then(() => toast('Debug log copied — paste it to share', 'ok', 3000)).catch(() => toast('Copy failed — long-press to select', 'err')); },
@@ -3566,7 +3571,22 @@ const UI = {
   copyCA() { navigator.clipboard.writeText(TK().issuer); toast('CA copied', 'ok'); },
   explorer() { window.open(CONFIG.explorerBase + '/accounts/' + TK().issuer, '_blank'); },
   bell() { Alerts.openSheet(); },
-  menu() { toast(CONFIG.header + ' · ' + APP_VERSION, 'ok', 3500); },
+  menu() {
+    const errs = DBG.buf.filter(e => e.level === 'error').length;
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>MENU</h2>
+      <button class="ai-q" onclick="Confirm.close();App.go('info')">ℹ️ Token Info</button>
+      <button class="ai-q" onclick="Confirm.close();App.go('ai')">🤖 XRPMan Assistant</button>
+      <button class="ai-q" onclick="Confirm.close();UI.howToBuy()">❔ How to buy</button>
+      <button class="ai-q" onclick="Confirm.close();App.go('amm')">💧 Liquidity (AMM)</button>
+      <!-- the bug just keeps a record — tucked at the very bottom, only flagged red when there are errors -->
+      <div class="menu-foot">
+        <span class="menu-ver">${CONFIG.header} · ${APP_VERSION}</span>
+        <button class="menu-dbg${errs ? ' err' : ''}" onclick="Confirm.close();DBG.open()">🐞 Debug / Error log${errs ? ' · ' + errs : ''}</button>
+      </div>
+    </div></div>`;
+  },
   moreMenu() {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
