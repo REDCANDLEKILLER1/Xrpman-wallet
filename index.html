@@ -985,7 +985,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.3-xrpman-terminal2-busy-spinners';
+const APP_VERSION = 'v1.6.4-xrpman-terminal2-pin-unlock-fix';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3797,7 +3797,14 @@ const Tx = {
 const Lock = {
   locked: false,
   init() {
-    const st = lsGet('lockstate', { enabled: false, locked: false });
+    let st = lsGet('lockstate', { enabled: false, locked: false });
+    // MIGRATION (PIN-only build): a lock saved by an older build — Face/fingerprint (webauthn), or any
+    // state missing a usable PIN verifier — can NEVER be unlocked here, which would trap the user behind
+    // a PIN they never set. Drop it so the app opens; the mandatory-lock flow then asks for a fresh PIN.
+    if (st.enabled && (st.method !== 'pin' || !st.salt || !st.verifier)) {
+      DBG.warn('Lock: clearing stale non-PIN lock state (migrated to PIN-only)');
+      st = { enabled: false, locked: false }; this.saveState(st);
+    }
     // security: if a lock is configured, RE-LOCK on every app open (don't trust the last saved locked flag)
     this.locked = !!st.enabled;
     // …except when returning from a wallet signing round-trip: the user unlocked moments ago to
@@ -3882,12 +3889,18 @@ const Lock = {
     const i = $('pinInput'); if (i) i.focus();
   },
   async tryPin() {
-    const s = this.state(); const pin = $('pinInput').value;
-    const salt = Uint8Array.from(atob(s.salt), c => c.charCodeAt(0));
-    const v = await this.pbkdf2(pin, salt);
+    const s = this.state();
+    if (s.method !== 'pin' || !s.salt || !s.verifier) {   // no usable PIN on record — don't fail silently
+      toast('No PIN on this device. Tap “Reset lock”, then set a new PIN.', 'err', 5000); this._showEscape(); return;
+    }
+    const pin = ($('pinInput').value || '').trim();
+    if (!pin) { toast('Enter your PIN', 'work'); return; }
+    let v; try { v = await this.pbkdf2(pin, Uint8Array.from(atob(s.salt), c => c.charCodeAt(0))); }
+    catch (e) { DBG.error('tryPin pbkdf2 failed: ' + (e && e.message)); toast('Unlock failed — tap “Reset lock” to set a new PIN', 'err', 5000); this._showEscape(); return; }
     if (v === s.verifier) { $('pinInput').value = ''; this._doUnlock(); }
     else toast('Incorrect PIN', 'err');
   },
+  _showEscape() { const e = $('lockEscape'); if (e) { e.style.color = 'var(--neon)'; e.style.fontSize = '.95em'; e.style.fontWeight = '700'; } },
   resetPin() {
     if (!confirm('Reset PIN/lock? This disables app lock (does not affect your wallet).')) return;
     this.saveState({ enabled: false, locked: false }); this.locked = false; this.applyLocked(false);
