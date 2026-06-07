@@ -369,10 +369,6 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .ckpt-bal{display:flex;justify-content:space-between;padding:3px 12px;font-size:.66em;color:var(--text-dim);flex:0 0 auto}
 .ckpt-bal b{color:var(--text-bright);font-weight:400}
 .ckpt-actions{display:flex;gap:8px;padding:4px 10px;flex:0 0 auto}
-.ckpt-buy,.ckpt-sell{flex:1;padding:11px;font-size:.92em;font-family:'Orbitron',sans-serif;font-weight:700;border:none;border-radius:11px;letter-spacing:1px}
-.ckpt-buy{background:linear-gradient(135deg,#00FF00,#00a300);color:#001500;box-shadow:0 0 16px var(--neon-glow)}
-.ckpt-sell{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff;box-shadow:0 0 16px rgba(255,77,136,.25)}
-.ckpt-buy.active{outline:2px solid #fff}.ckpt-sell.active{outline:2px solid #fff}
 /* sticky collapsible trade dock */
 .ckpt-dock{flex:0 0 auto;background:var(--bg2);border-top:1px solid var(--neon);border-radius:14px 14px 0 0;overflow:hidden;transition:max-height .25s ease;max-height:46vh;overflow-y:auto}
 .ckpt-dock.collapsed{max-height:0;border-top-color:transparent}
@@ -3587,18 +3583,8 @@ const UI = {
       </div>
     </div></div>`;
   },
-  moreMenu() {
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
-      <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2>MORE</h2>
-      <button class="ai-q" onclick="Confirm.close();App.go('info')">ℹ️ Token Info</button>
-      <button class="ai-q" onclick="Confirm.close();App.go('ai')">🤖 XRPMan Assistant</button>
-      <button class="ai-q" onclick="Confirm.close();UI.howToBuy()">❔ Help — How to buy</button>
-      <button class="ai-q" onclick="Confirm.close();DBG.open()">🐞 Advanced / Debug</button>
-      <button class="ai-q" onclick="Confirm.close();toast(CONFIG.header,'ok',3000)">ℹ️ About</button>
-      <button class="ai-q" onclick="Confirm.close();toast(APP_VERSION,'ok',4000)">🏷️ Version — ${APP_VERSION}</button>
-    </div></div>`;
-  },
+  // ⋮ "More" and ☰ now open the same menu — one source of truth, debug pinned at the bottom
+  moreMenu() { this.menu(); },
   searchOpen() {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
