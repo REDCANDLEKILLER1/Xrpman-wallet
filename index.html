@@ -400,7 +400,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   body{max-width:min(1400px,100%)}
   .bottomnav{max-width:980px}
   /* non-cockpit tabs stay readable (don't stretch across the whole width) */
-  #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai{max-width:760px;margin:0 auto}
+  #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai,#pane-discover{max-width:760px;margin:0 auto}
   /* cockpit becomes two columns: big chart + analytics (left), trade controls (right) */
   body.cockpit #pane-trades.active{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:100%;gap:12px;padding:8px 12px 60px;overflow:hidden}
   body.cockpit .ck-main,body.cockpit .ck-side{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -461,15 +461,11 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       </div>
     </div>
   </div>
-  <!-- ── 2) search + app controls (controls live here so they stay reachable on the chart tab) ── -->
-  <div class="searchrow">
-    <div class="searchbar" role="search" onclick="UI.searchOpen()">
-      <span class="si">🔍</span>
-      <span class="st"><b>Search a token</b> — type a ticker e.g. XRPMAN</span>
-      <button class="sk sbrowse" onclick="event.stopPropagation();UI.browseOpen()" title="Browse all XRPL tokens">▦ BROWSE</button>
-    </div>
+  <!-- ── 2) app controls (search/browse now live on their own Discover tab) ── -->
+  <div class="searchrow" style="justify-content:flex-end">
     <div class="strip-ctl">
       <div id="walletPill" class="wallet-pill" onclick="App.go('wallet')"><span class="dot"></span><span id="walletPillTxt">Connect</span></div>
+      <button class="iconbtn" title="Discover tokens — search & browse" onclick="App.go('discover')">🔎</button>
       <button id="bellBtn" class="iconbtn" title="Alerts" onclick="UI.bell()">🔔</button>
       <button id="menuBtn" class="iconbtn" title="Menu" onclick="UI.menu()">☰</button>
       <button id="lockBtn" class="iconbtn" title="Lock / Unlock" onclick="Lock.toggle()">🔒</button>
@@ -598,6 +594,26 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <span id="obSpread" class="hidden"></span><div id="orderbook" class="hidden"></div>
   </div>
   </div><!-- /ck-side -->
+</div>
+
+<div id="pane-discover" class="tabpane">
+  <div class="seg" id="discoverSeg" style="margin-bottom:12px">
+    <button data-dv="search" class="active" onclick="Discover.show('search',true)">🔍 Search</button>
+    <button data-dv="browse" onclick="Discover.show('browse')">▦ Browse</button>
+  </div>
+
+  <!-- SEARCH: type a ticker / name / r-address; live results below -->
+  <div id="dv-search">
+    <input id="searchInput" placeholder="🔍  Type a ticker (e.g. XRPMAN), name, or r-address…" oninput="UI.searchDebounced(this.value)" onkeydown="if(event.key==='Enter')UI.searchNow(this.value)">
+    <div id="searchResults" style="margin-top:10px"></div>
+  </div>
+
+  <!-- BROWSE: full XRPL token list with sort / direction / verified filters -->
+  <div id="dv-browse" class="hidden">
+    <input id="browseFilter" placeholder="Filter loaded tokens by name or issuer…" oninput="UI.browseFilter(this.value)">
+    <div class="browse-bar" id="browseBar"></div>
+    <div id="browseResults"></div>
+  </div>
 </div>
 
 <div id="pane-info" class="tabpane">
@@ -840,6 +856,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div class="bottomnav" id="nav">
+  <button data-tab="discover" onclick="App.go('discover')"><span class="ic">🔎</span>Discover</button>
   <button data-tab="trades" class="active" onclick="App.go('trades')"><span class="ic">📈</span>Chart</button>
   <button data-tab="tx" onclick="App.go('tx')"><span class="ic">⇄</span>Orders</button>
   <button class="nav-scan" title="AI Scan — pin key events" onclick="Chart.scan()"><span class="scan-circle">🧠</span><span class="scan-lbl">AI SCAN</span></button>
@@ -908,7 +925,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.5.2-xrpman-terminal2-trustline-relocate';
+const APP_VERSION = 'v1.5.3-xrpman-terminal2-discover-tab';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1590,6 +1607,7 @@ const App = {
     window.scrollTo(0, 0);
     try { window.xrpmanReact && window.xrpmanReact('screen-' + tab); } catch {}
     if (tab === 'trades') { Chart.render(); try { Cockpit.render(); } catch {} requestAnimationFrame(() => { try { Chart.fit(); } catch {} }); }
+    if (tab === 'discover') Discover.render();
     if (tab === 'info') Info.render();
     if (tab === 'tx') Tx.render();
     if (tab === 'amm') AMM.render();
@@ -1610,6 +1628,26 @@ const App = {
       if (t && t.pro24h != null) setC((t.pro24h >= 0 ? '+' : '') + fmt(t.pro24h, 2) + '%', t.pro24h >= 0);
       else setC('—', null);
     } catch (e) { DBG.warn('refreshHeaderChange failed:', e.message); }
+  }
+};
+
+// Discover tab — hosts Search and Browse as two clearly separated views (no more cramped header bar).
+const Discover = {
+  view: 'search',
+  _browseMounted: false,
+  render() { this.show(this.view, false); },
+  show(view, focus) {
+    this.view = view;
+    document.querySelectorAll('#discoverSeg button').forEach(b => b.classList.toggle('active', b.dataset.dv === view));
+    const s = $('dv-search'), b = $('dv-browse');
+    if (s) s.classList.toggle('hidden', view !== 'search');
+    if (b) b.classList.toggle('hidden', view !== 'browse');
+    if (view === 'search') {
+      const r = $('searchResults'); if (r && !r.children.length) UI.loadDiscover();   // lazy: only fill when empty
+      if (focus) setTimeout(() => { const i = $('searchInput'); if (i) i.focus(); }, 80);
+    } else if (!this._browseMounted) {
+      this._browseMounted = true; UI.browseMount();
+    }
   }
 };
 
@@ -3768,16 +3806,11 @@ const UI = {
   },
   // ⋮ "More" and ☰ now open the same menu — one source of truth, debug pinned at the bottom
   moreMenu() { this.menu(); },
-  searchOpen() {
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
-      <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2>SEARCH TOKENS</h2>
-      <input id="searchInput" placeholder="🔍  Type a ticker (e.g. XRPMAN), name, or r-address…" oninput="UI.searchDebounced(this.value)" onkeydown="if(event.key==='Enter')UI.searchNow(this.value)">
-      <div id="searchResults" style="margin-top:6px"></div>
-    </div></div>`;
-    setTimeout(() => { const i = $('searchInput'); if (i) i.focus(); }, 60);
-    this.loadDiscover();
-  },
+  // Search & Browse now live on the dedicated Discover tab (no more pop-up overlay). These two are
+  // kept as the single entry points so every existing caller (token title, pair, avatar, header 🔎)
+  // lands on the right view.
+  searchOpen() { Confirm.close(); App.go('discover'); Discover.show('search', true); },
+  browseOpen() { Confirm.close(); App.go('discover'); Discover.show('browse'); },
 
   tokenRow(t, opts) {
     opts = opts || {};
@@ -3846,20 +3879,16 @@ const UI = {
   },
   BROWSE_PAGE: 100,
   browseState: null,
-  browseOpen() {
+  // Mount the Browse controls into the Discover pane's #browseBar and kick off the first load.
+  // Called once, lazily, the first time the Browse view is shown.
+  browseMount() {
     const def0 = this.BROWSE_SORTS[0];
     this.browseState = { sort: 'vol', dir: def0.type, verified: false, q: '', _list: [], _start: 0, _done: false, _loading: false, _seq: 0 };
-    const chips = this.BROWSE_SORTS.map(s =>
-      `<button class="browse-chip${s.id === 'vol' ? ' active' : ''}" data-sort="${s.id}" onclick="UI.browseSort('${s.id}')">${s.label}</button>`).join('');
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
-      <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2>BROWSE TOKENS</h2>
-      <input id="browseFilter" placeholder="Search loaded tokens by name or issuer…" oninput="UI.browseFilter(this.value)">
-      <div class="browse-bar">${chips}
-        <button class="browse-chip" id="browseFlip" onclick="UI.browseFlip()" title="Flip high↔low">↓ High→Low</button>
-        <button class="browse-chip" id="browseVerified" onclick="UI.browseToggleVerified()">✔ Verified</button></div>
-      <div id="browseResults"></div>
-    </div></div>`;
+    const bar = $('browseBar'); if (!bar) return;
+    bar.innerHTML = this.BROWSE_SORTS.map(s =>
+      `<button class="browse-chip${s.id === 'vol' ? ' active' : ''}" data-sort="${s.id}" onclick="UI.browseSort('${s.id}')">${s.label}</button>`).join('')
+      + `<button class="browse-chip" id="browseFlip" onclick="UI.browseFlip()" title="Flip high↔low">↓ High→Low</button>`
+      + `<button class="browse-chip" id="browseVerified" onclick="UI.browseToggleVerified()">✔ Verified</button>`;
     this.browseLoad();
   },
   browseSort(id) {
