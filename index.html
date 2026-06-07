@@ -343,6 +343,14 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .ckpt-formrow .chips{margin:0}
 .impact-mini{font-size:.52em;color:var(--text-dim);margin-left:auto;white-space:nowrap}
 .slbl{font-size:.52em;color:var(--text-dim);align-self:center}
+.slip-row{margin-top:7px}
+.slip-eff{color:var(--neon);font-weight:700;font-size:1.15em;margin-left:4px}
+.slip-cust{flex:1;min-width:54px;display:flex;align-items:center;gap:2px;background:var(--bg3);border:1px solid var(--border-light);border-radius:20px;padding:0 8px}
+.slip-cust input{width:100%;background:transparent;border:none;outline:none;color:var(--text-bright);font-family:inherit;font-size:.58em;text-align:center;padding:4px 0;-moz-appearance:textfield}
+.slip-cust input::-webkit-outer-spin-button,.slip-cust input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.slip-cust .pct{font-size:.5em;color:var(--text-dim)}
+.slip-cust.active{border-color:var(--neon)}
+.slip-cust.active input{color:var(--neon)}
 /* slim header */
 .ckpt-hdr{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--border);flex:0 0 auto;background:var(--bg2)}
 .ckpt-ic{background:none;border:none;color:var(--neon);font-size:1.05em;padding:4px 6px;line-height:1}
@@ -568,16 +576,18 @@ body.cockpit .dock-body{padding:4px 12px 12px}
         <button class="chip" onclick="Swap.pct(100)">Max</button>
       </div>
     </div>
-    <div class="ckpt-formrow">
-      <span class="slbl">Slippage</span>
-      <div class="chips sm" id="slipChips">
-        <button class="chip" data-slip="0" onclick="Swap.setSlip(0)">0%</button>
-        <button class="chip" data-slip="1" onclick="Swap.setSlip(1)">1%</button>
-        <button class="chip active" data-slip="3" onclick="Swap.setSlip(3)">3%</button>
-        <button class="chip" data-slip="5" onclick="Swap.setSlip(5)">5%</button>
-        <button class="chip" data-slip="custom" onclick="Swap.setSlip('custom')">⚙</button>
-      </div>
+    <div class="ckpt-formrow slip-row">
+      <span class="slbl">Max slippage <span id="slipEff" class="slip-eff">3%</span></span>
       <span class="impact-mini">Impact <span id="estImpact">—</span></span>
+    </div>
+    <div class="ckpt-formrow">
+      <div class="chips sm" id="slipChips">
+        <button class="chip" data-slip="auto" onclick="Swap.setSlip('auto')" title="Auto: just above the live price impact">Auto</button>
+        <button class="chip" data-slip="0" onclick="Swap.setSlip(0)" title="0% — fills only at quote or better (blocks sandwich/arbitrage)">0%</button>
+        <button class="chip" data-slip="0.5" onclick="Swap.setSlip(0.5)">0.5%</button>
+        <button class="chip active" data-slip="3" onclick="Swap.setSlip(3)">3%</button>
+        <span class="slip-cust"><input id="slipInput" type="number" min="0" max="50" step="0.1" inputmode="decimal" placeholder="–" oninput="Swap.setCustomSlip(this.value)" onfocus="this.select()"><span class="pct">%</span></span>
+      </div>
     </div>
     <!-- elements Swap reads/writes — kept present (hidden) so Swap.* never null-crashes -->
     <select id="swapDir" class="hidden" onchange="Swap.onDir()"><option value="buy" id="swapOptBuy">Buy</option><option value="sell" id="swapOptSell">Sell</option></select>
@@ -897,7 +907,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.9-xrpman-terminal2-split-badge';
+const APP_VERSION = 'v1.5.0-xrpman-terminal2-slippage';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2866,7 +2876,7 @@ const Confirm = {
 };
 
 const Swap = {
-  mode: 'buy', slip: 3, customSlip: null, otype: 'market',
+  mode: 'buy', slip: 3, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0,
   setOrderType(t) {
     this.otype = t;
     const seg = $('ckptOrderType');
@@ -2875,6 +2885,7 @@ const Swap = {
     const sym = $('limitSym'); if (sym) sym.textContent = TKSYM();
     // a limit order rests at your price — slippage is irrelevant
     const sc = $('slipChips'); if (sc) sc.style.opacity = t === 'limit' ? '.35' : '';
+    const sr = document.querySelector('.slip-row'); if (sr) sr.style.opacity = t === 'limit' ? '.35' : '';
     this.estimate();
   },
   setMode(m) {
@@ -2887,11 +2898,38 @@ const Swap = {
     this.updateBalance(); this.estimate();
   },
   onDir() { this.setMode($('swapDir').value); },
+  // The slippage actually applied. Auto derives a tight value just above the live price impact so
+  // orders fill without leaving a wide arbitrage/sandwich window; manual presets/custom win when set.
+  effSlip() {
+    if (this.slipAuto) {
+      const imp = Math.abs(this._lastImpact || 0);
+      return Math.min(8, Math.max(0.5, Math.ceil((imp + 0.4) * 10) / 10));
+    }
+    return Math.max(0, this.slip || 0);
+  },
   setSlip(s) {
-    if (s === 'custom') { const v = prompt('Custom slippage % (0 = none):', this.customSlip != null ? this.customSlip : '2'); if (v == null) return; const n = Number(v); if (isNaN(n)) return; this.slip = Math.max(0, n); this.customSlip = this.slip; }
-    else this.slip = Math.max(0, Number(s) || 0);
-    document.querySelectorAll('#slipChips .chip').forEach(c => c.classList.toggle('active', c.dataset.slip == String(s)));
-    this.estimate();
+    if (s === 'auto') { this.slipAuto = true; }
+    else { this.slipAuto = false; this.slip = Math.max(0, Number(s) || 0); const inp = $('slipInput'); if (inp) inp.value = ''; }
+    this._syncSlipUI(); this.estimate();
+  },
+  // Inline custom box: accepts anything from 0 up — 0 is allowed and meaningful (quote-or-better).
+  setCustomSlip(v) {
+    if (v === '' || v == null) return;        // cleared — keep the previous value until they type one
+    const n = Number(v); if (isNaN(n)) return;
+    this.slipAuto = false; this.slip = Math.max(0, Math.min(50, n)); this.customSlip = this.slip;
+    this._syncSlipUI(); this.estimate();
+  },
+  _syncSlipUI() {
+    const eff = this.effSlip();
+    const ef = $('slipEff');
+    if (ef) ef.textContent = (this.slipAuto ? 'Auto ' : '') + fmt(eff, eff < 1 ? 2 : 1) + '%';
+    const typed = !this.slipAuto && $('slipInput') && $('slipInput').value !== '';
+    document.querySelectorAll('#slipChips .chip').forEach(c => {
+      const d = c.dataset.slip;
+      const on = this.slipAuto ? d === 'auto' : (!typed && d !== 'auto' && Number(d) === this.slip);
+      c.classList.toggle('active', on);
+    });
+    const cust = document.querySelector('.slip-cust'); if (cust) cust.classList.toggle('active', !!typed);
   },
   quick(v) {
     if (v === 'custom') { $('amtInput').focus(); return; }
@@ -2953,17 +2991,20 @@ const Swap = {
       if (!q) { clear(); $('estRoute').textContent = 'No liquidity'; this._lastEst = null; return; }
       out = q.out; impact = q.impact; route = 'Order Book' + (q.filled ? '' : ' · partial fill');
     }
+    this._lastImpact = impact;            // feeds Auto slippage
+    const slipF = this.effSlip() / 100;
     if (this.mode === 'buy') {
       $('estOut').textContent = fmt(out, 4) + ' ' + TKSYM();
-      $('estMin').textContent = fmt(out * (1 - this.slip / 100), 4) + ' ' + TKSYM();
+      $('estMin').textContent = fmt(out * (1 - slipF), 4) + ' ' + TKSYM();
     } else {
       $('estOut').textContent = fmt(out, 6) + ' XRP';
-      $('estMin').textContent = fmt(out * (1 - this.slip / 100), 6) + ' XRP';
+      $('estMin').textContent = fmt(out * (1 - slipF), 6) + ' XRP';
     }
     $('estImpact').textContent = fmt(Math.abs(impact), 2) + '%';
     $('estImpact').className = 'v ' + (Math.abs(impact) > 5 ? 'down' : 'up');
     $('estRoute').textContent = route;
     this._lastEst = { amt, out, impact, fee, route };
+    this._syncSlipUI();
   },
   async confirm() {
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
@@ -2981,7 +3022,7 @@ const Swap = {
     await this.estimate();
     const est = this._lastEst; if (!est) { toast('No estimate available (no liquidity for this token)', 'err'); return; }
     const code = curCode(TK().currency), iss = TK().issuer;
-    const sym = TKSYM(), slipF = this.slip / 100;
+    const effSlip = this.effSlip(), sym = TKSYM(), slipF = effSlip / 100;
     let tx, lines;
     if (this.otype === 'limit') {
       // resting limit order on the XRPL DEX (OfferCreate) — fills at your price or better, no slippage
@@ -3012,7 +3053,7 @@ const Swap = {
       lines = [
         ['Action', 'BUY ' + sym], ['Pay (max)', fmt(amt, 6) + ' XRP'],
         ['Receive (est)', fmt(est.out, 4) + ' ' + sym], ['Min received', fmt(minOut, 4) + ' ' + sym],
-        ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', this.slip + '%'],
+        ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', fmt(effSlip, effSlip < 1 ? 2 : 1) + '%' + (this.slipAuto ? ' (auto)' : '')],
         ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—']
       ];
     } else {
@@ -3028,7 +3069,7 @@ const Swap = {
       lines = [
         ['Action', 'SELL ' + sym], ['Pay', fmt(amt, 4) + ' ' + sym],
         ['Receive (est)', fmt(est.out, 6) + ' XRP'], ['Min received', fmt(minOut, 6) + ' XRP'],
-        ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', this.slip + '%'],
+        ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', fmt(effSlip, effSlip < 1 ? 2 : 1) + '%' + (this.slipAuto ? ' (auto)' : '')],
         ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—']
       ];
     }
