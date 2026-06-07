@@ -896,7 +896,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.7-xrpman-terminal2-btn-feedback';
+const APP_VERSION = 'v1.4.8-xrpman-terminal2-browse-paging';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -937,6 +937,9 @@ const $ = id => document.getElementById(id);
 const fmt = (n, d = 4) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
 const short = a => a ? a.slice(0, 5) + '…' + a.slice(-4) : '—';
 const now = () => Date.now();
+// Tokens with at least this many holders/trustlines are treated as "verified" (✔) even when the
+// market-data source hasn't explicitly flagged them — see MarketData._norm.
+const VERIFIED_HOLDER_MIN = 500;
 // compact numbers for the token browser stat lines: 12.3K, 4.5M, 1.2B
 const abbrNum = n => { n = Number(n) || 0; const s = n < 0 ? '-' : ''; n = Math.abs(n);
   if (n >= 1e9) return s + (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B';
@@ -1251,14 +1254,18 @@ const MarketData = {
     let icon = t.logo || t.icon || t.image || '';
     if (icon && /^[a-f0-9]{32,}$/i.test(icon)) icon = 'https://s1.xrpl.to/token/' + icon;
     if (!icon) icon = this.logoUrl(t);
+    const trustlines = Number(t.trustlines || t.holders || t.trustLines || 0) || 0;
     return {
       currency, issuer, ticker: String(ticker).slice(0, 24), icon,
       price: Number(t.exch || t.price || t.priceXRP || 0) || null,
       ch24: (t.pro24h != null ? t.pro24h : (t.change24h != null ? t.change24h : null)),
-      verified: !!(t.verified || t.kyc),
+      // ✔ = curated/KYC by the data source, OR a token with real traction (500+ holders). The
+      // holder heuristic is a deliberate product choice so established low-cap tokens (which the
+      // source may not have flagged) still read as legitimate. See VERIFIED_HOLDER_MIN.
+      verified: !!(t.verified || t.kyc) || trustlines >= VERIFIED_HOLDER_MIN,
       vol24h: Number(t.vol24hxrp || t.volume24h || t.vol24h || t.volume || 0) || 0,
       mcap: Number(t.marketcap || t.marketcapxrp || t.mcap || t.marketCap || 0) || 0,
-      trustlines: Number(t.trustlines || t.holders || t.trustLines || 0) || 0,
+      trustlines,
       supply: Number(t.amount || t.supply || t.total || 0) || 0,
       // "drop date" — when the token was first issued. xrpl.to exposes it as `dateon` (and a few
       // aliases); kept as a ms epoch so we can sort + show an age. 0 = unknown.
@@ -1322,12 +1329,12 @@ const MarketData = {
   },
 
   _browseCache: {},
-  async browse(sortBy, sortType, limit) {
-    sortBy = sortBy || 'vol24hxrp'; sortType = sortType || 'desc'; limit = limit || 100;
-    const key = sortBy + '|' + sortType + '|' + limit;
+  async browse(sortBy, sortType, start, limit) {
+    sortBy = sortBy || 'vol24hxrp'; sortType = sortType || 'desc'; start = start || 0; limit = limit || 100;
+    const key = sortBy + '|' + sortType + '|' + start + '|' + limit;
     const c = this._browseCache[key];
     if (c && now() - c.ts < 60000) return c.list;
-    const u = this.base() + '/tokens?start=0&limit=' + limit + '&sortBy=' + encodeURIComponent(sortBy) + '&sortType=' + sortType;
+    const u = this.base() + '/tokens?start=' + start + '&limit=' + limit + '&sortBy=' + encodeURIComponent(sortBy) + '&sortType=' + sortType;
     const j = await this._get(u, 3);
     let out = [];
     if (j) { const list = j.tokens || j.data || (Array.isArray(j) ? j : []); out = (Array.isArray(list) ? list : []).map(t => this._norm(t)).filter(Boolean); }
@@ -3761,24 +3768,34 @@ const UI = {
       default:        return '';
     }
   },
+  BROWSE_PAGE: 100,
   browseState: null,
   browseOpen() {
-    this.browseState = { sort: 'vol', verified: false, q: '', _list: null };
+    const def0 = this.BROWSE_SORTS[0];
+    this.browseState = { sort: 'vol', dir: def0.type, verified: false, q: '', _list: [], _start: 0, _done: false, _loading: false, _seq: 0 };
     const chips = this.BROWSE_SORTS.map(s =>
       `<button class="browse-chip${s.id === 'vol' ? ' active' : ''}" data-sort="${s.id}" onclick="UI.browseSort('${s.id}')">${s.label}</button>`).join('');
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>BROWSE TOKENS</h2>
-      <input id="browseFilter" placeholder="Filter loaded tokens by name or issuer…" oninput="UI.browseFilter(this.value)">
-      <div class="browse-bar">${chips}<button class="browse-chip" id="browseVerified" onclick="UI.browseToggleVerified()">✔ Verified</button></div>
+      <input id="browseFilter" placeholder="Search loaded tokens by name or issuer…" oninput="UI.browseFilter(this.value)">
+      <div class="browse-bar">${chips}
+        <button class="browse-chip" id="browseFlip" onclick="UI.browseFlip()" title="Flip high↔low">↓ High→Low</button>
+        <button class="browse-chip" id="browseVerified" onclick="UI.browseToggleVerified()">✔ Verified</button></div>
       <div id="browseResults"></div>
     </div></div>`;
     this.browseLoad();
   },
   browseSort(id) {
-    if (!this.browseState) return;
-    this.browseState.sort = id;
+    const st = this.browseState; if (!st) return;
+    const def = this.BROWSE_SORTS.find(s => s.id === id) || this.BROWSE_SORTS[0];
+    st.sort = id; st.dir = def.type;             // each preset starts in its natural direction
     document.querySelectorAll('.browse-bar .browse-chip[data-sort]').forEach(c => c.classList.toggle('active', c.dataset.sort === id));
+    this.browseLoad();
+  },
+  browseFlip() {                                 // highest ⇄ lowest for the active sort
+    const st = this.browseState; if (!st) return;
+    st.dir = st.dir === 'desc' ? 'asc' : 'desc';
     this.browseLoad();
   },
   browseToggleVerified() {
@@ -3788,27 +3805,59 @@ const UI = {
     this.browseRender();
   },
   browseFilter(v) { if (!this.browseState) return; this.browseState.q = (v || '').trim().toLowerCase(); this.browseRender(); },
-  async browseLoad() {
+  _browseFlipLabel() {
+    const st = this.browseState, b = $('browseFlip'); if (!st || !b) return;
+    b.textContent = st.dir === 'desc' ? '↓ High→Low' : '↑ Low→High';
+  },
+  async browseLoad() {                           // fresh load (sort or direction changed): reset paging
     const el = $('browseResults'); if (!el) return;
     const st = this.browseState;
-    const def = this.BROWSE_SORTS.find(s => s.id === st.sort) || this.BROWSE_SORTS[0];
+    st._list = []; st._start = 0; st._done = false;
+    this._browseFlipLabel();
     el.innerHTML = '<div class="spinner"></div>';
-    let list = await MarketData.browse(def.api, def.type, 100);
-    if (this.browseState !== st || !$('browseResults')) return;   // sheet closed / re-opened
-    const dir = def.type === 'asc' ? 1 : -1;
-    list = list.slice().sort((a, b) => dir * ((Number(a[def.metric]) || 0) - (Number(b[def.metric]) || 0)));
-    st._list = list;
+    await this._browseFetch();
+  },
+  async browseMore() {
+    const st = this.browseState; if (!st || st._loading || st._done) return;
+    await this._browseFetch();
+  },
+  async _browseFetch() {
+    const st = this.browseState; if (!st) return;
+    const def = this.BROWSE_SORTS.find(s => s.id === st.sort) || this.BROWSE_SORTS[0];
+    const seq = ++st._seq;                        // newest fetch wins; older in-flight ones bail
+    st._loading = true;
+    const more = $('browseMoreBtn'); if (more) { more.disabled = true; more.textContent = 'Loading…'; }
+    let page = await MarketData.browse(def.api, st.dir, st._start, this.BROWSE_PAGE);
+    if (this.browseState !== st || st._seq !== seq || !$('browseResults')) return;  // stale / sheet closed
+    page = page || [];
+    const seen = {}; st._list.forEach(t => seen[t.issuer + '|' + t.currency] = 1);
+    const fresh = page.filter(t => { const k = t.issuer + '|' + t.currency; if (seen[k]) return false; seen[k] = 1; return true; });
+    st._list = st._list.concat(fresh);
+    st._start += this.BROWSE_PAGE;
+    if (page.length < this.BROWSE_PAGE || fresh.length === 0) st._done = true;   // source exhausted (or no new rows)
+    st._loading = false;
     this.browseRender();
   },
   browseRender() {
     const el = $('browseResults'); if (!el || !this.browseState) return;
     const st = this.browseState;
     const def = this.BROWSE_SORTS.find(s => s.id === st.sort) || this.BROWSE_SORTS[0];
-    let list = st._list || [];
+    const dir = st.dir === 'asc' ? 1 : -1;
+    let list = st._list.slice().sort((a, b) => dir * ((Number(a[def.metric]) || 0) - (Number(b[def.metric]) || 0)));
     if (st.verified) list = list.filter(t => t.verified);
     if (st.q) list = list.filter(t => (t.ticker || '').toLowerCase().includes(st.q) || (t.issuer || '').toLowerCase().includes(st.q));
-    if (!list.length) { el.innerHTML = '<p class="note">No tokens match — try a different filter, or the data source may be rate-limited.</p>'; return; }
-    el.innerHTML = `<div class="disco-h">${def.label} · ${list.length}</div>` + list.slice(0, 80).map(t => this.tokenRow(t, { sub: this.browseStat(t, def) })).join('');
+    if (!list.length) {
+      el.innerHTML = st._done
+        ? '<p class="note">No tokens match — try a different filter, or the data source may be rate-limited.</p>'
+        : `<button class="btn btn-ghost" id="browseMoreBtn" style="margin-top:10px" onclick="UI.browseMore()">Load more ↓</button>`;
+      return;
+    }
+    const dirLabel = st.dir === 'desc' ? 'high→low' : 'low→high';
+    const rows = list.map(t => this.tokenRow(t, { sub: this.browseStat(t, def) })).join('');
+    const footer = st._done
+      ? `<p class="note" style="text-align:center;margin-top:10px">End of list · ${list.length} shown</p>`
+      : `<button class="btn btn-ghost" id="browseMoreBtn" style="margin-top:10px" onclick="UI.browseMore()">Load more ↓</button>`;
+    el.innerHTML = `<div class="disco-h">${def.label} · ${dirLabel} · ${list.length}</div>` + rows + footer;
   },
 
   async myTokens() {
