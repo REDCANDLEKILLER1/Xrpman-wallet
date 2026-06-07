@@ -191,6 +191,16 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .pair-input{width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:var(--text-bright);font-family:inherit;font-size:.9em;padding:8px 11px;outline:none}
 .pair-res{margin-top:4px}
 .pair-res .tokrow{padding:7px 8px}
+.pin-field{width:100%;background:var(--bg3);border:1px solid var(--neon);border-radius:10px;color:var(--text-bright);font-family:inherit;font-size:1.3em;letter-spacing:.3em;text-align:center;padding:12px;outline:none;margin-top:4px}
+.menu-sec{font-family:'Orbitron',sans-serif;font-size:.58em;letter-spacing:2px;color:var(--text-dim);text-transform:uppercase;margin:16px 2px 4px}
+.menu-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:11px 13px;margin-top:7px;color:var(--text);cursor:pointer;transition:border-color .12s,background .12s,transform .08s}
+.menu-item:active{transform:scale(.99)}
+.menu-item:hover{border-color:var(--neon);background:var(--neon-dim)}
+.menu-item .mi-ic{font-size:1.3em;flex:0 0 auto;width:26px;text-align:center}
+.menu-item .mi-tx{display:flex;flex-direction:column;min-width:0;flex:1}
+.menu-item .mi-tx b{color:var(--text-bright);font-size:.92em}
+.menu-item .mi-tx small{color:var(--text-dim);font-size:.72em;margin-top:1px;white-space:normal}
+.menu-item .mi-go{color:var(--text-dim);font-size:1.2em;flex:0 0 auto}
 
 .footer{text-align:center;padding:18px 12px;color:var(--text-dim);font-size:.64em;letter-spacing:1px}
 .footer .pw{color:var(--neon)}
@@ -481,7 +491,6 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button class="iconbtn" title="Discover tokens — search & browse" onclick="App.go('discover')">🔎</button>
       <button id="bellBtn" class="iconbtn" title="Alerts" onclick="UI.bell()">🔔</button>
       <button id="menuBtn" class="iconbtn" title="Menu" onclick="UI.menu()">☰</button>
-      <button id="lockBtn" class="iconbtn" title="Lock / Unlock" onclick="Lock.toggle()">🔒</button>
     </div>
   </div>
   <!-- ── 3) token ── -->
@@ -739,7 +748,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
         <button class="btn btn-ghost" onclick="Wallet.disconnect()">Disconnect</button>
       </div>
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Wallet.importSheet()">🔑 Load a different key (seed / phrase / numbers)</button>
-      <p class="note" id="pinNudge" style="margin-top:8px;display:none">🔒 This device has <b>no app lock</b>. <a href="#" onclick="Lock.toggle();return false" style="color:var(--neon)">Set a PIN / passkey</a> so your loaded wallet can't be opened by anyone who picks up this device.</p>
+      <p class="note" id="pinNudge" style="margin-top:8px;display:none">🔒 This device has <b>no app lock</b>. <a href="#" onclick="Lock.setup();return false" style="color:var(--neon)">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.</p>
     </div>
   </div>
 
@@ -913,9 +922,9 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div id="lockscreen" class="hidden">
-  <div class="fingerprint" onclick="Lock.unlock()">🔓</div>
+  <div class="fingerprint" onclick="Lock.unlock()">🔒</div>
   <div class="orb" style="color:var(--neon);letter-spacing:2px;font-size:.9em">XRPMAN TERMINAL LOCKED</div>
-  <p class="note" style="max-width:300px">Tap to unlock with fingerprint/passkey. Unlock protects the app UI only — it never exposes wallet seeds and never signs transactions.</p>
+  <p class="note" style="max-width:300px">Enter your PIN to unlock. The lock protects the app screen only — it never exposes wallet seeds and never signs transactions.</p>
   <div id="pinWrap" class="hidden" style="width:100%;max-width:260px">
     <input id="pinInput" type="password" inputmode="numeric" placeholder="Enter PIN" maxlength="12" onkeydown="if(event.key==='Enter')Lock.tryPin()">
     <button class="btn btn-neon" style="margin-top:8px" onclick="Lock.tryPin()">Unlock</button>
@@ -973,7 +982,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.1-xrpman-terminal2-biometric-fix';
+const APP_VERSION = 'v1.6.2-xrpman-terminal2-pin-only-menu';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3761,104 +3770,60 @@ const Lock = {
     const fresh = grace && (Date.now() - grace < 10 * 60 * 1000);
     if (this.locked && fresh) {
       this.locked = false; st.locked = false; this.saveState(st); this.applyLocked(false);
-      $('lockBtn').classList.toggle('on', st.enabled);
+      this._lockBtnOn(st.enabled);
       return;
     }
     if (this.locked) { st.locked = true; this.saveState(st); this.applyLocked(true); }
-    $('lockBtn').classList.toggle('on', st.enabled);
+    this._lockBtnOn(st.enabled);
   },
   state() { return lsGet('lockstate', { enabled: false, locked: false }); },
   saveState(s) { lsSet('lockstate', s); },
-  toggle() {
-    const s = this.state();
-    if (!s.enabled) { this.setup(); return; }
-
-    s.locked = true; this.saveState(s); this.locked = true; this.applyLocked(true);
-    toast('App locked', 'ok');
-  },
-  setup() { this.chooseSetup(false); },             // header 🔒 / nudge entry point
-  requireSetup() { this.chooseSetup(true); },        // first-run / no-lock enforcement (can't be skipped)
-  // The "pick your unlock method" sheet. mandatory=true → no escape until a lock is set.
-  chooseSetup(mandatory) {
-    const bioBlocked = this._webauthnReason();   // non-null → Face/Touch can't run in this context
+  toggle() { this.lockNow(); },                   // back-compat alias
+  setup() { this.setupPin(false); },              // generic entry point
+  requireSetup() { this.setupPin(true); },        // first-run / no-lock enforcement (can't be skipped)
+  // Styled "create / change PIN" sheet (replaces the bare browser prompt). mandatory=true → no escape.
+  setupPin(mandatory) {
+    const changing = this.state().enabled;
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       ${mandatory ? '' : '<button class="closex" onclick="Confirm.close()">✕</button>'}
-      <h2>🔒 SECURE THIS APP</h2>
-      <p class="note" style="text-align:center">Choose how to unlock XRPMan Terminal. This guards the app screen only — it never sees your seed and never signs anything.</p>
-      <button class="btn ${bioBlocked ? 'btn-ghost' : 'btn-buy btn-flash'}" style="margin-top:12px" onclick="Lock.setupBiometric(${!!mandatory})">👤 Use Face ID / Fingerprint</button>
-      ${bioBlocked ? `<p class="note" style="text-align:center;color:var(--yellow);margin-top:4px">Face/Touch ${bioBlocked}.</p>` : ''}
-      <button class="btn ${bioBlocked ? 'btn-buy btn-flash' : 'btn-neon'}" style="margin-top:8px" onclick="Lock.setupPin(${!!mandatory})">🔢 Use a PIN</button>
-      ${mandatory ? '<p class="note" style="text-align:center;opacity:.7;margin-top:12px">A lock is required to continue.</p>' : ''}
+      <h2>🔒 ${changing ? 'CHANGE YOUR PIN' : 'SET A PIN'}</h2>
+      <p class="note" style="text-align:center">A PIN locks the app screen so nobody who picks up your device can open it. It never sees your seed and never signs anything.</p>
+      <label class="fl">${changing ? 'New PIN' : 'PIN'} (4–12 digits)</label>
+      <input id="setPin1" class="pin-field" type="password" inputmode="numeric" maxlength="12" placeholder="••••" autocomplete="new-password">
+      <label class="fl" style="margin-top:8px">Confirm PIN</label>
+      <input id="setPin2" class="pin-field" type="password" inputmode="numeric" maxlength="12" placeholder="••••" autocomplete="new-password" onkeydown="if(event.key==='Enter')Lock.savePin(${!!mandatory})">
+      <button class="btn btn-buy btn-flash" style="margin-top:14px" onclick="Lock.savePin(${!!mandatory})">${changing ? 'Save new PIN' : 'Set PIN'}</button>
+      ${mandatory ? '<p class="note" style="text-align:center;opacity:.7;margin-top:10px">A PIN is required to continue.</p>' : ''}
     </div></div>`;
+    setTimeout(() => { const i = $('setPin1'); if (i) i.focus(); }, 80);
   },
-  // Lock & PIN settings (from the ☰ menu): change PIN, switch to biometric, lock now. No "disable" —
-  // the app always keeps a lock.
+  async savePin(mandatory) {
+    const a = (($('setPin1') || {}).value || '').trim(), b = (($('setPin2') || {}).value || '').trim();
+    if (!/^\d{4,12}$/.test(a)) { toast('PIN must be 4–12 digits', 'err'); const i = $('setPin1'); if (i) i.focus(); return; }
+    if (a !== b) { toast("PINs don't match — try again", 'err'); const i = $('setPin2'); if (i) { i.value = ''; i.focus(); } return; }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const verifier = await this.pbkdf2(a, salt);
+    this.saveState({ enabled: true, locked: false, method: 'pin', salt: btoa(String.fromCharCode(...salt)), verifier });
+    this._lockBtnOn(true); toast('PIN lock enabled ✔', 'ok');
+    this._afterSetup(mandatory);
+  },
+  _lockBtnOn(on) { const b = $('lockBtn'); if (b) b.classList.toggle('on', on); },
+  // Lock settings (from the ☰ menu): set / change PIN, lock now.
   settings() {
     const s = this.state();
-    const method = s.enabled ? (s.method === 'webauthn' ? 'Face ID / Fingerprint' : 'PIN') : 'None yet';
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2>🔒 LOCK &amp; PIN</h2>
-      <div class="row"><span class="k">Current unlock</span><span class="v">${method}</span></div>
-      <button class="btn btn-neon" style="margin-top:14px" onclick="Lock.setupPin(false)">🔢 Set / change PIN</button>
-      <button class="btn btn-buy" style="margin-top:8px" onclick="Lock.setupBiometric(false)">👤 Use Face ID / Fingerprint</button>
-      <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close();Lock.toggle()">🔒 Lock now</button>
+      <h2>🔒 APP LOCK</h2>
+      <p class="note" style="text-align:center">A PIN guards the app screen only — it never sees your seed and never signs anything.</p>
+      <div class="row" style="margin-top:6px"><span class="k">Status</span><span class="v">${s.enabled ? '✔ PIN set' : 'Not set'}</span></div>
+      <button class="btn btn-neon" style="margin-top:14px" onclick="Lock.setupPin(false)">🔢 ${s.enabled ? 'Change PIN' : 'Set a PIN'}</button>
+      ${s.enabled ? '<button class="btn btn-buy" style="margin-top:8px" onclick="Confirm.close();Lock.lockNow()">🔒 Lock now</button>' : ''}
     </div></div>`;
   },
-  // Why WebAuthn (Face/Touch) can't run here, or null if it can. The two big real-world blockers are
-  // a non-secure context (opening the downloaded file:// copy) and in-app browser webviews.
-  _webauthnReason() {
-    if (!window.isSecureContext) return 'needs the live site over https — open redcandlekiller.xyz (not a downloaded/offline copy)';
-    if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) return "isn't supported by this browser — open in Safari or Chrome (in-app browsers can't do passkeys)";
-    return null;
-  },
-  // Turn a WebAuthn error into a human reason so it never feels like a dead placeholder.
-  _webauthnHint(e) {
-    const nm = (e && e.name) || 'Error';
-    if (nm === 'NotAllowedError') return 'cancelled or timed out';
-    if (nm === 'SecurityError') return 'blocked — open redcandlekiller.xyz directly (https)';
-    if (nm === 'NotSupportedError' || nm === 'AbortError') return "this device/browser can't do Face/Touch here";
-    if (nm === 'InvalidStateError') return 'a passkey already exists for this device';
-    return nm;
-  },
-  async setupBiometric(mandatory) {
-    const blocked = this._webauthnReason();
-    if (blocked) { toast('Face/Touch ' + blocked + '. Use a PIN for now.', 'err', 7000); return this.setupPin(mandatory); }
-    toast('Opening Face ID / fingerprint…', 'work', 2500);
-    try {
-      const cred = await navigator.credentials.create({
-        publicKey: {
-          challenge: crypto.getRandomValues(new Uint8Array(32)),
-          rp: { name: 'XRPMan Terminal', id: location.hostname },   // explicit RP id = current domain
-          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'xrpman-terminal', displayName: 'XRPMan Terminal' },
-          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
-          timeout: 60000, attestation: 'none'
-        }
-      });
-      if (cred) {
-        this.saveState({ enabled: true, locked: false, method: 'webauthn', rpId: location.hostname, credId: btoa(String.fromCharCode(...new Uint8Array(cred.rawId))) });
-        $('lockBtn').classList.add('on'); toast('Face / fingerprint lock enabled ✔', 'ok');
-        return this._afterSetup(mandatory);
-      }
-      toast('No passkey was created — using a PIN', 'err', 4000);
-    } catch (e) {
-      DBG.warn('WebAuthn create failed: ' + ((e && e.name) || '') + ' · ' + (e && e.message));
-      toast('Face/Touch ' + this._webauthnHint(e) + ' — using a PIN instead', 'err', 6000);
-    }
-    return this.setupPin(mandatory);
-  },
-  async setupPin(mandatory) {
-    const pin = prompt('Set a PIN (4–12 digits):');
-    if (pin == null) { if (mandatory) this.chooseSetup(true); return; }       // cancelled — stay mandatory
-    if (!/^\d{4,12}$/.test(pin)) { toast('PIN must be 4–12 digits', 'err'); return this.setupPin(mandatory); }
-    const again = prompt('Re-enter your PIN to confirm:');
-    if (again !== pin) { toast("PINs didn't match — try again", 'err'); return this.setupPin(mandatory); }
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const verifier = await this.pbkdf2(pin, salt);
-    this.saveState({ enabled: true, locked: false, method: 'pin', salt: btoa(String.fromCharCode(...salt)), verifier });
-    $('lockBtn').classList.add('on'); toast('PIN lock enabled', 'ok');
-    return this._afterSetup(mandatory);
+  lockNow() {
+    const s = this.state();
+    if (!s.enabled) { this.setupPin(false); return; }
+    s.locked = true; this.saveState(s); this.locked = true; this.applyLocked(true); toast('App locked', 'ok');
   },
   _afterSetup(mandatory) { try { Confirm.close(); } catch {} if (mandatory) { try { Onboard.complete(); } catch {} } },
   async pbkdf2(pin, salt) {
@@ -3869,44 +3834,16 @@ const Lock = {
   },
   applyLocked(on) {
     $('lockscreen').classList.toggle('hidden', !on);
-    const s = this.state();
-    $('lockBtn').textContent = on ? '🔒' : '🔓';
-
-    if (on && s.method === 'pin') { $('pinWrap').classList.remove('hidden'); }
-    else $('pinWrap').classList.add('hidden');
-
+    const b = $('lockBtn'); if (b) b.textContent = on ? '🔒' : '🔓';
+    // PIN-only: the entry field is always shown on the lock screen while locked.
+    $('pinWrap').classList.toggle('hidden', !on);
     document.querySelectorAll('.lockable').forEach(e => e.classList.toggle('locked-blur', on));
   },
-  async unlock() {
-    const s = this.state();
-    if (s.method === 'webauthn') {
-      const blocked = this._webauthnReason();
-      if (blocked) { toast('Face/Touch ' + blocked + ' — use the Reset link below', 'err', 6000); this._showEscape(); return; }
-      // Acknowledge the tap instantly — the native Face ID / passkey sheet can take a beat to surface,
-      // so without this the tap feels dead (esp. on iOS).
-      toast('Authenticating…', 'work', 2000);
-      try {
-        await navigator.credentials.get({
-          publicKey: {
-            challenge: crypto.getRandomValues(new Uint8Array(32)),
-            rpId: s.rpId || location.hostname,           // must match the RP id used at creation
-            allowCredentials: s.credId ? [{ type: 'public-key', id: Uint8Array.from(atob(s.credId), c => c.charCodeAt(0)) }] : [],
-            userVerification: 'required', timeout: 60000
-          }
-        });
-        this._doUnlock(); return;
-      } catch (e) {
-        DBG.warn('WebAuthn get failed: ' + ((e && e.name) || '') + ' · ' + (e && e.message));
-        // A passkey is bound to the domain it was created on — if the app moved domains (preview →
-        // custom domain) it can never verify here. Make the escape obvious rather than leaving a dead tap.
-        toast('Face/Touch ' + this._webauthnHint(e) + " — use the Reset link below", 'err', 5000);
-        this._showEscape();
-      }
-    } else if (s.method === 'pin') {
-      $('pinWrap').classList.remove('hidden');
-    }
+  // Lock screen is PIN-only now — just surface the PIN field and focus it.
+  unlock() {
+    $('pinWrap').classList.remove('hidden');
+    const i = $('pinInput'); if (i) i.focus();
   },
-  _showEscape() { const esc = $('lockEscape'); if (esc) { esc.style.color = 'var(--neon)'; esc.style.fontSize = '.9em'; } },
   async tryPin() {
     const s = this.state(); const pin = $('pinInput').value;
     const salt = Uint8Array.from(atob(s.salt), c => c.charCodeAt(0));
@@ -3917,7 +3854,7 @@ const Lock = {
   resetPin() {
     if (!confirm('Reset PIN/lock? This disables app lock (does not affect your wallet).')) return;
     this.saveState({ enabled: false, locked: false }); this.locked = false; this.applyLocked(false);
-    $('lockBtn').classList.remove('on'); toast('Lock disabled', 'ok');
+    this._lockBtnOn(false); toast('Lock disabled', 'ok');
   },
   _doUnlock() {
     const s = this.state(); s.locked = false; this.saveState(s); this.locked = false; this.applyLocked(false);
@@ -3934,7 +3871,7 @@ const Lock = {
         <button class="closex" onclick="Lock.dismissPrompt()">✕</button>
         <h2>🔒 LOCK THIS APP?</h2>
         <p class="note" style="text-align:center">Your wallet is connected. Add a quick unlock so nobody who picks up this device can open the app. It locks the screen only — it never sees your seed and never signs anything.</p>
-        <button class="btn btn-buy btn-flash" style="margin-top:12px" onclick="Confirm.close();Lock.setup()">🔒 Enable Face ID / PIN</button>
+        <button class="btn btn-buy btn-flash" style="margin-top:12px" onclick="Confirm.close();Lock.setup()">🔢 Set a PIN</button>
         <button class="btn btn-ghost" style="margin-top:8px" onclick="Lock.dismissPrompt()">Not now</button>
       </div></div>`;
     }, 700);
@@ -3952,7 +3889,7 @@ const Onboard = {
     { icon: '🔎', title: 'Discover tokens', body: 'Tap <b>Discover</b> in the bottom bar to <b>Search</b> a ticker or <b>Browse</b> the whole XRPL list. Tap any token to open its live chart.' },
     { icon: '📈', title: 'Trade on the Chart', body: 'The <b>Chart</b> tab is your cockpit — live price, candles and a Buy / Sell panel. Buying a new token sets its trustline for you automatically.' },
     { icon: '👛', title: 'Your Wallet', body: 'Open <b>Wallet</b> to connect <b>Xaman</b> (recommended) or bring your own key. Balances, trustline status and history all live there.' },
-    { icon: '🔒', title: 'Security first', body: 'Next you’ll set an app lock — <b>Face ID / fingerprint</b> or a <b>PIN</b>, your choice. It guards the app screen only; it never exposes your seed.' },
+    { icon: '🔒', title: 'Security first', body: 'Next you’ll set a <b>PIN</b> to lock the app. It guards the app screen only; it never exposes your seed.' },
     { icon: '❔', title: 'Help is in the menu', body: 'The <b>☰</b> menu has a full <b>User Guide</b>, this tour again, and <b>Contact Support</b> whenever you need a human.' }
   ],
   tour() { this._firstRun = false; this._i = 0; this._render(); },
@@ -3995,7 +3932,7 @@ const AI = {
     { q: ['sell'], a: 'To sell $XRPMAN: switch the Buy/Sell toggle to SELL, enter a $XRPMAN amount (you need an active trustline and balance), review the XRP estimate and slippage, then confirm in your wallet (Xaman).' },
     { q: ['one-sided', 'one sided', 'single'], a: 'A one-sided AMM deposit adds only one asset (XRP or $XRPMAN). It shifts the pool ratio, incurs the AMM trading fee, and typically returns fewer LP tokens than a balanced two-sided deposit. The terminal requires an extra confirmation checkbox for these.' },
     { q: ['fee', 'vote', 'voting'], a: 'AMM fee voting (AMMVote) lets LP holders steer the pool trading fee. Your voting weight is proportional to your LP token balance. Fee units: 1 = 0.001%, 1000 = 1%. You must hold LP tokens to vote.' },
-    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The fingerprint/PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your selected wallet — Xaman — where you approve each transaction.' },
+    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your selected wallet — Xaman — where you approve each transaction.' },
     { q: ['slippage'], a: 'Slippage is the maximum price movement you tolerate between estimate and execution. A 3% slippage means you accept up to 3% worse than the quoted price; the transaction sets a minimum-received accordingly and fails rather than fill at a worse rate.' },
     { q: ['trustline', 'trust line'], a: 'A trustline authorises your wallet to hold $XRPMAN. Add one from the Wallet or Info tab (limit defaults to 1,000,000,000). To remove it, your balance must be 0.' },
     { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your wallet (Xaman).' }
@@ -4064,18 +4001,30 @@ const UI = {
   bell() { Alerts.openSheet(); },
   menu() {
     const errs = DBG.buf.filter(e => e.level === 'error').length;
+    const lk = Lock.state();
+    const lockSub = lk.enabled ? 'PIN set · tap to change' : 'Not set · tap to add a PIN';
+    const item = (onclick, ic, title, sub) => `<button class="menu-item" onclick="Confirm.close();${onclick}"><span class="mi-ic">${ic}</span><span class="mi-tx"><b>${title}</b><small>${sub}</small></span><span class="mi-go">›</span></button>`;
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>MENU</h2>
-      <button class="ai-q" onclick="Confirm.close();UI.userGuide()">📘 User Guide</button>
-      <button class="ai-q" onclick="Confirm.close();Onboard.tour()">🧭 Take the tour</button>
-      <button class="ai-q" onclick="Confirm.close();App.go('info')">ℹ️ Token Info</button>
-      <button class="ai-q" onclick="Confirm.close();App.go('ai')">🤖 XRPMan Assistant</button>
-      <button class="ai-q" onclick="Confirm.close();UI.howToBuy()">❔ How to buy</button>
-      <button class="ai-q" onclick="Confirm.close();App.go('amm');Pools.show('xrpman')">💧 Liquidity Pools</button>
-      <button class="ai-q" onclick="Confirm.close();Lock.settings()">🔒 Lock &amp; PIN settings</button>
-      <button class="ai-q" onclick="Confirm.close();UI.contactSupport()">✉️ Contact Support</button>
-      <!-- the bug just keeps a record — tucked at the very bottom, only flagged red when there are errors -->
+
+      <div class="menu-sec">Get started</div>
+      ${item('UI.userGuide()', '📘', 'User Guide', 'How everything works, top to bottom')}
+      ${item('Onboard.tour()', '🧭', 'Take the tour', 'Quick 6-step walkthrough')}
+      ${item('UI.howToBuy()', '❔', 'How to buy', 'Step-by-step first purchase')}
+      ${item("App.go('ai')", '🤖', 'XRPMan Assistant', 'Ask about trading, AMM & safety')}
+
+      <div class="menu-sec">Token &amp; pools</div>
+      ${item("App.go('info')", 'ℹ️', 'Token Info', 'Supply, holders, links & metadata')}
+      ${item("App.go('amm');Pools.show('xrpman')", '💧', 'Liquidity Pools', 'Your positions, explore pairs, $XRPMAN pool')}
+
+      <div class="menu-sec">Security</div>
+      ${item('Lock.settings()', '🔒', 'App Lock &amp; PIN', lockSub)}
+      ${lk.enabled ? item('Lock.lockNow()', '🔐', 'Lock now', 'Blur the screen until you enter your PIN') : ''}
+
+      <div class="menu-sec">Help</div>
+      ${item('UI.contactSupport()', '✉️', 'Contact Support', 'Email redcandlekiller@gmail.com')}
+
       <div class="menu-foot">
         <span class="menu-ver">${CONFIG.header} · ${APP_VERSION}</span>
         <button class="menu-dbg${errs ? ' err' : ''}" onclick="Confirm.close();DBG.open()">🐞 Debug / Error log${errs ? ' · ' + errs : ''}</button>
@@ -4103,7 +4052,7 @@ const UI = {
       <h2>📘 USER GUIDE</h2>
       <div class="guide">
         <h4>🔒 Security &amp; your keys</h4>
-        <p>XRPMan Terminal is <b>self-custody</b>. It never asks for, stores or transmits your seed or private key. Every transaction is signed inside your own wallet (Xaman), where you approve it. The app lock (Face ID / fingerprint / PIN) only guards the on-screen app — it never touches wallet secrets.</p>
+        <p>XRPMan Terminal is <b>self-custody</b>. It never asks for, stores or transmits your seed or private key. Every transaction is signed inside your own wallet (Xaman), where you approve it. The app PIN lock only guards the on-screen app — it never touches wallet secrets.</p>
 
         <h4>👛 Connect a wallet</h4>
         <p>Open the <b>Wallet</b> tab → <b>Connect Xaman</b> (recommended — keys stay in your wallet), or <b>Bring Your Own Wallet</b> to sign locally in-memory on this device. <b>Watch</b> mode lets you view any r-address read-only.</p>
