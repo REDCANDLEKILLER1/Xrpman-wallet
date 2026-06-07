@@ -204,6 +204,28 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .menu-item .mi-tx b{color:var(--text-bright);font-size:.92em}
 .menu-item .mi-tx small{color:var(--text-dim);font-size:.72em;margin-top:1px;white-space:normal}
 .menu-item .mi-go{color:var(--text-dim);font-size:1.2em;flex:0 0 auto}
+.nft-count{font-family:'Share Tech Mono',monospace;font-size:.7em;color:var(--neon)}
+.btn-mini{background:var(--bg3);border:1px solid var(--border-light);color:var(--text);border-radius:8px;padding:5px 10px;font-size:.62em;font-family:'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer}
+.nft-sort{background:var(--bg3);border:1px solid var(--border-light);color:var(--text-bright);border-radius:9px;padding:6px 8px;font-family:inherit;font-size:.72em;outline:none}
+.nft-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:9px;padding:4px}
+.nft-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;transition:border-color .12s,transform .08s;position:relative}
+.nft-card:active{transform:scale(.97)}
+.nft-card:hover{border-color:var(--neon)}
+.nft-thumb{width:100%;aspect-ratio:1;object-fit:cover;background:var(--bg3);display:block}
+.nft-thumb.ph{display:flex;align-items:center;justify-content:center;font-size:1.6em;color:var(--text-dim)}
+.nft-meta{padding:6px 8px}
+.nft-meta .nm{color:var(--text-bright);font-size:.74em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nft-meta .sub{color:var(--text-dim);font-size:.64em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nft-badge{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.72);border:1px solid var(--neon);color:var(--neon);font-family:'Orbitron',sans-serif;font-size:.56em;padding:2px 6px;border-radius:7px;letter-spacing:1px}
+.nft-typ{position:absolute;top:6px;left:6px;background:rgba(0,0,0,.72);font-size:.8em;padding:1px 5px;border-radius:7px}
+.nft-pager{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:14px 6px 4px}
+.nft-pager button{background:var(--bg3);border:1px solid var(--border-light);color:var(--text);border-radius:8px;min-width:34px;padding:6px 9px;font-family:'Share Tech Mono',monospace;font-size:.78em;cursor:pointer}
+.nft-pager button.active{border-color:var(--neon);color:var(--neon);background:var(--neon-dim)}
+.nft-pager button:disabled{opacity:.4;cursor:not-allowed}
+.nft-crumb{display:flex;align-items:center;gap:8px;padding:4px 6px 10px;font-size:.8em;color:var(--text-dim)}
+.nft-crumb a{color:var(--neon);cursor:pointer;text-decoration:underline}
+.nft-detail-media{width:100%;border-radius:12px;background:#000;max-height:60vh;object-fit:contain}
+.nft-detail-art{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:var(--bg3)}
 
 .footer{text-align:center;padding:18px 12px;color:var(--text-dim);font-size:.64em;letter-spacing:1px}
 .footer .pw{color:var(--neon)}
@@ -426,7 +448,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   body{max-width:min(1400px,100%)}
   .bottomnav{max-width:980px}
   /* non-cockpit tabs stay readable (don't stretch across the whole width) */
-  #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai,#pane-discover{max-width:760px;margin:0 auto}
+  #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai,#pane-discover,#pane-nfts{max-width:760px;margin:0 auto}
   /* cockpit becomes two columns: big chart + analytics (left), trade controls (right) */
   body.cockpit #pane-trades.active{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:100%;gap:12px;padding:8px 12px 60px;overflow:hidden}
   body.cockpit .ck-main,body.cockpit .ck-side{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -883,6 +905,36 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div><!-- /pv-xrpman -->
 </div>
 
+<div id="pane-nfts" class="tabpane">
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <h3 style="margin:0">NFT VAULT</h3>
+      <span class="nft-count" id="nftCount"></span>
+      <button class="btn-mini" id="nftRescan" style="margin-left:auto" onclick="NFT.rescan()">↻ Rescan</button>
+    </div>
+    <input id="nftSearch" class="pin-field" style="text-align:left;letter-spacing:0;font-size:.95em;margin-top:10px" placeholder="🔍 Search by name or collection…" oninput="NFT.onSearch(this.value)">
+    <div class="seg sm" id="nftTypeSeg" style="margin-top:10px">
+      <button data-nt="all" class="active" onclick="NFT.setFilter('all')">All</button>
+      <button data-nt="audio" onclick="NFT.setFilter('audio')">♪ Music</button>
+      <button data-nt="video" onclick="NFT.setFilter('video')">▶ Video</button>
+      <button data-nt="image" onclick="NFT.setFilter('image')">🖼 Images</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+      <div class="seg sm" id="nftGroupSeg" style="flex:1">
+        <button data-ng="coll" class="active" onclick="NFT.setGroup('coll')">By Collection</button>
+        <button data-ng="all" onclick="NFT.setGroup('all')">All Items</button>
+      </div>
+      <select id="nftSort" class="nft-sort" onchange="NFT.setSort(this.value)">
+        <option value="new">Newest first</option>
+        <option value="old">Oldest first</option>
+        <option value="name">Name A–Z</option>
+      </select>
+    </div>
+  </div>
+  <div id="nftBody"><p class="note">Connect or view a wallet to load its NFTs.</p></div>
+  <div id="nftPager" class="nft-pager"></div>
+</div>
+
 <div id="pane-ai" class="tabpane">
   <div class="card">
     <h3>XRPMan AI Assistant</h3>
@@ -910,6 +962,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <div class="bottomnav" id="nav">
   <button data-tab="wallet" class="active" onclick="App.go('wallet')"><span class="ic">👛</span>Wallet</button>
+  <button data-tab="nfts" onclick="App.go('nfts')"><span class="ic">🖼</span>NFTs</button>
   <button data-tab="discover" onclick="App.go('discover')"><span class="ic">🔎</span>Discover</button>
   <button data-tab="trades" onclick="App.go('trades')"><span class="ic">📈</span>Chart</button>
   <button data-tab="amm" onclick="App.go('amm')"><span class="ic">💧</span>Pools</button>
@@ -977,7 +1030,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.5-xrpman-terminal2-pools-autodiscover';
+const APP_VERSION = 'v1.6.6-xrpman-terminal2-nft-vault';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1690,6 +1743,7 @@ const App = {
     window.scrollTo(0, 0);
     try { window.xrpmanReact && window.xrpmanReact('screen-' + tab); } catch {}
     if (tab === 'trades') { Chart.render(); try { Cockpit.render(); } catch {} requestAnimationFrame(() => { try { Chart.fit(); } catch {} }); }
+    if (tab === 'nfts') NFT.render();
     if (tab === 'discover') Discover.render();
     if (tab === 'info') Info.render();
     if (tab === 'tx') Tx.render();
@@ -3355,6 +3409,152 @@ const Pools = {
       el.innerHTML = rows.join('');
     } catch (e) { el.innerHTML = '<p class="note">Couldn’t load positions: ' + e.message + '</p>'; }
   },
+};
+
+// NFT Vault — loads the wallet's NFTs (account_nfts marker pagination + concurrent IPFS metadata with
+// a 7-day cache + 5-gateway racing, ported from the XRPMAN deck), groups them into collections by
+// taxon, separates music/video/image, sorts newest-first, paginates 100/page, and can transfer.
+const NFT = {
+  GATEWAYS: ['https://dweb.link/ipfs/', 'https://cloudflare-ipfs.com/ipfs/', 'https://ipfs.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://nftstorage.link/ipfs/'],
+  CACHE_KEY: 'xrpman_nft_meta_v1', TTL: 6048e5,
+  _cache: null, _items: [], _scanned: null, _scanning: false,
+  filter: 'all', group: 'coll', sort: 'new', q: '', page: 0, PAGE: 100, openColl: null, _st: null,
+  loadCache() { if (this._cache) return this._cache; try { const e = JSON.parse(localStorage.getItem(this.CACHE_KEY) || '{}'), t = Date.now(), n = {}; for (const k in e) e[k] && t - (e[k].t || 0) < this.TTL && (n[k] = e[k]); this._cache = n; } catch { this._cache = {}; } return this._cache; },
+  saveCache() { try { localStorage.setItem(this.CACHE_KEY, JSON.stringify(this._cache || {})); } catch {} },
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  _hex(h) { try { let s = ''; for (let i = 0; i < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16)); return s; } catch { return ''; } },
+  _resolve(u) { return !u ? '' : u.startsWith('ipfs://') ? this.GATEWAYS[0] + u.slice(7) : u; },
+  async _race(cid) { const ac = this.GATEWAYS.map(() => new AbortController()); const ps = this.GATEWAYS.map((g, i) => fetch(g + cid, { signal: ac[i].signal }).then(r => r.ok ? r : Promise.reject())); try { const r = await Promise.any(ps); ac.forEach(a => { try { a.abort(); } catch {} }); return r; } catch { return null; } },
+  async _fetchJson(u) { let r = null; if (u.startsWith('ipfs://')) r = await this._race(u.slice(7)); else { const g = this.GATEWAYS.find(x => u.startsWith(x)); if (g) r = await this._race(u.slice(g.length)); else { try { r = await fetch(u); } catch { r = null; } } } if (!r || !r.ok) return null; try { return await r.json(); } catch { return null; } },
+  _classify(m) {
+    const au = m.audio || m.music || (/\.(mp3|wav|ogg|flac|m4a)$/i.test(m.animation_url || '') ? m.animation_url : null);
+    const vi = m.video || (/\.(mp4|webm|mov)$/i.test(m.animation_url || '') ? m.animation_url : null);
+    const img = m.image || m.image_url || '';
+    if (au) return { type: 'audio', media: this._resolve(au), thumb: this._resolve(img) };
+    if (vi) return { type: 'video', media: this._resolve(vi), thumb: this._resolve(img) };
+    if (img) return { type: 'image', media: this._resolve(img), thumb: this._resolve(img) };
+    return null;
+  },
+  async _meta(it) {
+    if (!it.uri) return;
+    const c = this._cache[it.id];
+    if (c && c.type) { Object.assign(it, { type: c.type, media: c.media, thumb: c.thumb, name: c.name, coll: c.coll }); return; }
+    const m = await this._fetchJson(it.uri); if (!m) return;
+    const cl = this._classify(m); if (!cl) return;
+    it.type = cl.type; it.media = cl.media; it.thumb = cl.thumb;
+    it.name = m.name || ('#' + (it.serial || '')); it.coll = (m.collection && (m.collection.name || (typeof m.collection === 'string' ? m.collection : ''))) || '';
+    this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name, coll: it.coll, t: Date.now() };
+  },
+  async scan(addr) {
+    this._scanning = true; this.loadCache();
+    const body = $('nftBody'); if (body) body.innerHTML = '<div class="spinner"></div><p class="note" style="text-align:center" id="nftScanMsg">Scanning the ledger…</p>';
+    let raw = [], marker;
+    try { do { const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker }); const arr = (r.result && r.result.account_nfts) || []; raw = raw.concat(arr); marker = r.result && r.result.marker; } while (marker); }
+    catch (e) { DBG.warn('account_nfts: ' + e.message); }
+    const items = raw.map(n => ({ id: n.NFTokenID, issuer: n.Issuer || '', taxon: n.NFTokenTaxon, serial: n.nft_serial || 0, uri: this._hex(n.URI || '') }));
+    let i = 0, done = 0; const total = items.length;
+    const work = async () => { while (i < total) { const it = items[i++]; await this._meta(it); done++; if (done % 12 === 0 || done === total) { const msg = $('nftScanMsg'); if (msg) msg.textContent = 'Loading metadata… ' + done + '/' + total; } } };
+    await Promise.all(Array.from({ length: Math.min(40, total || 1) }, work));
+    this.saveCache();
+    this._items = items.filter(it => it.type);
+    this._scanned = addr; this._scanning = false;
+  },
+  async render() {
+    const addr = Wallet.addr;
+    if (!addr) { $('nftBody').innerHTML = '<p class="note">Connect or view a wallet to load its NFTs.</p>'; $('nftCount').textContent = ''; $('nftPager').innerHTML = ''; return; }
+    if (this._scanned !== addr && !this._scanning) await this.scan(addr);
+    this.renderGrid();
+  },
+  rescan() { this._scanned = null; this.openColl = null; this.page = 0; this.render(); },   // re-pull list, keep metadata cache
+  _collKey(x) { return x.issuer + ':' + x.taxon; },
+  _collName(x) { return x.coll || ('Taxon ' + x.taxon); },
+  _filtered() {
+    let a = this._items.slice();
+    if (this.filter !== 'all') a = a.filter(x => x.type === this.filter);
+    if (this.q) { const q = this.q.toLowerCase(); a = a.filter(x => (x.name || '').toLowerCase().includes(q) || this._collName(x).toLowerCase().includes(q)); }
+    a.sort((x, y) => this.sort === 'old' ? x.serial - y.serial : this.sort === 'name' ? ('' + x.name).localeCompare('' + y.name) : y.serial - x.serial);
+    return a;
+  },
+  renderGrid() {
+    const body = $('nftBody'); if (!body) return;
+    const all = this._filtered();
+    $('nftCount').textContent = this._items.length ? (all.length + ' / ' + this._items.length) : '';
+    if (!this._items.length) { body.innerHTML = '<p class="note">No media NFTs found in this wallet.</p>'; $('nftPager').innerHTML = ''; return; }
+    if (this.group === 'coll' && !this.openColl) {
+      const map = {}; all.forEach(x => { const k = this._collKey(x); (map[k] = map[k] || { key: k, name: this._collName(x), items: [] }).items.push(x); });
+      let colls = Object.values(map);
+      colls.forEach(c => { c.thumb = (c.items.find(i => i.thumb) || {}).thumb || ''; });
+      colls.sort((a, b) => this.sort === 'name' ? a.name.localeCompare(b.name) : b.items[0].serial - a.items[0].serial);
+      this._renderPage(body, colls, c => this._collCard(c), false);
+    } else {
+      let items = all;
+      if (this.openColl) items = all.filter(x => this._collKey(x) === this.openColl);
+      this._renderPage(body, items, x => this._nftCard(x), !!this.openColl);
+    }
+  },
+  _renderPage(body, list, cardFn, crumb) {
+    const pages = Math.max(1, Math.ceil(list.length / this.PAGE));
+    if (this.page >= pages) this.page = 0;
+    const slice = list.slice(this.page * this.PAGE, (this.page + 1) * this.PAGE);
+    const crumbHtml = crumb ? `<div class="nft-crumb"><a onclick="NFT.closeCollection()">‹ All collections</a> · ${list.length} items</div>` : '';
+    body.innerHTML = crumbHtml + '<div class="nft-grid">' + slice.map(cardFn).join('') + '</div>';
+    this._renderPager(pages);
+  },
+  _renderPager(pages) {
+    const el = $('nftPager'); if (!el) return;
+    if (pages <= 1) { el.innerHTML = ''; return; }
+    let h = '<button ' + (this.page <= 0 ? 'disabled' : '') + ' onclick="NFT.go(' + (this.page - 1) + ')">‹</button>';
+    for (let p = 0; p < pages; p++) { if (p === 0 || p === pages - 1 || Math.abs(p - this.page) <= 2) h += '<button class="' + (p === this.page ? 'active' : '') + '" onclick="NFT.go(' + p + ')">' + (p + 1) + '</button>'; else if (Math.abs(p - this.page) === 3) h += '<button disabled>…</button>'; }
+    h += '<button ' + (this.page >= pages - 1 ? 'disabled' : '') + ' onclick="NFT.go(' + (this.page + 1) + ')">›</button>';
+    el.innerHTML = h;
+  },
+  _icon(t) { return t === 'audio' ? '♪' : t === 'video' ? '▶' : '🖼'; },
+  _imgErr(img, t) { const d = document.createElement('div'); d.className = 'nft-thumb ph'; d.textContent = this._icon(t); img.replaceWith(d); },
+  _collCard(c) {
+    const t = c.thumb;
+    return `<div class="nft-card" onclick="NFT.openCollection('${c.key}')">${t ? `<img class="nft-thumb" loading="lazy" src="${t}" onerror="NFT._imgErr(this,'image')">` : '<div class="nft-thumb ph">🖼</div>'}<span class="nft-badge">${c.items.length}</span><div class="nft-meta"><div class="nm">${this._e(c.name)}</div><div class="sub">${c.items.length} item${c.items.length > 1 ? 's' : ''}</div></div></div>`;
+  },
+  _nftCard(x) {
+    return `<div class="nft-card" onclick="NFT.detail('${x.id}')">${x.thumb ? `<img class="nft-thumb" loading="lazy" src="${x.thumb}" onerror="NFT._imgErr(this,'${x.type}')">` : `<div class="nft-thumb ph">${this._icon(x.type)}</div>`}${x.type !== 'image' ? `<span class="nft-typ">${this._icon(x.type)}</span>` : ''}<div class="nft-meta"><div class="nm">${this._e(x.name || '')}</div><div class="sub">${this._e(this._collName(x))}</div></div></div>`;
+  },
+  go(p) { this.page = p; this.renderGrid(); window.scrollTo(0, 0); },
+  setFilter(f) { this.filter = f; this.page = 0; document.querySelectorAll('#nftTypeSeg button').forEach(b => b.classList.toggle('active', b.dataset.nt === f)); this.renderGrid(); },
+  setGroup(g) { this.group = g; this.page = 0; this.openColl = null; document.querySelectorAll('#nftGroupSeg button').forEach(b => b.classList.toggle('active', b.dataset.ng === g)); this.renderGrid(); },
+  setSort(s) { this.sort = s; this.page = 0; this.renderGrid(); },
+  onSearch(v) { this.q = (v || '').trim(); this.page = 0; clearTimeout(this._st); this._st = setTimeout(() => this.renderGrid(), 200); },
+  openCollection(key) { this.openColl = key; this.page = 0; this.renderGrid(); window.scrollTo(0, 0); },
+  closeCollection() { this.openColl = null; this.page = 0; this.renderGrid(); },
+  detail(id) {
+    const x = this._items.find(i => i.id === id); if (!x) return;
+    let media;
+    if (x.type === 'audio') media = `<img class="nft-detail-art" src="${x.thumb || ''}" onerror="NFT._imgErr(this,'audio')"><audio class="nft-detail-media" style="margin-top:10px" controls autoplay src="${x.media}"></audio>`;
+    else if (x.type === 'video') media = `<video class="nft-detail-media" controls autoplay playsinline src="${x.media}"></video>`;
+    else media = `<img class="nft-detail-art" src="${x.media}" onerror="NFT._imgErr(this,'image')">`;
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2 style="font-size:1em">${this._e(x.name || 'NFT')}</h2>
+      <p class="note" style="margin-top:0">${this._e(this._collName(x))} · ${x.type}</p>
+      ${media}
+      <div class="row" style="margin-top:10px"><span class="k">NFT ID</span><span class="v">${short(x.id)}</span></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn btn-buy" onclick="NFT.transfer('${x.id}')">📤 Transfer</button>
+        <button class="btn btn-ghost" onclick="window.open('${CONFIG.explorerBase}/nft/${x.id}','_blank')">Explorer ↗</button>
+      </div>
+    </div></div>`;
+  },
+  transfer(id) {
+    const x = this._items.find(i => i.id === id); if (!x) return;
+    if (!Wallet.addr || Wallet.walletType === 'watch') { toast('Connect a signing wallet to transfer', 'work'); return; }
+    const to = (prompt('Transfer this NFT to which r-address?\n(creates a 0-XRP sell offer they accept — a gift)') || '').trim();
+    if (!to) return;
+    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(to)) { toast('That does not look like an r-address', 'err'); return; }
+    if (to === Wallet.addr) { toast("That's your own address", 'err'); return; }
+    const tx = { TransactionType: 'NFTokenCreateOffer', Account: Wallet.addr, NFTokenID: id, Amount: '0', Destination: to, Flags: 1 };  // tfSellNFToken
+    Confirm.show('Transfer NFT', [['NFT', short(id)], ['To', short(to)], ['As', '0-XRP sell offer (gift)']], async () => {
+      const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('nftxfer'), label: 'Transfer NFT' });
+      if (res.signed) toast('Transfer offer sent — ' + short(to) + ' can now accept it', 'ok', 5000);
+    });
+  }
 };
 
 const AMM = {
