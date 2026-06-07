@@ -219,7 +219,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 
 #xrpman-strip{position:relative;overflow:hidden;margin:5px 8px 4px;padding:6px 10px;border-radius:10px;background:linear-gradient(135deg,rgba(0,20,0,.95) 0%,rgba(0,40,10,.85) 50%,rgba(0,20,0,.95) 100%);border:1px solid rgba(0,255,0,.4);box-shadow:0 2px 18px rgba(0,255,0,.15),inset 0 -1px 0 rgba(0,255,0,.25)}
 .strip-ctl{display:flex;align-items:center;gap:5px;flex:0 0 auto}
-.strip-ctl .wallet-pill{margin:0;padding:4px 9px;font-size:.62em}
+.strip-ctl .wallet-pill{margin:0;padding:4px 9px;font-size:.62em;max-width:96px}
+.strip-ctl .wallet-pill #walletPillTxt{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .strip-ctl .iconbtn{width:28px;height:28px;font-size:.85em}
 #xrpman-strip .xrp-scan{position:absolute;top:0;left:0;right:0;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,#00ff00,transparent);background-size:200% 100%;animation:xrp-shimmer 3s linear infinite}
 @keyframes xrp-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -890,7 +891,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.5-xrpman-terminal2-secure-open-balances';
+const APP_VERSION = 'v1.4.6-xrpman-terminal2-browse-pill';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -931,6 +932,18 @@ const $ = id => document.getElementById(id);
 const fmt = (n, d = 4) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
 const short = a => a ? a.slice(0, 5) + '…' + a.slice(-4) : '—';
 const now = () => Date.now();
+// compact numbers for the token browser stat lines: 12.3K, 4.5M, 1.2B
+const abbrNum = n => { n = Number(n) || 0; const s = n < 0 ? '-' : ''; n = Math.abs(n);
+  if (n >= 1e9) return s + (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B';
+  if (n >= 1e6) return s + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M';
+  if (n >= 1e3) return s + (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'K';
+  return s + (n >= 100 ? Math.round(n) : +n.toFixed(2)); };
+// human "drop date" age from a ms epoch: 3h, 5d, 7w, 4mo, 2y ("—" if unknown)
+const ageStr = ms => { if (!ms) return '—'; let s = (Date.now() - ms) / 1000; if (s < 0) s = 0;
+  const m = s / 60, h = m / 60, d = h / 24;
+  if (d >= 365) return Math.floor(d / 365) + 'y'; if (d >= 60) return Math.floor(d / 30) + 'mo';
+  if (d >= 14) return Math.floor(d / 7) + 'w'; if (d >= 1) return Math.floor(d) + 'd';
+  if (h >= 1) return Math.floor(h) + 'h'; if (m >= 1) return Math.floor(m) + 'm'; return Math.floor(s) + 's'; };
 function lsGet(k, def) { try { const v = localStorage.getItem(VKEY + '_' + k); return v == null ? def : JSON.parse(v); } catch { return def; } }
 function lsSet(k, v) { try { localStorage.setItem(VKEY + '_' + k, JSON.stringify(v)); } catch {} }
 function toast(msg, type = 'ok', ms = 2600) {
@@ -1204,6 +1217,13 @@ const XRPL = {
     for (let attempt = 0; attempt < 2; attempt++) {
       try { const c = await this.get(); return await c.request(r); }
       catch (e) {
+        // A *defined* rippled error (txnNotFound, actNotFound, entryNotFound, …) is a real ANSWER
+        // from a healthy node, not a broken connection. Rotating nodes and dropping the shared
+        // socket for it is wrong: it tore the websocket out from under concurrent balance requests
+        // ("websocket was closed") and made the tx-confirm poll thrash every node forever. Surface
+        // it immediately and leave the connection intact.
+        const appError = e && e.data && e.data.error;
+        if (appError) throw e;
         DBG.warn('XRPL req failed (' + (r && r.command) + '), rotating node:', e.message);
         this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;   // advance to a different node
         this._drop();
@@ -1233,7 +1253,11 @@ const MarketData = {
       verified: !!(t.verified || t.kyc),
       vol24h: Number(t.vol24hxrp || t.volume24h || t.vol24h || t.volume || 0) || 0,
       mcap: Number(t.marketcap || t.marketcapxrp || t.mcap || t.marketCap || 0) || 0,
-      trustlines: Number(t.trustlines || t.holders || t.trustLines || 0) || 0
+      trustlines: Number(t.trustlines || t.holders || t.trustLines || 0) || 0,
+      supply: Number(t.amount || t.supply || t.total || 0) || 0,
+      // "drop date" — when the token was first issued. xrpl.to exposes it as `dateon` (and a few
+      // aliases); kept as a ms epoch so we can sort + show an age. 0 = unknown.
+      created: (() => { const v = Number(t.dateon || t.date || t.created || t.createdAt || t.issuedAt || 0) || 0; return v && v < 1e12 ? v * 1000 : v; })()
     };
   },
 
@@ -2579,9 +2603,12 @@ const Wallet = {
     const pill = $('walletPill'), txt = $('walletPillTxt');
     if (this.addr) {
       pill.classList.add('live');
-      const pre = this.walletType === 'watch' ? 'View · ' : this.walletType === 'local' ? 'Self · ' : 'Xaman · ';
-      txt.textContent = pre + short(this.addr);
-    } else { pill.classList.remove('live'); txt.textContent = 'Connect'; }
+      // Top-bar pill stays compact (first 5 chars only) so it doesn't crowd the BROWSE button.
+      // Full address + wallet type live on the Wallet tab; the green dot marks it live, and the
+      // title tooltip carries the type for anyone who hovers.
+      txt.textContent = this.addr.slice(0, 5) + '…';
+      pill.title = (this.walletType === 'watch' ? 'Watching ' : this.walletType === 'local' ? 'Self-custody ' : 'Xaman ') + this.addr;
+    } else { pill.classList.remove('live'); txt.textContent = 'Connect'; pill.title = 'Connect a wallet'; }
     // highlight the live tunnel in the wallet switcher
     document.querySelectorAll('#walletChips .wchip').forEach(c => c.classList.toggle('active', c.dataset.w === this.walletType));
   },
@@ -3687,7 +3714,7 @@ const UI = {
       : Registry.iconHtml(t.issuer, t.currency, 'ic');
     return `<div class="tokrow tap" onclick="UI.pickToken('${meta}')">
       ${icon}
-      <div class="nm"><div class="t">${t.ticker || curDisplay(t.currency)}${t.verified ? ' <span class="verified">✔</span>' : ''}</div><div class="s">${short(t.issuer)}</div></div>
+      <div class="nm"><div class="t">${t.ticker || curDisplay(t.currency)}${t.verified ? ' <span class="verified">✔</span>' : ''}</div><div class="s">${short(t.issuer)}${opts.sub ? ' · ' + opts.sub : ''}</div></div>
       ${right}
     </div>`;
   },
@@ -3709,12 +3736,24 @@ const UI = {
 
   // ── Browse: full token list with sort/filter, scrollable, tap to open ──
   BROWSE_SORTS: [
-    { id: 'vol',   label: '🔥 Volume',     api: 'vol24hxrp',  type: 'desc', metric: 'vol24h' },
-    { id: 'mcap',  label: '💰 Market Cap',  api: 'marketcap',  type: 'desc', metric: 'mcap' },
-    { id: 'gain',  label: '📈 Gainers',    api: 'pro24h',     type: 'desc', metric: 'ch24' },
-    { id: 'lose',  label: '📉 Losers',     api: 'pro24h',     type: 'asc',  metric: 'ch24' },
-    { id: 'trust', label: '🤝 Trustlines', api: 'trustlines', type: 'desc', metric: 'trustlines' }
+    { id: 'vol',   label: '🔥 Volume',     api: 'vol24hxrp',  type: 'desc', metric: 'vol24h',     stat: 'volxrp' },
+    { id: 'new',   label: '🆕 New',        api: 'dateon',     type: 'desc', metric: 'created',    stat: 'age' },
+    { id: 'mcap',  label: '💰 Market Cap',  api: 'marketcap',  type: 'desc', metric: 'mcap',       stat: 'mcapxrp' },
+    { id: 'gain',  label: '📈 Gainers',    api: 'pro24h',     type: 'desc', metric: 'ch24',       stat: 'pct' },
+    { id: 'lose',  label: '📉 Losers',     api: 'pro24h',     type: 'asc',  metric: 'ch24',       stat: 'pct' },
+    { id: 'trust', label: '🤝 Holders',    api: 'trustlines', type: 'desc', metric: 'trustlines', stat: 'holders' }
   ],
+  // the small contextual stat shown on each browse row, matched to the active sort
+  browseStat(t, def) {
+    switch (def && def.stat) {
+      case 'volxrp':  return 'Vol ' + abbrNum(t.vol24h) + ' XRP';
+      case 'mcapxrp': return 'MC ' + abbrNum(t.mcap) + ' XRP';
+      case 'age':     return t.created ? ageStr(t.created) + ' old' : 'age —';
+      case 'holders': return abbrNum(t.trustlines) + ' holders';
+      case 'pct':     return t.vol24h ? 'Vol ' + abbrNum(t.vol24h) + ' XRP' : '';
+      default:        return '';
+    }
+  },
   browseState: null,
   browseOpen() {
     this.browseState = { sort: 'vol', verified: false, q: '', _list: null };
@@ -3762,7 +3801,7 @@ const UI = {
     if (st.verified) list = list.filter(t => t.verified);
     if (st.q) list = list.filter(t => (t.ticker || '').toLowerCase().includes(st.q) || (t.issuer || '').toLowerCase().includes(st.q));
     if (!list.length) { el.innerHTML = '<p class="note">No tokens match — try a different filter, or the data source may be rate-limited.</p>'; return; }
-    el.innerHTML = `<div class="disco-h">${def.label} · ${list.length}</div>` + list.slice(0, 80).map(t => this.tokenRow(t)).join('');
+    el.innerHTML = `<div class="disco-h">${def.label} · ${list.length}</div>` + list.slice(0, 80).map(t => this.tokenRow(t, { sub: this.browseStat(t, def) })).join('');
   },
 
   async myTokens() {
