@@ -175,7 +175,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .spinner{width:34px;height:34px;border:3px solid var(--neon-dim);border-top:3px solid var(--neon);border-radius:50%;animation:spin .8s linear infinite;margin:14px auto}
 
 #lockscreen{position:fixed;inset:0;z-index:1500;background:rgba(6,6,8,.98);backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
-.fingerprint{width:96px;height:96px;border-radius:50%;border:2px solid var(--neon);display:flex;align-items:center;justify-content:center;font-size:3em;color:var(--neon);box-shadow:0 0 24px var(--neon-glow);animation:pulse 2.4s ease-in-out infinite}
+.fingerprint{width:96px;height:96px;border-radius:50%;border:2px solid var(--neon);display:flex;align-items:center;justify-content:center;font-size:3em;color:var(--neon);box-shadow:0 0 24px var(--neon-glow);animation:pulse 2.4s ease-in-out infinite;cursor:pointer;transition:transform .1s,box-shadow .1s}
+.fingerprint:active{transform:scale(.92);box-shadow:0 0 38px var(--neon-glow)}
 @keyframes pulse{0%,100%{box-shadow:0 0 18px var(--neon-glow)}50%{box-shadow:0 0 38px rgba(0,255,0,.45)}}
 .locked-blur{filter:blur(7px);pointer-events:none;user-select:none}
 
@@ -656,7 +657,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="row"><span class="k">Creator Rewards</span><span class="v" id="md_rewards">—</span></div>
     <div class="row"><span class="k">Launched</span><span class="v" id="md_launched">2025-01-21 23:25:18</span></div>
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn btn-ghost" onclick="Wallet.removeTrustline()">Remove Trustline</button>
+      <button class="btn btn-neon" id="infoAddTrust" onclick="Wallet.addTrustline()">Add Trustline</button>
+      <button class="btn btn-ghost" id="infoRemoveTrust" style="display:none" onclick="Wallet.removeTrustline()">Remove Trustline</button>
       <button class="btn btn-neon" onclick="App.go('amm')">Liquidity Pool</button>
     </div>
   </div>
@@ -717,11 +719,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="row"><span class="k" id="bal_token_lbl">$XRPMAN</span><span class="v" id="bal_token">—</span></div>
     <div class="row"><span class="k">LP Tokens</span><span class="v" id="bal_lp">—</span></div>
     <div class="row"><span class="k">Trustline</span><span class="v" id="w_trustline">—</span></div>
-    <div style="display:flex;gap:8px;margin-top:10px">
-      <button class="btn btn-buy" id="btnBuyToken" style="display:none" onclick="Swap.setMode('buy');App.go('trades')">Buy $XRPMAN</button>
-      <button class="btn btn-neon" id="btnAddTrust" onclick="Wallet.addTrustline()">Add Trustline</button>
-      <button class="btn btn-ghost" id="btnRemoveTrust" style="display:none" onclick="Wallet.removeTrustline()">Remove Trustline</button>
-    </div>
+    <p class="note" style="margin-top:8px">Trustlines are managed where you trade — open a token's <b>chart</b> (buying sets the line automatically) or its <b>Token Info</b> screen.</p>
   </div>
 
   <div class="card lockable" id="holdingsCard">
@@ -858,6 +856,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <button class="btn btn-neon" style="margin-top:8px" onclick="Lock.tryPin()">Unlock</button>
     <button class="btn btn-ghost" style="margin-top:8px" onclick="Lock.resetPin()">Reset PIN</button>
   </div>
+  <!-- always-available escape so a failed/stale biometric can never lock you out permanently -->
+  <a href="#" id="lockEscape" onclick="Lock.resetPin();return false" style="margin-top:14px;color:var(--text-dim);font-size:.78em;text-decoration:underline">Can't unlock? Reset lock (won't touch your wallet)</a>
 </div>
 
 <div id="dbgPanel" class="hidden">
@@ -908,7 +908,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.5.1-xrpman-terminal2-trustline-search';
+const APP_VERSION = 'v1.5.2-xrpman-terminal2-trustline-relocate';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2817,13 +2817,12 @@ const Wallet = {
     }).join('');
   },
   hasTrustline() { return !!this._hasTrust; },
-  // Swap the Wallet-tab trustline buttons to match state: once a trustline is active the prominent
-  // call-to-action becomes "Buy", not the now-redundant "Add Trustline" (tester confusion fix).
+  // Trustline management lives on the Token Info screen (and the chart's buy flow), not the wallet
+  // tab. Show "Add" when there's no line, "Remove" once it's active — so it never reads stale.
   _applyTrustlineUI() {
     const has = !!this._hasTrust;
-    const add = $('btnAddTrust'), buy = $('btnBuyToken'), rem = $('btnRemoveTrust');
+    const add = $('infoAddTrust'), rem = $('infoRemoveTrust');
     if (add) add.style.display = has ? 'none' : '';
-    if (buy) { buy.style.display = has ? '' : 'none'; buy.textContent = 'Buy ' + TKSYM(); }
     if (rem) rem.style.display = has ? '' : 'none';
   },
   async addTrustline() {
@@ -3621,6 +3620,9 @@ const Lock = {
   async unlock() {
     const s = this.state();
     if (s.method === 'webauthn') {
+      // Acknowledge the tap instantly — the native Face ID / passkey sheet can take a beat to surface,
+      // so without this the tap feels dead (esp. on iOS).
+      toast('Authenticating…', 'work', 1500);
       try {
         await navigator.credentials.get({
           publicKey: {
@@ -3630,7 +3632,12 @@ const Lock = {
           }
         });
         this._doUnlock(); return;
-      } catch (e) { toast('Biometric failed — use PIN if set', 'err'); }
+      } catch (e) {
+        // A passkey is bound to the domain it was created on — if the app moved domains (preview →
+        // custom domain) it can never verify here. Make the escape obvious rather than leaving a dead tap.
+        toast("Couldn't verify on this device/domain — use the Reset link below", 'err', 4000);
+        const esc = $('lockEscape'); if (esc) { esc.style.color = 'var(--neon)'; esc.style.fontSize = '.9em'; }
+      }
     } else if (s.method === 'pin') {
       $('pinWrap').classList.remove('hidden');
     }
@@ -3915,10 +3922,18 @@ const UI = {
     let list = st._list.slice().sort((a, b) => dir * ((Number(a[def.metric]) || 0) - (Number(b[def.metric]) || 0)));
     if (st.verified) list = list.filter(t => t.verified || t.popular);   // "verified" filter includes popular (500+ holders)
     if (st.q) list = list.filter(t => (t.ticker || '').toLowerCase().includes(st.q) || (t.issuer || '').toLowerCase().includes(st.q));
+
+    // Pin the app's own token to the very top so it's always one tap away (and de-dupe it from the body).
+    const home = this.homeToken();
+    const homeKey = home.issuer + '|' + curCode(home.currency);
+    list = list.filter(t => (t.issuer + '|' + curCode(t.currency)) !== homeKey);
+    const showHome = !st.q || 'xrpman'.includes(st.q) || (home.ticker || '').toLowerCase().includes(st.q) || home.issuer.toLowerCase().includes(st.q);
+    const featured = showHome ? `<div class="disco-h">⭐ Featured</div>` + this.tokenRow(home) : '';
+
     if (!list.length) {
-      el.innerHTML = st._done
-        ? '<p class="note">No tokens match — try a different filter, or the data source may be rate-limited.</p>'
-        : `<button class="btn btn-ghost" id="browseMoreBtn" style="margin-top:10px" onclick="UI.browseMore()">Load more ↓</button>`;
+      el.innerHTML = featured + (st._done
+        ? (featured ? '' : '<p class="note">No tokens match — try a different filter, or the data source may be rate-limited.</p>')
+        : `<button class="btn btn-ghost" id="browseMoreBtn" style="margin-top:10px" onclick="UI.browseMore()">Load more ↓</button>`);
       return;
     }
     const dirLabel = st.dir === 'desc' ? 'high→low' : 'low→high';
@@ -3926,7 +3941,7 @@ const UI = {
     const footer = st._done
       ? `<p class="note" style="text-align:center;margin-top:10px">End of list · ${list.length} shown</p>`
       : `<button class="btn btn-ghost" id="browseMoreBtn" style="margin-top:10px" onclick="UI.browseMore()">Load more ↓</button>`;
-    el.innerHTML = `<div class="disco-h">${def.label} · ${dirLabel} · ${list.length}</div>` + rows + footer;
+    el.innerHTML = featured + `<div class="disco-h">${def.label} · ${dirLabel} · ${list.length}</div>` + rows + footer;
   },
 
   async myTokens() {
