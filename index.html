@@ -890,7 +890,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.4.4-xrpman-terminal2-clearer-trade';
+const APP_VERSION = 'v1.4.5-xrpman-terminal2-secure-open-balances';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1409,10 +1409,20 @@ const Data = {
       XRPL.req({ command: 'account_info', account: addr, ledger_index: 'validated' }).catch(e => ({ __err: e })),
       XRPL.req({ command: 'account_lines', account: addr, ledger_index: 'validated', limit: 400 }).catch(e => ({ __err: e }))
     ]);
-    const errMsg = (infoR && infoR.__err && (infoR.__err.data && infoR.__err.data.error || infoR.__err.message)) || null;
-    const unfunded = /actNotFound|Account not found/i.test(errMsg || '');
-    if (errMsg) DBG.warn('Data.account(' + short(addr) + ') account_info error:', errMsg);
-    return { info: infoR && infoR.result && infoR.result.account_data, lines: (linesR && linesR.result && linesR.result.lines) || [], error: errMsg, unfunded };
+    const infoError = (infoR && infoR.__err && (infoR.__err.data && infoR.__err.data.error || infoR.__err.message)) || null;
+    const linesError = (linesR && linesR.__err && (linesR.__err.data && linesR.__err.data.error || linesR.__err.message)) || null;
+    const unfunded = /actNotFound|Account not found/i.test(infoError || '');
+    if (infoError) DBG.warn('Data.account(' + short(addr) + ') account_info error:', infoError);
+    if (linesError) DBG.warn('Data.account(' + short(addr) + ') account_lines error:', linesError);
+    // `partial` = one or both halves failed transiently (not just an unfunded account) → the snapshot
+    // is incomplete and worth a retry. This is the fix for "sometimes XRP shows, sometimes the tokens
+    // show": the two requests fail independently on flaky public nodes.
+    return {
+      info: infoR && infoR.result && infoR.result.account_data,
+      lines: (linesR && linesR.result && linesR.result.lines) || [],
+      infoError, linesError, error: infoError, unfunded,
+      partial: (!!infoError && !unfunded) || !!linesError
+    };
   },
 
   async accountTrades(addr, limit = 80) {
@@ -2538,9 +2548,23 @@ const WalletAdapters = { xaman: XamanAdapter, watch: WatchAdapter, local: LocalA
 const Wallet = {
   addr: null, walletType: null,
   init() {
-    this.addr = lsGet('addr', null);
-    this.walletType = lsGet('walletType', this.addr ? 'xaman' : null);   // local/watch aren't persisted; only xaman restores
-    if (this.walletType === 'joey') { this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null); }  // Joey removed — drop any stale persisted session
+    let addr = lsGet('addr', null);
+    let type = lsGet('walletType', addr ? 'xaman' : null);   // local/watch aren't persisted; only xaman restores
+    if (type === 'joey') { addr = null; type = null; lsSet('addr', null); lsSet('walletType', null); }  // Joey removed — drop any stale persisted session
+    // SECURITY: a saved session is auto-restored on open ONLY when an app lock guards it. With no
+    // lock the app must open logged-out, so nobody who picks up the device sees a connected wallet.
+    // The one exception is a wallet sign round-trip that just bounced us out and back — the grace
+    // flag means the user unlocked/approved moments ago, so we keep the session to avoid dropping
+    // the live flow. (Lock.init() runs just before this, so Lock.state() is already current.)
+    const lockGuards = (typeof Lock !== 'undefined' && Lock.state && Lock.state().enabled);
+    const grace = lsGet('signReturnGrace', 0);
+    const midSign = grace && (Date.now() - grace < 10 * 60 * 1000);
+    if (addr && (lockGuards || midSign)) {
+      this.addr = addr; this.walletType = type;
+    } else {
+      this.addr = null; this.walletType = null;
+      if (addr) { lsSet('addr', null); lsSet('walletType', null); }   // wipe the lingering session so it stays logged out
+    }
     this.applyPill();
   },
   // ── single atomic switch: makes ONE wallet live and tears down the others (true mutual exclusion) ──
@@ -2650,36 +2674,65 @@ const Wallet = {
     }
     this.renderPending();
   },
-  async refresh(_retry) {
+  async refresh(_attempt) {
     if (!this.addr) return;
+    const attempt = _attempt || 0;
     try {
-      DBG.info('Wallet.refresh: fetching balances for', this.addr, '(' + (this.walletType || '?') + ')');
-      const { info, lines, error, unfunded } = await Data.account(this.addr);
-      // transient connection/relay hiccup (not "account not found") → retry once before giving up
-      if (!info && error && !unfunded && !_retry) { DBG.warn('Wallet.refresh: retrying once after error:', error); setTimeout(() => this.refresh(true), 1400); }
-      if (!info && unfunded) DBG.info('Wallet.refresh: account is unfunded (no XRP reserve yet) —', this.addr);
-      $('bal_xrp').textContent = info ? fmt(Number(info.Balance) / 1e6, 6) + ' XRP' : (unfunded ? '0 XRP (unfunded)' : '—');
-      const code = curCode(TK().currency);
-      const tl = lines.find(l => l.currency === code && l.account === TK().issuer);
-      $('bal_token').textContent = tl ? fmt(Number(tl.balance), 4) + ' ' + TKSYM() : '0 ' + TKSYM();
-      $('w_trustline').textContent = tl ? 'Active (limit ' + fmt(Number(tl.limit), 0) + ')' : 'None';
+      DBG.info('Wallet.refresh: fetching balances for', this.addr, '(' + (this.walletType || '?') + ')' + (attempt ? ' · retry ' + attempt : ''));
+      const { info, lines, infoError, linesError, unfunded, partial } = await Data.account(this.addr);
 
-      const pool = await Data.getPool();
-      let lpBal = '0';
-      if (pool && pool.lpToken) {
-        const lp = lines.find(l => l.currency === pool.lpToken.currency && l.account === pool.lpToken.issuer);
-        if (lp) lpBal = lp.balance;
+      // ── XRP balance (from account_info) ──
+      // On a transient node error we KEEP the last good number rather than wiping it to "—";
+      // only show a placeholder if we have never loaded a balance yet.
+      if (info) {
+        this._xrpBal = Number(info.Balance) / 1e6;
+        $('bal_xrp').textContent = fmt(this._xrpBal, 6) + ' XRP';
+      } else if (unfunded) {
+        this._xrpBal = 0; $('bal_xrp').textContent = '0 XRP (unfunded)';
+        DBG.info('Wallet.refresh: account is unfunded (no XRP reserve yet) —', this.addr);
+      } else if (this._xrpBal == null) {
+        $('bal_xrp').textContent = 'Loading…';
       }
-      $('bal_lp').textContent = fmt(Number(lpBal), 6);
-      this._lpBal = Number(lpBal);
-      this._tokBal = tl ? Number(tl.balance) : 0;
-      this._xrpBal = info ? Number(info.Balance) / 1e6 : 0;
+
+      // ── token + LP + holdings (from account_lines) ──
+      // Same rule: if the lines request failed, leave whatever is already shown in place so the
+      // tokens don't flash to 0 / disappear on a flaky node.
+      if (!linesError) {
+        const code = curCode(TK().currency);
+        const tl = lines.find(l => l.currency === code && l.account === TK().issuer);
+        $('bal_token').textContent = tl ? fmt(Number(tl.balance), 4) + ' ' + TKSYM() : '0 ' + TKSYM();
+        $('w_trustline').textContent = tl ? 'Active (limit ' + fmt(Number(tl.limit), 0) + ')' : 'None';
+        this._tokBal = tl ? Number(tl.balance) : 0;
+
+        let lpBal = '0';
+        try {
+          const pool = await Data.getPool();
+          if (pool && pool.lpToken) {
+            const lp = lines.find(l => l.currency === pool.lpToken.currency && l.account === pool.lpToken.issuer);
+            if (lp) lpBal = lp.balance;
+          }
+        } catch {}
+        $('bal_lp').textContent = fmt(Number(lpBal), 6);
+        this._lpBal = Number(lpBal);
+
+        this._renderHoldings(lines);
+      } else if (this._tokBal == null) {
+        $('bal_token').textContent = 'Loading…'; $('w_trustline').textContent = '…';
+        const hl = $('holdingsList'); if (hl && !hl.children.length) hl.innerHTML = '<p class="note">Loading holdings…</p>';
+      }
+
       this.applyPill();
       Swap.updateBalance();
-      this._renderHoldings(lines);
+
+      // Any half still missing because of a flaky public node → retry with backoff (up to 2 more times).
+      if (partial && attempt < 2) {
+        const wait = 1400 * (attempt + 1);
+        DBG.warn('Wallet.refresh: snapshot incomplete, retrying in ' + wait + 'ms');
+        setTimeout(() => this.refresh(attempt + 1), wait);
+      }
     } catch (e) {
       DBG.warn('Wallet.refresh failed:', e && e.message);
-      if (!_retry) setTimeout(() => this.refresh(true), 1400);   // one retry on a transient XRPL/connection error
+      if (attempt < 2) setTimeout(() => this.refresh(attempt + 1), 1400 * (attempt + 1));   // retry on a transient XRPL/connection error
     }
   },
 
