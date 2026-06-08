@@ -1055,7 +1055,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.1-xrpman-terminal2-interactive-tutorial';
+const APP_VERSION = 'v1.7.2-xrpman-terminal2-tutorial-replay';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4223,6 +4223,7 @@ const Lock = {
   _doUnlock() {
     const s = this.state(); s.locked = false; this.saveState(s); this.locked = false; this.applyLocked(false);
     toast('Unlocked', 'ok');
+    try { Onboard.maybeTutorial(); } catch {}   // locked users see the tutorial after they unlock
   },
   // Offered once after a wallet connects (if no lock is set). Not naggy: a "Not now" is remembered,
   // and the passive pinNudge banner on the Wallet tab still reminds them afterwards.
@@ -4250,17 +4251,29 @@ const Onboard = {
   firstRun() { Coach.start({ firstRun: true }); },
   complete() { lsSet('onboarded', true); },
   // Called at boot: brand-new users get the guided tour + forced lock; returning users with no lock
-  // are still required to set one.
+  // are still required to set one; everyone else gets the tutorial once per tutorial version.
   maybeFirstRun() {
     if (!lsGet('onboarded', false)) { this.firstRun(); return; }
-    if (!Lock.state().enabled) Lock.requireSetup();
+    if (!Lock.state().enabled) { Lock.requireSetup(); return; }
+    this.maybeTutorial();
+  },
+  // Auto-play the interactive tutorial ONCE for already-onboarded users whenever it's new/updated
+  // (gated by Coach.VERSION → 'tutorialSeen'). Runs only when the app is actually usable.
+  maybeTutorial() {
+    if (typeof Coach === 'undefined' || Coach._active) return;
+    if (!lsGet('onboarded', false)) return;
+    if (Lock.locked) return;                                   // wait until unlocked
+    if (lsGet('tutorialSeen', 0) === Coach.VERSION) return;    // already saw this version
+    const root = $('overlayRoot'); if (root && root.innerHTML.trim()) return;   // don't interrupt an open sheet
+    setTimeout(() => { if (!Lock.locked && !Coach._active && !(($('overlayRoot') || {}).innerHTML || '').trim()) Coach.start({ firstRun: false }); }, 700);
   }
 };
 
 // Coach — a real interactive walkthrough. It navigates to each tab, dims the screen, spotlights the
 // actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
 const Coach = {
-  i: 0, _firstRun: false,
+  VERSION: 1,            // bump to auto-replay the tutorial for everyone after an update
+  i: 0, _firstRun: false, _active: false,
   steps: [
     { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
     { tab: 'wallet', sel: '#nav', title: 'Your control deck', body: 'These six tabs are how you move around: <b>Wallet</b>, <b>NFTs</b>, <b>Discover</b>, <b>Chart</b>, <b>Pools</b> and <b>Orders</b>. We’ll visit each one.' },
@@ -4277,7 +4290,7 @@ const Coach = {
     { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>User Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
     { center: true, title: 'You’re ready 🚀', body: 'That’s the deck. Replay this anytime from <b>☰ → Tutorial</b>. Now go make some moves, Commander.' }
   ],
-  start(opts) { this._firstRun = !!(opts && opts.firstRun); this.i = 0; this._run(); },
+  start(opts) { this._firstRun = !!(opts && opts.firstRun); this._active = true; this.i = 0; this._run(); },
   async _run() {
     const s = this.steps[this.i];
     try { if (s.tab && App.tab !== s.tab) App.go(s.tab); } catch {}
@@ -4326,6 +4339,8 @@ const Coach = {
   prev() { if (this.i > 0) { this.i--; this._run(); } },
   end() {
     const root = $('coachRoot'); if (root) { root.classList.add('hidden'); root.classList.remove('coach-dim'); }
+    this._active = false;
+    try { lsSet('tutorialSeen', this.VERSION); } catch {}   // mark this version watched (skip + finish both count)
     if (this._firstRun) { this._firstRun = false; try { Lock.requireSetup(); } catch {} }
   }
 };
