@@ -1055,7 +1055,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.3-xrpman-terminal2-nft-ios-gateways';
+const APP_VERSION = 'v1.7.4-xrpman-terminal2-nft-progressive';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3583,18 +3583,48 @@ const NFT = {
     const raw = await this._fetchNfts(addr);
     const items = raw.map(n => ({ id: n.NFTokenID, issuer: n.Issuer || '', taxon: n.NFTokenTaxon, serial: n.nft_serial || 0, uri: this._hex(n.URI || '') }));
     if (items[0]) DBG.info('NFT sample[0] uri=' + (items[0].uri || '(none)').slice(0, 140));
-    this._tallyC = {}; this._dbgN = 0;
-    let i = 0, done = 0; const total = items.length;
-    const work = async () => { while (i < total) { const it = items[i++]; try { await this._meta(it); } catch (e) { it.reason = 'worker-throw'; DBG.warn('NFT meta threw: ' + (e && e.message)); } done++; if (done % 12 === 0 || done === total) { const msg = $('nftScanMsg'); if (msg) msg.textContent = 'Loading metadata… ' + done + '/' + total; } } };
-    await Promise.all(Array.from({ length: Math.min(30, total || 1) }, work));
-    this.saveCache();
-    // Keep EVERY NFT the wallet owns — placeholders for ones that didn't resolve.
-    const byType = { audio: 0, video: 0, image: 0, placeholder: 0 };
-    items.forEach(it => { if (!it.type) { it.type = 'image'; it._unresolved = true; if (!it.name) it.name = '#' + (it.serial || ''); } if (it._unresolved || !it.media) byType.placeholder++; else byType[it.type] != null && byType[it.type]++; });
-    DBG.info('NFT scan done: total=' + total + ' · audio=' + byType.audio + ' video=' + byType.video + ' image=' + byType.image + ' placeholder=' + byType.placeholder);
-    DBG.info('NFT reasons: ' + JSON.stringify(this._tallyC));
+    // Apply cached metadata instantly (revisits are immediate; the "temporary store on the side").
+    items.forEach(it => { const c = this._cache[it.id]; if (c && c.type) Object.assign(it, { type: c.type, media: c.media, thumb: c.thumb, name: c.name, coll: c.coll }); });
     this._items = items;
     this._scanned = addr; this._scanning = false;
+    this.renderGrid();                 // show collections NOW — taxon grouping needs no metadata
+    this._resolveMeta(addr);           // stream the rest in (batched, progressive, not awaited)
+  },
+  // Resolve uncached metadata in a high-concurrency pool, re-rendering as batches land so the grid
+  // fills in progressively instead of blocking on all 2,400.
+  async _resolveMeta(addr) {
+    const items = this._items || [];
+    const pending = items.filter(it => !it.type);
+    this._pendingMeta = pending.length;
+    if (!pending.length) { this._finalizeMeta(addr); return; }
+    DBG.info('NFT: resolving ' + pending.length + ' uncached of ' + items.length);
+    this._tallyC = {}; this._dbgN = 0;
+    let i = 0, done = 0; const total = pending.length;
+    const worker = async () => {
+      while (i < total) {
+        if (this._scanned !== addr) return;        // wallet switched — abort this run
+        const it = pending[i++];
+        try { await this._meta(it); } catch (e) { it.reason = 'worker-throw'; }
+        done++; this._pendingMeta = total - done;
+        if (done % 20 === 0) this.saveCache();
+        this._scheduleRender();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(60, total) }, worker));   // 60-wide pool (deck-style)
+    if (this._scanned !== addr) return;
+    this.saveCache();
+    this._finalizeMeta(addr);
+  },
+  _finalizeMeta(addr) {
+    if (addr && this._scanned !== addr) return;
+    this._pendingMeta = 0;
+    (this._items || []).forEach(it => { if (!it.type) { it.type = 'image'; it._unresolved = true; if (!it.name) it.name = '#' + (it.serial || ''); } });
+    DBG.info('NFT resolve done · reasons: ' + JSON.stringify(this._tallyC || {}));
+    if (App.tab === 'nfts') this.renderGrid();
+  },
+  _scheduleRender() {
+    if (this._renderT) return;
+    this._renderT = setTimeout(() => { this._renderT = null; if (App.tab === 'nfts') this.renderGrid(); }, 500);
   },
   async render() {
     const addr = Wallet.addr;
@@ -3615,7 +3645,7 @@ const NFT = {
   renderGrid() {
     const body = $('nftBody'); if (!body) return;
     const all = this._filtered();
-    $('nftCount').textContent = this._items.length ? (all.length + ' / ' + this._items.length) : '';
+    $('nftCount').textContent = this._items.length ? (all.length + ' / ' + this._items.length + (this._pendingMeta ? ' · ' + this._pendingMeta + ' loading…' : '')) : '';
     if (!this._items.length) { body.innerHTML = '<p class="note">No media NFTs found in this wallet.</p>'; $('nftPager').innerHTML = ''; return; }
     if (this.group === 'coll' && !this.openColl) {
       const map = {}; all.forEach(x => { const k = this._collKey(x); (map[k] = map[k] || { key: k, name: this._collName(x), items: [] }).items.push(x); });
