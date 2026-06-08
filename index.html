@@ -1030,7 +1030,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.7-xrpman-terminal2-nft-show-all';
+const APP_VERSION = 'v1.6.8-xrpman-terminal2-nft-cluster';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3445,14 +3445,35 @@ const NFT = {
     it.name = m.name || ('#' + (it.serial || '')); it.coll = (m.collection && (m.collection.name || (typeof m.collection === 'string' ? m.collection : ''))) || '';
     this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name, coll: it.coll, t: Date.now() };
   },
+  // Pull ALL of an account's NFTs. Primary path is a direct JSON-RPC POST to xrplcluster.com (a
+  // full-history cluster) — the exact endpoint the working XRPMAN deck uses, which returns the
+  // complete set. Falls back to the app's own XRPL websocket only if that POST fails.
+  async _fetchNfts(addr) {
+    let viaCluster = [];
+    try {
+      let marker, g = 0;
+      do {
+        const r = await fetch('https://xrplcluster.com/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'account_nfts', params: [{ account: addr, ledger_index: 'validated', limit: 400, marker }] }) });
+        const d = await r.json();
+        const arr = d && d.result && d.result.account_nfts; if (!arr) break;
+        viaCluster.push(...arr); marker = d.result.marker;
+      } while (marker && ++g < 80);
+    } catch (e) { DBG.warn('NFT scan via xrplcluster failed: ' + e.message); }
+    if (viaCluster.length) return viaCluster;
+    let viaWs = [];
+    try {
+      let marker, g = 0;
+      do {
+        const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker });
+        const arr = (r.result && r.result.account_nfts) || []; viaWs.push(...arr); marker = r.result && r.result.marker;
+      } while (marker && ++g < 80);
+    } catch (e) { DBG.warn('NFT scan via websocket failed: ' + e.message); }
+    return viaWs;
+  },
   async scan(addr) {
     this._scanning = true; this.loadCache();
     const body = $('nftBody'); if (body) body.innerHTML = '<div class="spinner"></div><p class="note" style="text-align:center" id="nftScanMsg">Scanning the ledger…</p>';
-    let raw = [], marker, guard = 0;
-    do {
-      try { const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker }); const arr = (r.result && r.result.account_nfts) || []; raw = raw.concat(arr); marker = r.result && r.result.marker; }
-      catch (e) { DBG.warn('account_nfts page failed: ' + e.message); break; }   // keep whatever we already paged
-    } while (marker && ++guard < 60);
+    const raw = await this._fetchNfts(addr);
     const items = raw.map(n => ({ id: n.NFTokenID, issuer: n.Issuer || '', taxon: n.NFTokenTaxon, serial: n.nft_serial || 0, uri: this._hex(n.URI || '') }));
     let i = 0, done = 0; const total = items.length;
     const work = async () => { while (i < total) { const it = items[i++]; try { await this._meta(it); } catch {} done++; if (done % 12 === 0 || done === total) { const msg = $('nftScanMsg'); if (msg) msg.textContent = 'Loading metadata… ' + done + '/' + total; } } };
