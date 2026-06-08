@@ -1030,7 +1030,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.8-xrpman-terminal2-nft-cluster';
+const APP_VERSION = 'v1.6.9-xrpman-terminal2-nft-media-resolve';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3416,34 +3416,62 @@ const Pools = {
 // taxon, separates music/video/image, sorts newest-first, paginates 100/page, and can transfer.
 const NFT = {
   GATEWAYS: ['https://dweb.link/ipfs/', 'https://cloudflare-ipfs.com/ipfs/', 'https://ipfs.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://nftstorage.link/ipfs/'],
-  CACHE_KEY: 'xrpman_nft_meta_v1', TTL: 6048e5,
+  CACHE_KEY: 'xrpman_nft_meta_v2', TTL: 6048e5,
   _cache: null, _items: [], _scanned: null, _scanning: false,
   filter: 'all', group: 'coll', sort: 'new', q: '', page: 0, PAGE: 100, openColl: null, _st: null,
   loadCache() { if (this._cache) return this._cache; try { const e = JSON.parse(localStorage.getItem(this.CACHE_KEY) || '{}'), t = Date.now(), n = {}; for (const k in e) e[k] && t - (e[k].t || 0) < this.TTL && (n[k] = e[k]); this._cache = n; } catch { this._cache = {}; } return this._cache; },
   saveCache() { try { localStorage.setItem(this.CACHE_KEY, JSON.stringify(this._cache || {})); } catch {} },
   _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
   _hex(h) { try { let s = ''; for (let i = 0; i < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16)); return s; } catch { return ''; } },
-  _resolve(u) { return !u ? '' : u.startsWith('ipfs://') ? this.GATEWAYS[0] + u.slice(7) : u; },
-  async _race(cid) { const ac = this.GATEWAYS.map(() => new AbortController()); const ps = this.GATEWAYS.map((g, i) => fetch(g + cid, { signal: ac[i].signal }).then(r => r.ok ? r : Promise.reject())); try { const r = await Promise.any(ps); ac.forEach(a => { try { a.abort(); } catch {} }); return r; } catch { return null; } },
-  async _fetchJson(u) { let r = null; if (u.startsWith('ipfs://')) r = await this._race(u.slice(7)); else { const g = this.GATEWAYS.find(x => u.startsWith(x)); if (g) r = await this._race(u.slice(g.length)); else { try { r = await fetch(u); } catch { r = null; } } } if (!r || !r.ok) return null; try { return await r.json(); } catch { return null; } },
-  _classify(m) {
-    const au = m.audio || m.music || (/\.(mp3|wav|ogg|flac|m4a)$/i.test(m.animation_url || '') ? m.animation_url : null);
-    const vi = m.video || (/\.(mp4|webm|mov)$/i.test(m.animation_url || '') ? m.animation_url : null);
-    const img = m.image || m.image_url || '';
-    if (au) return { type: 'audio', media: this._resolve(au), thumb: this._resolve(img) };
-    if (vi) return { type: 'video', media: this._resolve(vi), thumb: this._resolve(img) };
-    if (img) return { type: 'image', media: this._resolve(img), thumb: this._resolve(img) };
-    return null;
+  // Resolve ipfs:// AND bare CIDs (Qm…/bafy…) through a gateway — the suite's gallery resolver.
+  _resolve(u) {
+    if (!u) return '';
+    if (u.startsWith('ipfs://')) return this.GATEWAYS[0] + u.slice(7);
+    if (/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{52,})/.test(u)) return this.GATEWAYS[0] + u;
+    return u;
   },
+  _detectType(uri) {
+    const l = (uri || '').toLowerCase();
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif)(\?|#|$)/.test(l)) return 'image';
+    if (/\.(mp4|webm|mov|avi|mkv|m4v)(\?|#|$)/.test(l)) return 'video';
+    if (/\.(mp3|wav|ogg|flac|aac|m4a)(\?|#|$)/.test(l)) return 'audio';
+    return 'data';
+  },
+  // Resolve one NFT's media. Mirrors the suite gallery: the URI may be a DIRECT media file (by
+  // extension or content-type) — not always JSON — and it NEVER drops an NFT (falls back to image).
   async _meta(it) {
     if (!it.uri) return;
     const c = this._cache[it.id];
     if (c && c.type) { Object.assign(it, { type: c.type, media: c.media, thumb: c.thumb, name: c.name, coll: c.coll }); return; }
-    const m = await this._fetchJson(it.uri); if (!m) return;
-    const cl = this._classify(m); if (!cl) return;
-    it.type = cl.type; it.media = cl.media; it.thumb = cl.thumb;
-    it.name = m.name || ('#' + (it.serial || '')); it.coll = (m.collection && (m.collection.name || (typeof m.collection === 'string' ? m.collection : ''))) || '';
-    this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name, coll: it.coll, t: Date.now() };
+    const uri = this._resolve(it.uri); if (!uri) return;
+    const save = () => { this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name || ('#' + (it.serial || '')), coll: it.coll || '', t: Date.now() }; };
+    // 1) URI is a direct media file → use it as-is, no JSON fetch.
+    const dt = this._detectType(uri);
+    if (dt !== 'data') { it.type = dt; it.media = uri; it.thumb = dt === 'image' ? uri : ''; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
+    try {
+      const opt = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(9000) } : {};
+      const resp = await fetch(uri, opt);
+      const ct = resp.headers.get('content-type') || '';
+      // 2) Response is itself media (no extension but right content-type).
+      if (ct.startsWith('image/')) { it.type = 'image'; it.media = uri; it.thumb = uri; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
+      if (ct.startsWith('video/')) { it.type = 'video'; it.media = uri; it.thumb = ''; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
+      if (ct.startsWith('audio/')) { it.type = 'audio'; it.media = uri; it.thumb = ''; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
+      // 3) JSON metadata.
+      const m = await resp.json();
+      it.name = m.name || m.title || ('#' + (it.serial || ''));
+      it.coll = (m.collection && (m.collection.name || (typeof m.collection === 'string' ? m.collection : ''))) || m.collection_name || m.series || m.project || '';
+      const img = this._resolve(m.image || m.image_url || m.thumbnail);
+      const vid = this._resolve(m.video || (m.animation_url && /\.(mp4|webm|mov)/i.test(m.animation_url) ? m.animation_url : ''));
+      const aud = this._resolve(m.audio || m.music || (m.animation_url && /\.(mp3|wav|ogg|flac)/i.test(m.animation_url) ? m.animation_url : ''));
+      if (aud) { it.type = 'audio'; it.media = aud; it.thumb = img; }
+      else if (vid) { it.type = 'video'; it.media = vid; it.thumb = img; }
+      else if (img) { it.type = 'image'; it.media = img; it.thumb = img; }
+      else if (m.animation_url) { it.type = 'video'; it.media = this._resolve(m.animation_url); it.thumb = img; }
+      if (it.type) save();
+    } catch (e) {
+      // Never drop — show the resolved URI as an image (suite behavior).
+      it.type = 'image'; it.media = uri; it.thumb = uri; if (!it.name) it.name = '#' + (it.serial || ''); save();
+    }
   },
   // Pull ALL of an account's NFTs. Primary path is a direct JSON-RPC POST to xrplcluster.com (a
   // full-history cluster) — the exact endpoint the working XRPMAN deck uses, which returns the
