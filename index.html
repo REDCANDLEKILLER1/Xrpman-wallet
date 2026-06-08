@@ -185,6 +185,18 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .ob-dots{display:flex;gap:6px;justify-content:center;margin-top:14px}
 .ob-dot{width:7px;height:7px;border-radius:50%;background:var(--border-light);transition:background .2s}
 .ob-dot.on{background:var(--neon);box-shadow:0 0 6px var(--neon-glow)}
+.coach{position:fixed;inset:0;z-index:3000}
+.coach.hidden{display:none}
+.coach.coach-dim{background:rgba(0,0,0,.84)}
+.coach-hole{position:absolute;border:2px solid var(--neon);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.82),0 0 22px var(--neon-glow);pointer-events:none;transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease}
+.coach-tip{position:absolute;width:min(320px,calc(100vw - 24px));background:var(--bg2);border:1px solid var(--neon);border-radius:14px;padding:13px 15px;box-shadow:0 10px 34px rgba(0,0,0,.65);pointer-events:auto}
+.coach-tip h3{margin:3px 0 6px;font-size:1em;color:var(--neon);font-family:'Orbitron',sans-serif;letter-spacing:.5px}
+.coach-tip p{font-size:.82em;color:var(--text);line-height:1.5;margin:0}
+.coach-tip p b{color:var(--text-bright)}
+.coach-step{font-family:'Orbitron',sans-serif;font-size:.56em;letter-spacing:2px;color:var(--text-dim)}
+.coach-nav{display:flex;gap:8px;margin-top:13px;align-items:center}
+.coach-nav .btn{flex:0 0 auto;width:auto;margin:0;padding:8px 14px;font-size:.7em}
+.coach-nav #coachSkip{margin-right:auto;opacity:.7;padding:8px 10px}
 .guide{max-height:60vh;overflow-y:auto;margin-top:6px;padding-right:4px}
 .guide h4{font-family:'Orbitron',sans-serif;font-size:.74em;letter-spacing:1px;color:var(--neon);margin:14px 0 4px}
 .guide h4:first-child{margin-top:0}
@@ -777,7 +789,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     </div>
   </div>
 
-  <div class="card lockable">
+  <div class="card lockable" data-tour="balances">
     <h3>Balances</h3>
     <div class="row"><span class="k">XRP</span><span class="v" id="bal_xrp">—</span></div>
     <div class="row"><span class="k" id="bal_token_lbl">$XRPMAN</span><span class="v" id="bal_token">—</span></div>
@@ -906,7 +918,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div id="pane-nfts" class="tabpane">
-  <div class="card">
+  <div class="card" data-tour="nft">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <h3 style="margin:0">NFT VAULT</h3>
       <span class="nft-count" id="nftCount"></span>
@@ -999,6 +1011,19 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div id="overlayRoot"></div>
+<div id="coachRoot" class="coach hidden">
+  <div id="coachHole" class="coach-hole"></div>
+  <div id="coachTip" class="coach-tip">
+    <div class="coach-step" id="coachStep"></div>
+    <h3 id="coachTitle"></h3>
+    <p id="coachBody"></p>
+    <div class="coach-nav">
+      <button class="btn btn-ghost" id="coachSkip" onclick="Coach.end()">Skip</button>
+      <button class="btn btn-ghost" id="coachBack" onclick="Coach.prev()">‹ Back</button>
+      <button class="btn btn-buy" id="coachNext" onclick="Coach.next()">Next ›</button>
+    </div>
+  </div>
+</div>
 <!-- floating, draggable, resizable AI-intel window (non-modal — chart stays visible) -->
 <!-- floating, draggable, resizable pop-out CHART window (own chart instance, mirrors the main one) -->
 <div id="chartWin" class="chart-win hidden">
@@ -1030,7 +1055,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.0-xrpman-terminal2-nft-broad-resolver';
+const APP_VERSION = 'v1.7.1-xrpman-terminal2-interactive-tutorial';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4221,47 +4246,87 @@ const Lock = {
 // First-run onboarding: a quick swipeable walkthrough, then a mandatory app-lock setup. The tour is
 // also replayable any time from the ☰ menu.
 const Onboard = {
-  _i: 0,
-  _firstRun: false,
-  STEPS: [
-    { icon: '🚀', title: 'Welcome to XRPMan Terminal', body: 'A self-custody terminal for <b>$XRPMAN</b> and any XRPL token. Your keys never touch this app — every transaction is signed inside your own wallet.' },
-    { icon: '🔎', title: 'Discover tokens', body: 'Tap <b>Discover</b> in the bottom bar to <b>Search</b> a ticker or <b>Browse</b> the whole XRPL list. Tap any token to open its live chart.' },
-    { icon: '📈', title: 'Trade on the Chart', body: 'The <b>Chart</b> tab is your cockpit — live price, candles and a Buy / Sell panel. Buying a new token sets its trustline for you automatically.' },
-    { icon: '👛', title: 'Your Wallet', body: 'Open <b>Wallet</b> to connect <b>Xaman</b> (recommended) or bring your own key. Balances, trustline status and history all live there.' },
-    { icon: '🔒', title: 'Security first', body: 'Next you’ll set a <b>PIN</b> to lock the app. It guards the app screen only; it never exposes your seed.' },
-    { icon: '❔', title: 'Help is in the menu', body: 'The <b>☰</b> menu has a full <b>User Guide</b>, this tour again, and <b>Contact Support</b> whenever you need a human.' }
-  ],
-  tour() { this._firstRun = false; this._i = 0; this._render(); },
-  firstRun() { this._firstRun = true; this._i = 0; this._render(); },
-  _render() {
-    const s = this.STEPS[this._i], last = this._i === this.STEPS.length - 1;
-    const dots = this.STEPS.map((_, k) => `<span class="ob-dot${k === this._i ? ' on' : ''}"></span>`).join('');
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet" style="text-align:center">
-      ${this._firstRun ? '' : '<button class="closex" onclick="Confirm.close()">✕</button>'}
-      <div style="font-size:3.2em;line-height:1">${s.icon}</div>
-      <h2 style="margin-top:8px">${s.title}</h2>
-      <p class="note" style="text-align:center;font-size:.82em;max-width:340px;margin:8px auto 0">${s.body}</p>
-      <div class="ob-dots">${dots}</div>
-      <div style="display:flex;gap:8px;margin-top:14px">
-        ${this._i > 0 ? `<button class="btn btn-ghost" onclick="Onboard.prev()">‹ Back</button>` : ''}
-        <button class="btn btn-buy" onclick="Onboard.next()">${last ? (this._firstRun ? 'Set up app lock →' : 'Done') : 'Next ›'}</button>
-      </div>
-      ${this._firstRun ? '' : `<button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close()">Skip tour</button>`}
-    </div></div>`;
-  },
-  prev() { if (this._i > 0) { this._i--; this._render(); } },
-  next() {
-    if (this._i < this.STEPS.length - 1) { this._i++; this._render(); return; }
-    if (this._firstRun) Lock.requireSetup();   // chain straight into the mandatory lock setup
-    else Confirm.close();
-  },
-  // Marks onboarding done — called once a lock has actually been set during first run.
+  tour() { Coach.start({ firstRun: false }); },
+  firstRun() { Coach.start({ firstRun: true }); },
   complete() { lsSet('onboarded', true); },
-  // Called at boot: brand-new users get the tour + forced lock; returning users with no lock are
-  // still required to set one.
+  // Called at boot: brand-new users get the guided tour + forced lock; returning users with no lock
+  // are still required to set one.
   maybeFirstRun() {
     if (!lsGet('onboarded', false)) { this.firstRun(); return; }
     if (!Lock.state().enabled) Lock.requireSetup();
+  }
+};
+
+// Coach — a real interactive walkthrough. It navigates to each tab, dims the screen, spotlights the
+// actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
+const Coach = {
+  i: 0, _firstRun: false,
+  steps: [
+    { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
+    { tab: 'wallet', sel: '#nav', title: 'Your control deck', body: 'These six tabs are how you move around: <b>Wallet</b>, <b>NFTs</b>, <b>Discover</b>, <b>Chart</b>, <b>Pools</b> and <b>Orders</b>. We’ll visit each one.' },
+    { tab: 'wallet', sel: '#walletConnectCard', title: '1 · Connect your wallet', body: 'Start here. Tap <b>Connect Xaman</b> (recommended — your keys stay in your wallet), bring your own seed, or watch any address read-only. Nothing signs without your approval in Xaman.' },
+    { tab: 'wallet', sel: '[data-tour="balances"]', title: 'Balances & trustlines', body: 'Your XRP, token balance, LP tokens and <b>trustline</b> status. A trustline is what lets your wallet hold a token — buying one sets it for you automatically.' },
+    { tab: 'wallet', sel: '#holdingsCard', title: 'Your tokens', body: 'Every token your wallet holds. <b>Tap any one</b> to jump straight to its live chart and trade it.' },
+    { tab: 'nfts', sel: '[data-tour="nft"]', title: '2 · The NFT Vault', body: 'All your NFTs, grouped into <b>collections by taxon</b> — a 100-piece set shows as one card, not 100. It scales to thousands and plays music & video NFTs.' },
+    { tab: 'nfts', sel: '#nftTypeSeg', title: 'Filter by type', body: 'Split your NFTs into <b>Music</b>, <b>Video</b> and <b>Images</b> — or all. Sort newest-first and page through 100 at a time.' },
+    { tab: 'nfts', sel: '#nftSearch', title: 'Search & transfer', body: 'Search across everything by name or collection. Open any NFT to play/view it, or <b>Transfer</b> it to a friend — the “you won, here you go” gift flow.' },
+    { tab: 'discover', sel: '#discoverSeg', title: '3 · Discover tokens', body: 'Two ways to find tokens: <b>Search</b> a ticker / name / r-address, or <b>Browse</b> the whole XRPL by volume, new, market cap, gainers and more. $XRPMAN is always featured.' },
+    { tab: 'trades', sel: '#ckptSide', title: '4 · The trading cockpit', body: 'The Chart tab is mission control — live candles plus this <b>Buy / Sell</b> panel. Enter an amount, review impact & slippage, then sign. New tokens get their trustline set for you.' },
+    { tab: 'trades', sel: '.ind-chip.scan', title: 'AI Scan', body: 'Tap <b>🧠</b> to run an AI scan of the chart — it pins key events and levels so you catch the story behind the price.' },
+    { tab: 'amm', sel: '#poolsSeg', title: '5 · Liquidity Pools', body: 'See <b>your LP positions</b>, let the app <b>find pools</b> for tokens you hold, and deposit / withdraw / fee-vote — all signed by you.' },
+    { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>User Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
+    { center: true, title: 'You’re ready 🚀', body: 'That’s the deck. Replay this anytime from <b>☰ → Tutorial</b>. Now go make some moves, Commander.' }
+  ],
+  start(opts) { this._firstRun = !!(opts && opts.firstRun); this.i = 0; this._run(); },
+  async _run() {
+    const s = this.steps[this.i];
+    try { if (s.tab && App.tab !== s.tab) App.go(s.tab); } catch {}
+    await new Promise(r => setTimeout(r, s.tab && App.tab !== s.tab ? 60 : 30));
+    await new Promise(r => setTimeout(r, s.tab ? 380 : 40));   // let the pane render/layout
+    this._paint(s);
+  },
+  _paint(s) {
+    const root = $('coachRoot'), hole = $('coachHole'), tip = $('coachTip');
+    if (!root) return;
+    root.classList.remove('hidden');
+    const last = this.i === this.steps.length - 1;
+    $('coachStep').textContent = 'STEP ' + (this.i + 1) + ' / ' + this.steps.length;
+    $('coachTitle').textContent = s.title;
+    $('coachBody').innerHTML = s.body;
+    $('coachBack').style.visibility = this.i > 0 ? 'visible' : 'hidden';
+    $('coachNext').textContent = last ? (this._firstRun ? 'Set up PIN →' : 'Finish ✓') : 'Next ›';
+    const el = s.sel ? document.querySelector(s.sel) : null;
+    if (el) {
+      try { el.scrollIntoView({ block: 'center', inline: 'center' }); } catch {}
+      requestAnimationFrame(() => {
+        const r = el.getBoundingClientRect(), pad = 8;
+        hole.style.display = 'block';
+        hole.style.left = (r.left - pad) + 'px'; hole.style.top = (r.top - pad) + 'px';
+        hole.style.width = (r.width + pad * 2) + 'px'; hole.style.height = (r.height + pad * 2) + 'px';
+        root.classList.remove('coach-dim');
+        this._placeTip(tip, r);
+      });
+    } else {
+      hole.style.display = 'none';
+      root.classList.add('coach-dim');
+      tip.style.left = '50%'; tip.style.top = '50%'; tip.style.transform = 'translate(-50%,-50%)';
+    }
+  },
+  _placeTip(tip, r) {
+    tip.style.transform = 'none';
+    const tw = tip.offsetWidth || 300, th = tip.offsetHeight || 180;
+    let top = r.bottom + 14;
+    if (top + th > window.innerHeight - 12) top = r.top - 14 - th;
+    if (top < 12) top = 12;
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(12, Math.min(left, window.innerWidth - tw - 12));
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  },
+  next() { if (this.i < this.steps.length - 1) { this.i++; this._run(); } else this.end(); },
+  prev() { if (this.i > 0) { this.i--; this._run(); } },
+  end() {
+    const root = $('coachRoot'); if (root) { root.classList.add('hidden'); root.classList.remove('coach-dim'); }
+    if (this._firstRun) { this._firstRun = false; try { Lock.requireSetup(); } catch {} }
   }
 };
 
@@ -4349,7 +4414,7 @@ const UI = {
 
       <div class="menu-sec">Get started</div>
       ${item('UI.userGuide()', '📘', 'User Guide', 'How everything works, top to bottom')}
-      ${item('Onboard.tour()', '🧭', 'Take the tour', 'Quick 6-step walkthrough')}
+      ${item('Onboard.tour()', '🧭', 'Interactive Tutorial', 'Guided, highlighted walkthrough of every feature')}
       ${item('UI.howToBuy()', '❔', 'How to buy', 'Step-by-step first purchase')}
       ${item("App.go('ai')", '🤖', 'XRPMan Assistant', 'Ask about trading, AMM & safety')}
 
@@ -4414,7 +4479,7 @@ const UI = {
         <h4>🔔 Alerts &amp; history</h4>
         <p>Set price alerts with the 🔔 button. The <b>Orders</b> tab shows trade history.</p>
       </div>
-      <button class="btn btn-ghost" style="margin-top:12px" onclick="Onboard.tour()">🧭 Replay the quick tour</button>
+      <button class="btn btn-ghost" style="margin-top:12px" onclick="Confirm.close();Onboard.tour()">🧭 Replay the interactive tutorial</button>
       <button class="btn btn-neon" style="margin-top:8px" onclick="UI.contactSupport()">✉️ Contact Support</button>
     </div></div>`;
   },
