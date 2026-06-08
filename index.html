@@ -285,6 +285,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 
 #xrpman-strip{position:relative;overflow:hidden;margin:5px 8px 4px;padding:6px 10px;border-radius:10px;background:linear-gradient(135deg,rgba(0,20,0,.95) 0%,rgba(0,40,10,.85) 50%,rgba(0,20,0,.95) 100%);border:1px solid rgba(0,255,0,.4);box-shadow:0 2px 18px rgba(0,255,0,.15),inset 0 -1px 0 rgba(0,255,0,.25)}
 .strip-ctl{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.xrp-chip{display:flex;align-items:center;gap:3px;font-family:'Share Tech Mono',monospace;font-size:.66em;color:var(--neon);background:var(--bg3);border:1px solid var(--border-light);border-radius:20px;padding:4px 9px;white-space:nowrap}
+.xrp-chip .xc-x{font-size:.8em;opacity:.85}
 .strip-ctl .wallet-pill{margin:0;padding:4px 9px;font-size:.62em;max-width:96px}
 .strip-ctl .wallet-pill #walletPillTxt{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .strip-ctl .iconbtn{width:28px;height:28px;font-size:.85em}
@@ -524,6 +526,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <!-- ── 2) app controls (search/browse now live on their own Discover tab) ── -->
   <div class="searchrow" style="justify-content:flex-end">
     <div class="strip-ctl">
+      <div id="xrpUsdChip" class="xrp-chip" title="XRP price (USD)"><span class="xc-x">✕</span> $—</div>
       <div id="walletPill" class="wallet-pill" onclick="App.go('wallet')"><span class="dot"></span><span id="walletPillTxt">Connect</span></div>
       <button class="iconbtn" title="Discover tokens — search & browse" onclick="App.go('discover')">🔎</button>
       <button id="bellBtn" class="iconbtn" title="Alerts" onclick="UI.bell()">🔔</button>
@@ -1055,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.4-xrpman-terminal2-nft-progressive';
+const APP_VERSION = 'v1.7.5-xrpman-terminal2-chart-xrpusd';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1180,7 +1183,7 @@ function selectToken(meta) {
     verified: !!meta.verified, website: meta.website || '', twitter: meta.twitter || '', telegram: meta.telegram || ''
   };
 
-  Data.pool = null; Data.poolTs = 0; Data.ohlcCache = {};
+  Data.pool = null; Data.poolTs = 0; Data.ohlcCache = {}; Data._ohlcRaw = {};
   if (Chart.series && Chart.inst) { try { Chart.inst.removeSeries(Chart.series); } catch {} Chart.series = null; }
   if (Chart.vol && Chart.inst) { try { Chart.inst.removeSeries(Chart.vol); } catch {} Chart.vol = null; }
   Chart._supply = 0;
@@ -1724,17 +1727,19 @@ const Data = {
     return rows && rows.length ? rows : null;
   },
   async ohlc(tf) {
-    const map = { '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1d' };
+    const map = { '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };  // 7d → weekly = deepest history
     const interval = map[tf] || '1h';
+    const slug = TK().issuer + '_' + curCode(TK().currency);
+    const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
     const cached = this.ohlcCache[tf];
-    if (cached && now() - cached.ts < 45000) return cached.data;
-    const norm = await this._fetchOHLC(interval, 1000);   // up to 1000 bars (≈ years of daily history) so charts aren't sparse
+    if (cached && cached.slug === slug && now() - cached.ts < 45000) return cached.data;
+    const norm = await this._fetchOHLC(interval, 2000);   // up to 2000 bars so charts go back as far as the source allows
     if (norm && norm.length) {
-      this.ohlcCache[tf] = { data: norm, ts: now() };
-      lsSet('ohlc_' + tf, { data: norm.slice(-200), ts: now() });
+      this.ohlcCache[tf] = { data: norm, ts: now(), slug };
+      lsSet(lsKey, { data: norm.slice(-400), ts: now() });
       return norm;
     }
-    const local = lsGet('ohlc_' + tf, null);
+    const local = lsGet(lsKey, null);
     if (local && local.data && local.data.length) return local.data;
     return null;
   },
@@ -1774,6 +1779,19 @@ const App = {
     if (tab === 'tx') Tx.render();
     if (tab === 'amm') Pools.render();
     if (tab === 'wallet') Wallet.render();
+  },
+  // Live XRP/USD — drives the always-visible header chip AND the chart's USD pair (Chart._xrpUsd).
+  async refreshXrpUsd() {
+    const set = p => { Chart._xrpUsd = p; const el = $('xrpUsdChip'); if (el) el.innerHTML = '<span class="xc-x">✕</span> $' + (p >= 1 ? p.toFixed(3) : p.toFixed(4)); };
+    // primary: xrpl.to (same origin family as our market data, CORS-OK); fallback: CoinGecko
+    try {
+      const r = await fetch('https://api.xrpl.to/v1/status', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); const p = Number(j && (j.exch && (j.exch.USD || j.exch.usd))); if (p > 0) { set(p); return; } }
+    } catch {}
+    try {
+      const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); const p = Number(j && j.ripple && j.ripple.usd); if (p > 0) { set(p); return; } }
+    } catch (e) { DBG.warn('XRP/USD fetch failed: ' + e.message); }
   },
   async refreshHeaderPrice() {
     try {
@@ -2032,7 +2050,10 @@ const Chart = {
     if (this._indState().sr) this._drawSR(view);
     // open "zoomed back" with slim candles instead of stretching a few bars to full width
     this.inst.timeScale().applyOptions({ rightOffset: 6, barSpacing: 8, minBarSpacing: 0.5 });
-    this.inst.timeScale().scrollToRealTime();
+    // Long-range tabs (daily / weekly) fit the WHOLE history so you can see how far back it goes;
+    // intraday tabs anchor to the latest bar.
+    if (this.tf === '24h' || this.tf === '7d') { try { this.inst.timeScale().fitContent(); } catch {} }
+    else this.inst.timeScale().scrollToRealTime();
     if (this._indState().markers) this._applyMarkers();
     if (document.body.classList.contains('cockpit')) { try { Cockpit.onChartRendered(); } catch (e) { DBG.warn('cockpit render hook:', e.message); } }
     try { if (typeof ChartWin !== 'undefined' && ChartWin.isOpen()) ChartWin.draw(); } catch {}   // mirror into the pop-out window if it's open
@@ -4815,6 +4836,7 @@ async function bootInner() {
   Wallet.renderPending();
 
   App.refreshHeaderPrice();
+  App.refreshXrpUsd();
   App.go('wallet');   // land on the Wallet tab first (sign-in) — chart renders when the user opens it
   App.refreshHeaderChange();
 
@@ -4824,6 +4846,7 @@ async function bootInner() {
   setTimeout(() => { try { if (!Lock.locked) Onboard.maybeFirstRun(); } catch (e) { DBG.warn('onboard skipped: ' + e.message); } }, 600);
 
   setInterval(() => { if (App.tab === 'trades') { App.refreshHeaderPrice(); App.refreshHeaderChange(); try { Cockpit.render(); } catch {} } }, 30000);
+  setInterval(() => App.refreshXrpUsd(), 60000);   // keep the XRP/USD chip fresh on every tab
 }
 window.addEventListener('DOMContentLoaded', boot);
 </script>
