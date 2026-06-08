@@ -1030,7 +1030,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.6.9-xrpman-terminal2-nft-media-resolve';
+const APP_VERSION = 'v1.7.0-xrpman-terminal2-nft-broad-resolver';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3416,7 +3416,7 @@ const Pools = {
 // taxon, separates music/video/image, sorts newest-first, paginates 100/page, and can transfer.
 const NFT = {
   GATEWAYS: ['https://dweb.link/ipfs/', 'https://cloudflare-ipfs.com/ipfs/', 'https://ipfs.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://nftstorage.link/ipfs/'],
-  CACHE_KEY: 'xrpman_nft_meta_v2', TTL: 6048e5,
+  CACHE_KEY: 'xrpman_nft_meta_v3', TTL: 6048e5,
   _cache: null, _items: [], _scanned: null, _scanning: false,
   filter: 'all', group: 'coll', sort: 'new', q: '', page: 0, PAGE: 100, openColl: null, _st: null,
   loadCache() { if (this._cache) return this._cache; try { const e = JSON.parse(localStorage.getItem(this.CACHE_KEY) || '{}'), t = Date.now(), n = {}; for (const k in e) e[k] && t - (e[k].t || 0) < this.TTL && (n[k] = e[k]); this._cache = n; } catch { this._cache = {}; } return this._cache; },
@@ -3437,42 +3437,81 @@ const NFT = {
     if (/\.(mp3|wav|ogg|flac|aac|m4a)(\?|#|$)/.test(l)) return 'audio';
     return 'data';
   },
-  // Resolve one NFT's media. Mirrors the suite gallery: the URI may be a DIRECT media file (by
-  // extension or content-type) — not always JSON — and it NEVER drops an NFT (falls back to image).
+  _typeFromMime(mime) { if (!mime) return null; mime = String(mime).toLowerCase(); if (mime.startsWith('audio/')) return 'audio'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('image/')) return 'image'; return null; },
+  // Gather candidate media files from nested metadata schemas: properties.files[], files[], assets[], media[].
+  _candidates(m) {
+    const out = [];
+    const push = (uri, mime) => { if (uri && typeof uri === 'string') out.push({ uri, mime }); };
+    [m.properties && m.properties.files, m.files, m.assets, Array.isArray(m.media) ? m.media : null].forEach(arr => {
+      if (Array.isArray(arr)) arr.forEach(f => { if (typeof f === 'string') push(f); else if (f && typeof f === 'object') push(f.uri || f.url || f.src || f.image || f.file, f.type || f.mimeType || f.mime || f.contentType || f.content_type); });
+    });
+    return out;
+  },
+  // Broad media extraction — handles top-level, nested files[], MIME-first then extension, and
+  // extensionless animation_url (common for music NFTs: cover image + extensionless audio).
+  _extractMedia(m) {
+    const R = u => this._resolve(u);
+    const name = m.name || m.title || '';
+    const coll = (m.collection && (m.collection.name || (typeof m.collection === 'string' ? m.collection : ''))) || m.collection_name || m.series || m.project || '';
+    let img = R(m.image || m.image_url || m.imageUrl || m.thumbnail || m.thumbnail_url || m.thumbnailUrl || m.artwork || m.cover || '');
+    let aud = R(m.audio || m.music || m.song || '');
+    let vid = R(m.video || '');
+    this._candidates(m).forEach(c => {
+      const t = this._typeFromMime(c.mime) || (this._detectType(c.uri) !== 'data' ? this._detectType(c.uri) : null);
+      const ru = R(c.uri);
+      if (t === 'audio' && !aud) aud = ru; else if (t === 'video' && !vid) vid = ru; else if (t === 'image' && !img) img = ru;
+    });
+    const anim = m.animation_url || m.animationUrl || m.media || m.content || '';
+    if (anim && typeof anim === 'string') {
+      const at = this._detectType(anim);
+      if (at === 'audio' && !aud) aud = R(anim);
+      else if (at === 'video' && !vid) vid = R(anim);
+      else if (at === 'image' && !img) img = R(anim);
+      else if (at === 'data') {                 // extensionless → guess by context
+        if (img && !vid && !aud) aud = R(anim); // cover art + extensionless media ⇒ music
+        else if (!vid && !aud) vid = R(anim);
+      }
+    }
+    let type = aud ? 'audio' : vid ? 'video' : img ? 'image' : null;
+    const media = aud || vid || img || '';
+    return { type, media, thumb: img || '', name, coll, reason: type ? 'ok' : 'no-media-field' };
+  },
+  // Resolve one NFT's media. URI may be a DIRECT media file (extension/content-type) or JSON. Never
+  // drops an NFT, and records debug fields (fetchStatus/metaStatus/mediaStatus/reason) for the log.
   async _meta(it) {
-    if (!it.uri) return;
+    if (!it.uri) { it.reason = 'no-uri'; return; }
     const c = this._cache[it.id];
     if (c && c.type) { Object.assign(it, { type: c.type, media: c.media, thumb: c.thumb, name: c.name, coll: c.coll }); return; }
-    const uri = this._resolve(it.uri); if (!uri) return;
-    const save = () => { this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name || ('#' + (it.serial || '')), coll: it.coll || '', t: Date.now() }; };
-    // 1) URI is a direct media file → use it as-is, no JSON fetch.
+    const uri = this._resolve(it.uri); if (!uri) { it.reason = 'unresolvable-uri'; return; }
+    const fin = (reason) => { it.reason = reason; if (!it.name) it.name = '#' + (it.serial || ''); this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name, coll: it.coll || '', t: Date.now() }; this._tally(it); };
     const dt = this._detectType(uri);
-    if (dt !== 'data') { it.type = dt; it.media = uri; it.thumb = dt === 'image' ? uri : ''; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
+    if (dt !== 'data') { it.type = dt; it.media = uri; it.thumb = dt === 'image' ? uri : ''; it.fetchStatus = 'direct-uri'; it.mediaStatus = dt; return fin('direct-uri'); }
     try {
       const opt = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(9000) } : {};
       const resp = await fetch(uri, opt);
+      it.fetchStatus = resp.status;
       const ct = resp.headers.get('content-type') || '';
-      // 2) Response is itself media (no extension but right content-type).
-      if (ct.startsWith('image/')) { it.type = 'image'; it.media = uri; it.thumb = uri; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
-      if (ct.startsWith('video/')) { it.type = 'video'; it.media = uri; it.thumb = ''; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
-      if (ct.startsWith('audio/')) { it.type = 'audio'; it.media = uri; it.thumb = ''; if (!it.name) it.name = '#' + (it.serial || ''); save(); return; }
-      // 3) JSON metadata.
-      const m = await resp.json();
-      it.name = m.name || m.title || ('#' + (it.serial || ''));
-      it.coll = (m.collection && (m.collection.name || (typeof m.collection === 'string' ? m.collection : ''))) || m.collection_name || m.series || m.project || '';
-      const img = this._resolve(m.image || m.image_url || m.thumbnail);
-      const vid = this._resolve(m.video || (m.animation_url && /\.(mp4|webm|mov)/i.test(m.animation_url) ? m.animation_url : ''));
-      const aud = this._resolve(m.audio || m.music || (m.animation_url && /\.(mp3|wav|ogg|flac)/i.test(m.animation_url) ? m.animation_url : ''));
-      if (aud) { it.type = 'audio'; it.media = aud; it.thumb = img; }
-      else if (vid) { it.type = 'video'; it.media = vid; it.thumb = img; }
-      else if (img) { it.type = 'image'; it.media = img; it.thumb = img; }
-      else if (m.animation_url) { it.type = 'video'; it.media = this._resolve(m.animation_url); it.thumb = img; }
-      if (it.type) save();
+      const ctType = this._typeFromMime(ct);
+      if (ctType) { it.type = ctType; it.media = uri; it.thumb = ctType === 'image' ? uri : ''; it.metaStatus = 'direct-media(' + ct + ')'; return fin('content-type'); }
+      let m; try { m = await resp.json(); it.metaStatus = 'json'; } catch (je) { it.metaStatus = 'json-parse-fail'; it.type = 'image'; it.media = uri; it.thumb = uri; return fin('json-parse-fail→img'); }
+      const ex = this._extractMedia(m);
+      it.name = ex.name || ('#' + (it.serial || '')); it.coll = ex.coll;
+      it.mediaStatus = ex.reason;
+      if (ex.type) { it.type = ex.type; it.media = ex.media; it.thumb = ex.thumb; return fin('ok'); }
+      // JSON but no recognizable media → keep as placeholder, log the metadata keys so we can extend.
+      it.type = 'image'; it.media = ''; it.thumb = '';
+      this._logUnresolved(it, 'no-media · keys=' + Object.keys(m || {}).join(','));
+      return fin('json-no-media');
     } catch (e) {
-      // Never drop — show the resolved URI as an image (suite behavior).
-      it.type = 'image'; it.media = uri; it.thumb = uri; if (!it.name) it.name = '#' + (it.serial || ''); save();
+      it.fetchStatus = 'fetch-error'; it.metaStatus = e.name || 'error';
+      it.type = 'image'; it.media = uri; it.thumb = uri;
+      this._logUnresolved(it, 'fetch-error: ' + (e.message || e.name));
+      return fin('fetch-error→img');
     }
   },
+  _tallyC: null,
+  _tally(it) { const t = this._tallyC; if (t) t[it.reason] = (t[it.reason] || 0) + 1; },
+  _logUnresolved(it, msg) { if (this._dbgN == null) this._dbgN = 0; if (this._dbgN < 12) { this._dbgN++; DBG.warn('NFT? ' + short(it.id) + ' uri=' + (it.uri || '').slice(0, 80) + ' · ' + msg); } },
   // Pull ALL of an account's NFTs. Primary path is a direct JSON-RPC POST to xrplcluster.com (a
   // full-history cluster) — the exact endpoint the working XRPMAN deck uses, which returns the
   // complete set. Falls back to the app's own XRPL websocket only if that POST fails.
@@ -3481,13 +3520,17 @@ const NFT = {
     try {
       let marker, g = 0;
       do {
-        const r = await fetch('https://xrplcluster.com/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'account_nfts', params: [{ account: addr, ledger_index: 'validated', limit: 400, marker }] }) });
+        // NOTE: no Content-Type header — that would trigger a CORS preflight xrplcluster rejects.
+        const r = await fetch('https://xrplcluster.com/', { method: 'POST', body: JSON.stringify({ method: 'account_nfts', params: [{ account: addr, ledger_index: 'validated', limit: 400, marker }] }) });
         const d = await r.json();
+        if (d && d.result && d.result.error) { DBG.warn('NFT: xrplcluster error → ' + d.result.error); break; }
         const arr = d && d.result && d.result.account_nfts; if (!arr) break;
         viaCluster.push(...arr); marker = d.result.marker;
       } while (marker && ++g < 80);
-    } catch (e) { DBG.warn('NFT scan via xrplcluster failed: ' + e.message); }
+      DBG.info('NFT: xrplcluster returned ' + viaCluster.length + ' for ' + short(addr));
+    } catch (e) { DBG.error('NFT: xrplcluster fetch threw (CORS/network?): ' + e.message); }
     if (viaCluster.length) return viaCluster;
+    DBG.warn('NFT: xrplcluster gave 0 — falling back to app websocket');
     let viaWs = [];
     try {
       let marker, g = 0;
@@ -3495,7 +3538,8 @@ const NFT = {
         const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker });
         const arr = (r.result && r.result.account_nfts) || []; viaWs.push(...arr); marker = r.result && r.result.marker;
       } while (marker && ++g < 80);
-    } catch (e) { DBG.warn('NFT scan via websocket failed: ' + e.message); }
+      DBG.info('NFT: websocket returned ' + viaWs.length);
+    } catch (e) { DBG.error('NFT: websocket account_nfts failed: ' + e.message); }
     return viaWs;
   },
   async scan(addr) {
@@ -3503,14 +3547,17 @@ const NFT = {
     const body = $('nftBody'); if (body) body.innerHTML = '<div class="spinner"></div><p class="note" style="text-align:center" id="nftScanMsg">Scanning the ledger…</p>';
     const raw = await this._fetchNfts(addr);
     const items = raw.map(n => ({ id: n.NFTokenID, issuer: n.Issuer || '', taxon: n.NFTokenTaxon, serial: n.nft_serial || 0, uri: this._hex(n.URI || '') }));
+    if (items[0]) DBG.info('NFT sample[0] uri=' + (items[0].uri || '(none)').slice(0, 140));
+    this._tallyC = {}; this._dbgN = 0;
     let i = 0, done = 0; const total = items.length;
-    const work = async () => { while (i < total) { const it = items[i++]; try { await this._meta(it); } catch {} done++; if (done % 12 === 0 || done === total) { const msg = $('nftScanMsg'); if (msg) msg.textContent = 'Loading metadata… ' + done + '/' + total; } } };
+    const work = async () => { while (i < total) { const it = items[i++]; try { await this._meta(it); } catch (e) { it.reason = 'worker-throw'; DBG.warn('NFT meta threw: ' + (e && e.message)); } done++; if (done % 12 === 0 || done === total) { const msg = $('nftScanMsg'); if (msg) msg.textContent = 'Loading metadata… ' + done + '/' + total; } } };
     await Promise.all(Array.from({ length: Math.min(30, total || 1) }, work));
     this.saveCache();
-    // Keep EVERY NFT the wallet owns — don't hide ones whose metadata didn't resolve (broken/missing
-    // IPFS, non-media, rate-limited during a big scan). They show as placeholders, still group by
-    // collection, can be transferred, and a Rescan retries their metadata (failures aren't cached).
-    items.forEach(it => { if (!it.type) { it.type = 'image'; it._unresolved = true; if (!it.name) it.name = '#' + (it.serial || ''); } });
+    // Keep EVERY NFT the wallet owns — placeholders for ones that didn't resolve.
+    const byType = { audio: 0, video: 0, image: 0, placeholder: 0 };
+    items.forEach(it => { if (!it.type) { it.type = 'image'; it._unresolved = true; if (!it.name) it.name = '#' + (it.serial || ''); } if (it._unresolved || !it.media) byType.placeholder++; else byType[it.type] != null && byType[it.type]++; });
+    DBG.info('NFT scan done: total=' + total + ' · audio=' + byType.audio + ' video=' + byType.video + ' image=' + byType.image + ' placeholder=' + byType.placeholder);
+    DBG.info('NFT reasons: ' + JSON.stringify(this._tallyC));
     this._items = items;
     this._scanned = addr; this._scanning = false;
   },
