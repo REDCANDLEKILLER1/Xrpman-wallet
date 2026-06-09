@@ -1058,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.7-xrpman-terminal2-chart-deep-amm';
+const APP_VERSION = 'v1.7.8-xrpman-terminal2-chart-onthedex';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1748,14 +1748,42 @@ const Data = {
     if (rows && rows.length) this._ohlcRaw[key] = { data: rows, ts: now() };
     return rows && rows.length ? rows : null;
   },
+  // PRIMARY OHLC source: OnTheDEX (api.onthedex.live) — purpose-built XRPL DEX+AMM aggregated OHLC,
+  // up to 5000 bars, daily/weekly = real lifetime history, free, no key. Returns normalized rows or null.
+  async _fetchOTD(tf) {
+    const imap = { '5m': '5', '15m': '15', '1h': '60', '6h': '240', '24h': 'D', '7d': 'W' };
+    const interval = imap[tf] || '60';
+    const iss = TK().issuer;
+    const bk = '_otdbase_' + iss + '_' + curCode(TK().currency);
+    // OnTheDEX keys tokens by their human currency code; try the decoded symbol, then hex. Cache the winner.
+    const cands = this[bk] ? [this[bk]] : [curDisplay(TK().currency), curCode(TK().currency), String(TK().ticker || '').replace(/^\$+/, '')];
+    for (const cur of cands) {
+      if (!cur) continue;
+      try {
+        const url = 'https://api.onthedex.live/public/v1/ohlc?base=' + encodeURIComponent(cur) + '.' + iss + '&quote=XRP&interval=' + interval + '&bars=5000';
+        const r = await fetch(url, { cache: 'no-store' });
+        if (!r.ok) continue;
+        const j = await r.json();
+        const arr = j && j.data && j.data.ohlc;
+        if (arr && arr.length) {
+          this[bk] = cur;
+          DBG.info('OnTheDEX ' + cur + ' ' + interval + ': ' + arr.length + ' bars');
+          return arr.map(c => ({ time: Math.floor(new Date(c.t).getTime() / 1000), open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +(c.vq != null ? c.vq : c.vb) || 0 }))
+            .filter(c => c.time && c.close != null && c.close > 0).sort((a, b) => a.time - b.time);
+        }
+      } catch (e) { DBG.warn('OnTheDEX ' + cur + ' failed: ' + e.message); }
+    }
+    return null;
+  },
   async ohlc(tf) {
-    const map = { '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };  // 7d → weekly = deepest history
+    const map = { '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };
     const interval = map[tf] || '1h';
     const slug = TK().issuer + '_' + curCode(TK().currency);
     const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
     const cached = this.ohlcCache[tf];
     if (cached && cached.slug === slug && now() - cached.ts < 45000) return cached.data;
-    const norm = await this._fetchOHLC(interval, 2000);   // up to 2000 bars so charts go back as far as the source allows
+    let norm = await this._fetchOTD(tf);                                  // 1) OnTheDEX (deep + accurate)
+    if (!norm || !norm.length) norm = await this._fetchOHLC(interval, 2000);   // 2) xrpl.to fallback
     if (norm && norm.length) {
       this.ohlcCache[tf] = { data: norm, ts: now(), slug };
       lsSet(lsKey, { data: norm.slice(-400), ts: now() });
