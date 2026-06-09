@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.1-xrpman-terminal2-keepview';
+const APP_VERSION = 'v1.9.2-xrpman-terminal2-tfsec';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1150,6 +1150,11 @@ function curDisplay(c) {
 function tokPrec(v) { return Number(v).toPrecision(15).replace(/\.?0+$/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''); }
 
 function isLPCurrency(c) { return typeof c === 'string' && c.length === 40 && /^03/i.test(c); }
+
+// CANONICAL bar interval (seconds) per timeframe button. ONE source of truth — the candle builder,
+// the gap-fill and any view math all read this, so a "7d" bar is always exactly one week, "24h" one day, etc.
+// (A drift here once turned the weekly chart into ~500 daily bars crammed into a couple months.)
+const TF_SEC = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
 
 const DEFAULT_TOKEN = Object.assign({}, CONFIG.token);
 // Extra curated tokens pinned under $XRPMAN in the Featured row (Discover + Browse).
@@ -2049,7 +2054,7 @@ const Chart = {
     for (const c of (b || [])) if (c && c.time != null) m.set(c.time, c);
     return [...m.values()].sort((x, y) => x.time - y.time);
   },
-  _tfSec(tf) { return ({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 86400 })[tf] || 3600; },
+  _tfSec(tf) { return TF_SEC[tf] || 3600; },
   // fill empty interval buckets by carrying the last close forward → thin tokens draw as a continuous chart, not lonely islands
   _gapFill(rows, sec) {
     if (!rows || rows.length < 2 || !sec) return rows;
@@ -2295,7 +2300,7 @@ const Adapters = {
     return [...map.values()].sort((a, b) => a.time - b.time);
   },
   async loadChartCandlesFromTxHistory(tf) {
-    const map = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
+    const map = TF_SEC;
     let trades = [];
     try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
     if (!trades.length) { try { trades = await Data.accountTrades(TK().issuer, 400); } catch {} }   // DEX fallback
