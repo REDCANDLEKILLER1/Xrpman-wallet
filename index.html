@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.3-xrpman-terminal2-datelabels';
+const APP_VERSION = 'v1.9.4-xrpman-terminal2-openzoom';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2181,13 +2181,11 @@ const Chart = {
       try { ts.setVisibleRange(prevRange); } catch { keepView && (this._viewKey = null); }
     } else {
       try {
-        // Few candles (e.g. a brand-new token, or a weekly chart with 1–2 bars) → frame a FIXED window so a
-        // lone candle stays normal-width instead of ballooning to fill the screen.
-        // Long tabs (24h / 7d) otherwise ZOOM OUT to the whole history; intraday opens on the recent ~70 bars.
-        const longTab = (this.tf === '24h' || this.tf === '7d');
+        // Open zoomed-IN on the most recent ~70 bars on EVERY timeframe so the price axis fits the current
+        // action (not a giant launch spike that flattens everything). Pan left / ⤢ for the full lifespan.
+        // Few candles (new token / 1–2 weekly bars) → fixed window so a lone candle stays normal width.
         const n = view.length, SHOW = 70, MIN_SLOTS = 30;
         if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
-        else if (longTab) ts.fitContent();
         else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
       } catch { try { ts.scrollToRealTime(); } catch {} }
       // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
@@ -2502,10 +2500,8 @@ const ChartWin = {
       ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
       if (keepView && prevRange) { ts.setVisibleRange(prevRange); }
       else {
-        const longTab = (Chart.tf === '24h' || Chart.tf === '7d');
         const n = rows.length, SHOW = 70, MIN_SLOTS = 30;
         if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
-        else if (longTab) ts.fitContent();
         else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
         const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true });
         requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} });
