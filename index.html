@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.0-xrpman-terminal2-pool-heal';
+const APP_VERSION = 'v1.9.1-xrpman-terminal2-keepview';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2121,6 +2121,11 @@ const Chart = {
       if (supply) { view = view.map(c => ({ ...c, open: c.open * supply, high: c.high * supply, low: c.low * supply, close: c.close * supply })); }
     }
 
+    // A background history-scan redraw of the SAME token+timeframe should NOT yank the user's view back to
+    // default — capture their current time window so we can restore it after the data swap.
+    const viewKey = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency) + '|' + this.pair + '|' + this.metric;
+    const keepView = (this._viewKey === viewKey) && this.series;
+    let prevRange = null; if (keepView) { try { prevRange = this.inst.timeScale().getVisibleRange(); } catch {} }
     if (this.series) { this.inst.removeSeries(this.series); this.series = null; }
     if (this.vol) { this.inst.removeSeries(this.vol); this.vol = null; }
     this._clearOverlays();
@@ -2153,19 +2158,25 @@ const Chart = {
     { const cx = $('crosshair'); if (cx) { cx.dataset.pin = ''; cx.textContent = ''; } }   // drop stale pinned OHLC on re-render
     const ts = this.inst.timeScale();
     ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
-    try {
-      // Few candles (e.g. a brand-new token, or a weekly chart with 1–2 bars) → frame a FIXED window so a
-      // lone candle stays normal-width instead of ballooning to fill the screen.
-      // Long tabs (24h / 7d) otherwise ZOOM OUT to the whole history; intraday opens on the recent ~70 bars.
-      const longTab = (this.tf === '24h' || this.tf === '7d');
-      const n = view.length, SHOW = 70, MIN_SLOTS = 30;
-      if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
-      else if (longTab) ts.fitContent();
-      else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
-    } catch { try { ts.scrollToRealTime(); } catch {} }
-    // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
-    // (no need to grab the price axis first). The ⤢ button re-fits and re-unlocks.
-    try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {}
+    if (keepView && prevRange) {
+      // background redraw (history still loading): keep the user exactly where they were — no re-frame, no axis snap
+      try { ts.setVisibleRange(prevRange); } catch { keepView && (this._viewKey = null); }
+    } else {
+      try {
+        // Few candles (e.g. a brand-new token, or a weekly chart with 1–2 bars) → frame a FIXED window so a
+        // lone candle stays normal-width instead of ballooning to fill the screen.
+        // Long tabs (24h / 7d) otherwise ZOOM OUT to the whole history; intraday opens on the recent ~70 bars.
+        const longTab = (this.tf === '24h' || this.tf === '7d');
+        const n = view.length, SHOW = 70, MIN_SLOTS = 30;
+        if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
+        else if (longTab) ts.fitContent();
+        else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
+      } catch { try { ts.scrollToRealTime(); } catch {} }
+      // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
+      // (no need to grab the price axis first). The ⤢ button re-fits and re-unlocks.
+      try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {}
+    }
+    this._viewKey = viewKey;
     if (this._indState().markers) this._applyMarkers();
     if (document.body.classList.contains('cockpit')) { try { Cockpit.onChartRendered(); } catch (e) { DBG.warn('cockpit render hook:', e.message); } }
     try { if (typeof ChartWin !== 'undefined' && ChartWin.isOpen()) ChartWin.draw(); } catch {}   // mirror into the pop-out window if it's open
@@ -2441,6 +2452,10 @@ const ChartWin = {
     const seg = $('cwTfSeg'); if (seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.tf === Chart.tf));
     document.querySelectorAll('#chartWin .seg button[data-ct]').forEach(b => b.classList.toggle('active', b.dataset.ct === Chart.type));
     if (!rows || !rows.length) return;
+    // preserve the user's view on a background redraw of the same token+timeframe (see main chart)
+    const viewKey = Chart.tf + '|' + TK().issuer + '|' + curCode(TK().currency) + '|' + Chart.pair + '|' + Chart.metric;
+    const keepView = (this._viewKey === viewKey) && this.series;
+    let prevRange = null; if (keepView) { try { prevRange = this.inst.timeScale().getVisibleRange(); } catch {} }
     if (this.series) { try { this.inst.removeSeries(this.series); } catch {} this.series = null; }
     if (this.vol) { try { this.inst.removeSeries(this.vol); } catch {} this.vol = null; }
     const ref = Math.abs((rows[rows.length - 1] || {}).close ?? 0);
@@ -2467,14 +2482,18 @@ const ChartWin = {
     try {
       const ts = this.inst.timeScale();
       ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
-      const longTab = (Chart.tf === '24h' || Chart.tf === '7d');
-      const n = rows.length, SHOW = 70, MIN_SLOTS = 30;
-      if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
-      else if (longTab) ts.fitContent();
-      else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
-      const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true });
-      requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} });
+      if (keepView && prevRange) { ts.setVisibleRange(prevRange); }
+      else {
+        const longTab = (Chart.tf === '24h' || Chart.tf === '7d');
+        const n = rows.length, SHOW = 70, MIN_SLOTS = 30;
+        if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
+        else if (longTab) ts.fitContent();
+        else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
+        const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true });
+        requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} });
+      }
     } catch {}
+    this._viewKey = viewKey;
     this.fit();
   },
   fit() { if (!this.inst) return; const el = $('cwChart'); if (!el) return; try { this.inst.applyOptions({ width: el.clientWidth, height: el.clientHeight }); } catch {} },
