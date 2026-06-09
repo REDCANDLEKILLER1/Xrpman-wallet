@@ -1058,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.8-xrpman-terminal2-chart-onthedex';
+const APP_VERSION = 'v1.7.9-xrpman-terminal2-chart-timeout';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1676,7 +1676,7 @@ const Data = {
       catch (e) { DBG.warn('ammTrades page failed: ' + e.message); break; }
       all = all.concat(this.parseTxList((r.result && r.result.transactions) || []));
       marker = r.result && r.result.marker;
-    } while (marker && ++guard < 10);   // up to ~4000 txns of AMM history
+    } while (marker && ++guard < 6);   // up to ~2400 txns of AMM history (cap so the fallback stays snappy)
     all = all.filter(t => t.priceXRP > 0 && t.ts).sort((a, b) => a.ts - b.ts);
     this[ck] = { data: all, ts: now() };
     DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps from ' + short(acct) + ' (' + guard + ' pages)');
@@ -1741,7 +1741,7 @@ const Data = {
     if (c && now() - c.ts < 45000) return c.data;
     let rows = null;
     try {
-      const r = await fetch(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit, { cache: 'no-store' });
+      const r = await fetch(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit, { cache: 'no-store', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) rows = this._normOHLC(j.ohlc); else DBG.warn('OHLC ' + interval + ': OK but no rows'); }
       else DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' from aggregator');
     } catch (e) { DBG.warn('OHLC ' + interval + ' fetch failed (CORS/network):', e.message); }
@@ -1755,25 +1755,24 @@ const Data = {
     const interval = imap[tf] || '60';
     const iss = TK().issuer;
     const bk = '_otdbase_' + iss + '_' + curCode(TK().currency);
-    // OnTheDEX keys tokens by their human currency code; try the decoded symbol, then hex. Cache the winner.
-    const cands = this[bk] ? [this[bk]] : [curDisplay(TK().currency), curCode(TK().currency), String(TK().ticker || '').replace(/^\$+/, '')];
-    for (const cur of cands) {
-      if (!cur) continue;
-      try {
-        const url = 'https://api.onthedex.live/public/v1/ohlc?base=' + encodeURIComponent(cur) + '.' + iss + '&quote=XRP&interval=' + interval + '&bars=5000';
-        const r = await fetch(url, { cache: 'no-store' });
-        if (!r.ok) continue;
-        const j = await r.json();
-        const arr = j && j.data && j.data.ohlc;
-        if (arr && arr.length) {
-          this[bk] = cur;
-          DBG.info('OnTheDEX ' + cur + ' ' + interval + ': ' + arr.length + ' bars');
-          return arr.map(c => ({ time: Math.floor(new Date(c.t).getTime() / 1000), open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +(c.vq != null ? c.vq : c.vb) || 0 }))
-            .filter(c => c.time && c.close != null && c.close > 0).sort((a, b) => a.time - b.time);
-        }
-      } catch (e) { DBG.warn('OnTheDEX ' + cur + ' failed: ' + e.message); }
-    }
-    return null;
+    const cands = (this[bk] ? [this[bk]] : [curDisplay(TK().currency), curCode(TK().currency), String(TK().ticker || '').replace(/^\$+/, '')]).filter(Boolean);
+    const sig = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined;  // never hang the chart
+    const attempt = async (cur) => {
+      const url = 'https://api.onthedex.live/public/v1/ohlc?base=' + encodeURIComponent(cur) + '.' + iss + '&quote=XRP&interval=' + interval + '&bars=5000';
+      const r = await fetch(url, { cache: 'no-store', signal: sig() });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const arr = j && j.data && j.data.ohlc;
+      if (!arr || !arr.length) throw new Error('no bars');
+      return { cur, arr };
+    };
+    let res = null;
+    try { res = await Promise.any(cands.map(attempt)); }                 // fire all formats at once; first with data wins
+    catch (e) { DBG.warn('OnTheDEX ' + interval + ': no data for any base (' + cands.join(', ') + ') — ' + (e && e.errors ? e.errors.map(x => x.message).join('/') : (e && e.message))); return null; }
+    this[bk] = res.cur;
+    DBG.info('OnTheDEX ✓ ' + res.cur + ' ' + interval + ' → ' + res.arr.length + ' bars');
+    return res.arr.map(c => ({ time: Math.floor(new Date(c.t).getTime() / 1000), open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +(c.vq != null ? c.vq : c.vb) || 0 }))
+      .filter(c => c.time && c.close != null && c.close > 0).sort((a, b) => a.time - b.time);
   },
   async ohlc(tf) {
     const map = { '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };
@@ -1783,7 +1782,9 @@ const Data = {
     const cached = this.ohlcCache[tf];
     if (cached && cached.slug === slug && now() - cached.ts < 45000) return cached.data;
     let norm = await this._fetchOTD(tf);                                  // 1) OnTheDEX (deep + accurate)
-    if (!norm || !norm.length) norm = await this._fetchOHLC(interval, 2000);   // 2) xrpl.to fallback
+    let src = 'onthedex';
+    if (!norm || !norm.length) { norm = await this._fetchOHLC(interval, 2000); src = 'xrpl.to'; }   // 2) xrpl.to fallback
+    DBG.info('ohlc(' + tf + '): ' + (norm ? norm.length : 0) + ' bars via ' + (norm && norm.length ? src : 'none — will use on-ledger fallback'));
     if (norm && norm.length) {
       this.ohlcCache[tf] = { data: norm, ts: now(), slug };
       lsSet(lsKey, { data: norm.slice(-400), ts: now() });
