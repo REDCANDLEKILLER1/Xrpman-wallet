@@ -1061,7 +1061,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.4-xrpman-terminal2-1m-and-birth';
+const APP_VERSION = 'v1.8.5-xrpman-terminal2-chart-progressive-deep';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1671,27 +1671,32 @@ const Data = {
     try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
-    const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct;
+    const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct;
     if (this[ck] && now() - this[ck].ts < 120000) return this[ck].data;
     // persistent cache (6h) so the deep multi-page scan only happens once, then loads instantly
     const ls = lsGet(lsk, null);
     if (ls && ls.ts && now() - ls.ts < 6 * 3600000 && ls.data && ls.data.length) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
+    if (this[sk]) return (this[ck] && this[ck].data) || [];   // a scan is already running — return what we have
+    this[sk] = true;
     let all = [], rawCount = 0, marker, guard = 0;
-    const msg = $('nftScanMsg');   // (reuse if present; harmless otherwise)
+    const commit = () => { const d = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })).sort((a, b) => a.ts - b.ts); this[ck] = { data: d, ts: now() }; return d; };
+    const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
     do {
       let r;
       try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
       catch (e) { DBG.warn('ammTrades page failed: ' + e.message); break; }
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs));
-      marker = r.result && r.result.marker;
-    } while (marker && ++guard < 150);   // deep: page all the way to the AMM pool's creation (token birth)
-    all = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })).sort((a, b) => a.ts - b.ts);
-    this[ck] = { data: all, ts: now() };
-    try { lsSet(lsk, { data: all, ts: now() }); } catch {}
-    const span = all.length ? (new Date(all[0].ts).toISOString().slice(0, 10) + '→' + new Date(all[all.length - 1].ts).toISOString().slice(0, 10)) : '—';
-    DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + (guard + 1) + ' pages)' + (marker ? ' [more available]' : ' [reached start]'));
-    return all;
+      marker = r.result && r.result.marker; guard++;
+      if (guard % 6 === 0 && marker) { commit(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
+    } while (marker && guard < 150);   // page all the way to the AMM pool's creation (token birth)
+    const d = commit();
+    try { lsSet(lsk, { data: d, ts: now() }); } catch {}
+    this[sk] = false;
+    const span = d.length ? (new Date(d[0].ts).toISOString().slice(0, 10) + '→' + new Date(d[d.length - 1].ts).toISOString().slice(0, 10)) : '—';
+    DBG.info('AMM trades ' + TKSYM() + ': ' + d.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + guard + ' pages)' + (marker ? ' [capped]' : ' [reached start]'));
+    redraw();
+    return d;
   },
 
   parseTxList(list) {
@@ -2055,9 +2060,6 @@ const Chart = {
     // OR always on the long-range tabs (xrpl.to's daily/weekly is near-empty for micro-caps).
     const wantDeep = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d');
     if (!data || data.length < 40 || wantDeep) {
-      // If the AMM history is already cached, merge it now (fast). Otherwise draw immediately with what
-      // we have and backfill the deep history in the BACKGROUND, then redraw — so the chart never blocks
-      // on the long multi-page ledger scan.
       const acct = (Data.pool && Data.pool.account);
       const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
       if (haveCache) {
@@ -2068,10 +2070,11 @@ const Chart = {
             else { const before = data.length; const merged = this._mergeCandles(built, data); if (merged.length > before) { data = merged; this._candleSource = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
           }
         } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
-      } else if (!this._backfilling) {
-        this._backfilling = true;
-        toast('Building full history from the ledger…', 'work', 2500);
-        Adapters.loadChartCandlesFromTxHistory(this.tf).then(() => { this._backfilling = false; if (App.tab === 'trades') this.render(); }).catch(() => { this._backfilling = false; });
+      } else if (acct && !Data['_scan_' + acct]) {
+        // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads),
+        // and draw immediately with whatever we have so it never looks blank/stuck.
+        toast('Loading full history from the ledger…', 'work', 2500);
+        Data.ammTrades();
       }
     }
     const low = !data || data.length < 6;
