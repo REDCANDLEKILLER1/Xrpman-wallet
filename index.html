@@ -182,6 +182,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .fingerprint:active{transform:scale(.92);box-shadow:0 0 38px var(--neon-glow)}
 @keyframes pulse{0%,100%{box-shadow:0 0 18px var(--neon-glow)}50%{box-shadow:0 0 38px rgba(0,255,0,.45)}}
 .locked-blur{filter:blur(7px);pointer-events:none;user-select:none}
+.chart-load{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#000;color:var(--text-dim);font-family:'Share Tech Mono',monospace;font-size:.8em;letter-spacing:1px}
+.chart-load.hidden{display:none}
 .ob-dots{display:flex;gap:6px;justify-content:center;margin-top:14px}
 .ob-dot{width:7px;height:7px;border-radius:50%;background:var(--border-light);transition:background .2s}
 .ob-dot.on{background:var(--neon);box-shadow:0 0 6px var(--neon-glow)}
@@ -591,6 +593,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="ckpt-row" id="ckptChips"></div>
   <!-- ── main chart (fills remaining space); scan findings overlay it ── -->
   <div id="chart">
+    <div id="chartLoad" class="chart-load"><div class="spinner"></div><span>Loading chart…</span></div>
     <div id="lowact" class="lowact hidden">⚠ Low activity — limited trade history</div>
     <button id="chartExpand" class="chart-expand" title="Pop out chart (movable window)" onclick="ChartWin.open()">⛶</button>
   </div>
@@ -1058,7 +1061,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.1-xrpman-terminal2-chart-deep-bg';
+const APP_VERSION = 'v1.8.2-xrpman-terminal2-chart-spinner-deeper';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1682,7 +1685,7 @@ const Data = {
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs));
       marker = r.result && r.result.marker;
-    } while (marker && ++guard < 30);   // deep: up to ~12000 txns = a low-volume token's full lifetime
+    } while (marker && ++guard < 60);   // deep: up to ~24000 txns — reach the AMM pool's creation
     all = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })).sort((a, b) => a.ts - b.ts);
     this[ck] = { data: all, ts: now() };
     try { lsSet(lsk, { data: all, ts: now() }); } catch {}
@@ -2030,8 +2033,10 @@ const Chart = {
     return out;
   },
   async render() {
+    const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
     try { await this._render(); }
     catch (e) { DBG.error('Chart.render failed:', e && (e.stack || e.message)); if (typeof LightweightCharts === 'undefined') DBG.error('lightweight-charts library is MISSING — the chart cannot draw.'); }
+    finally { const l = $('chartLoad'); if (l) l.classList.add('hidden'); }
   },
   async _render() {
     if (typeof LightweightCharts === 'undefined') { DBG.error('Chart: lightweight-charts not loaded (CDN blocked?)'); return; }
