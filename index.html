@@ -1058,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.9-xrpman-terminal2-chart-timeout';
+const APP_VERSION = 'v1.8.0-xrpman-terminal2-chart-onledger-deep';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1664,22 +1664,25 @@ const Data = {
   // account barely sees trades, which is why the chart was thin). Paginated back via marker and
   // cached per token so the chart/Intel can show the full lifetime range.
   async ammTrades() {
-    const pool = await this.getPool();
+    let pool = null;
+    try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
-    if (!acct) return [];
+    if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
     const ck = '_ammtr_' + acct;
     if (this[ck] && now() - this[ck].ts < 120000) return this[ck].data;
-    let all = [], marker, guard = 0;
+    let all = [], rawCount = 0, marker, guard = 0;
     do {
       let r;
       try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
       catch (e) { DBG.warn('ammTrades page failed: ' + e.message); break; }
-      all = all.concat(this.parseTxList((r.result && r.result.transactions) || []));
+      const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
+      all = all.concat(this.parseTxList(txs));
       marker = r.result && r.result.marker;
-    } while (marker && ++guard < 6);   // up to ~2400 txns of AMM history (cap so the fallback stays snappy)
+    } while (marker && ++guard < 8);   // up to ~3200 txns of AMM history
     all = all.filter(t => t.priceXRP > 0 && t.ts).sort((a, b) => a.ts - b.ts);
     this[ck] = { data: all, ts: now() };
-    DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps from ' + short(acct) + ' (' + guard + ' pages)');
+    const span = all.length ? (new Date(all[0].ts).toISOString().slice(0, 10) + '→' + new Date(all[all.length - 1].ts).toISOString().slice(0, 10)) : '—';
+    DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + (guard + 1) + ' pages)');
     return all;
   },
 
@@ -1781,10 +1784,8 @@ const Data = {
     const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
     const cached = this.ohlcCache[tf];
     if (cached && cached.slug === slug && now() - cached.ts < 45000) return cached.data;
-    let norm = await this._fetchOTD(tf);                                  // 1) OnTheDEX (deep + accurate)
-    let src = 'onthedex';
-    if (!norm || !norm.length) { norm = await this._fetchOHLC(interval, 2000); src = 'xrpl.to'; }   // 2) xrpl.to fallback
-    DBG.info('ohlc(' + tf + '): ' + (norm ? norm.length : 0) + ' bars via ' + (norm && norm.length ? src : 'none — will use on-ledger fallback'));
+    const norm = await this._fetchOHLC(interval, 2000);   // xrpl.to (good intraday; daily/weekly backfilled on-ledger)
+    DBG.info('ohlc(' + tf + '): ' + (norm ? norm.length : 0) + ' bars via xrpl.to' + (norm && norm.length ? '' : ' (none — on-ledger fallback)'));
     if (norm && norm.length) {
       this.ohlcCache[tf] = { data: norm, ts: now(), slug };
       lsSet(lsKey, { data: norm.slice(-400), ts: now() });
@@ -2035,9 +2036,10 @@ const Chart = {
     this._candleSource = (data && data.length) ? 'live' : null;
     const sp = await Data.spotXRP();
     const spot = sp && sp.price;
-    // PRIMARY = xrpl.to OHLC. Supplement with deep on-ledger AMM history when OHLC is missing OR shallow
-    // (xrpl.to is sparse for micro-caps) so the chart reaches back across the token's real lifetime.
-    if (!data || data.length < 40) {
+    // PRIMARY = xrpl.to OHLC. Supplement with deep on-ledger AMM history when OHLC is missing/shallow,
+    // OR always on the long-range tabs (xrpl.to's daily/weekly is near-empty for micro-caps).
+    const wantDeep = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d');
+    if (!data || data.length < 40 || wantDeep) {
       try {
         const built = await Adapters.loadChartCandlesFromTxHistory(this.tf);
         if (built && built.length >= 2) {
