@@ -1058,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.6-xrpman-terminal2-intel-honest-range';
+const APP_VERSION = 'v1.7.7-xrpman-terminal2-chart-deep-amm';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1660,6 +1660,28 @@ const Data = {
     const r = await XRPL.req({ command: 'account_tx', account: addr, limit, ledger_index_min: -1, ledger_index_max: -1 });
     return this.parseTxList(r.result.transactions || []);
   },
+  // Deep trade history from the token's AMM POOL ACCOUNT — the real swap venue (the issuer's own
+  // account barely sees trades, which is why the chart was thin). Paginated back via marker and
+  // cached per token so the chart/Intel can show the full lifetime range.
+  async ammTrades() {
+    const pool = await this.getPool();
+    const acct = pool && pool.account;
+    if (!acct) return [];
+    const ck = '_ammtr_' + acct;
+    if (this[ck] && now() - this[ck].ts < 120000) return this[ck].data;
+    let all = [], marker, guard = 0;
+    do {
+      let r;
+      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
+      catch (e) { DBG.warn('ammTrades page failed: ' + e.message); break; }
+      all = all.concat(this.parseTxList((r.result && r.result.transactions) || []));
+      marker = r.result && r.result.marker;
+    } while (marker && ++guard < 10);   // up to ~4000 txns of AMM history
+    all = all.filter(t => t.priceXRP > 0 && t.ts).sort((a, b) => a.ts - b.ts);
+    this[ck] = { data: all, ts: now() };
+    DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps from ' + short(acct) + ' (' + guard + ' pages)');
+    return all;
+  },
 
   parseTxList(list) {
     const code = curCode(TK().currency), iss = TK().issuer;
@@ -1984,8 +2006,9 @@ const Chart = {
     this._candleSource = (data && data.length) ? 'live' : null;
     const sp = await Data.spotXRP();
     const spot = sp && sp.price;
-    // PRIMARY = xrpl.to OHLC. Supplement with on-ledger trade history when OHLC is missing OR thin (the "helper").
-    if (!data || data.length < 12) {
+    // PRIMARY = xrpl.to OHLC. Supplement with deep on-ledger AMM history when OHLC is missing OR shallow
+    // (xrpl.to is sparse for micro-caps) so the chart reaches back across the token's real lifetime.
+    if (!data || data.length < 40) {
       try {
         const built = await Adapters.loadChartCandlesFromTxHistory(this.tf);
         if (built && built.length >= 2) {
@@ -2088,7 +2111,8 @@ const Chart = {
     const sym = TKSYM();
     // pull REAL on-ledger history first so ATH/ATL/whales reflect the token's actual trades, not just the thin loaded candles
     let trades = [];
-    try { trades = await Data.accountTrades(TK().issuer, 400); } catch (e) { DBG.warn('scan trades failed:', e.message); }
+    try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('scan trades failed:', e.message); }
+    if (!trades.length) { try { trades = await Data.accountTrades(TK().issuer, 400); } catch {} }
     const markers = [], find = [];
     const D = t => new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
     const lo0 = rows[0].time, hi0 = rows[rows.length - 1].time;
@@ -2155,8 +2179,10 @@ const Adapters = {
     return [...map.values()].sort((a, b) => a.time - b.time);
   },
   async loadChartCandlesFromTxHistory(tf) {
-    const map = { '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 86400 };
-    const trades = await Data.accountTrades(TK().issuer, 400);   // reach further back for more history bars
+    const map = { '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
+    let trades = [];
+    try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
+    if (!trades.length) { try { trades = await Data.accountTrades(TK().issuer, 400); } catch {} }   // DEX fallback
     return this.buildOHLCVFromTrades(trades, map[tf] || 3600);
   },
   computeRSI14(candles) {
