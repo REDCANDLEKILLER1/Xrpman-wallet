@@ -1058,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.7.5-xrpman-terminal2-chart-xrpusd';
+const APP_VERSION = 'v1.7.6-xrpman-terminal2-intel-honest-range';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2101,14 +2101,14 @@ const Chart = {
       if ((c.volume || 0) > (volMax.volume || 0)) volMax = c;
       if (c.open > 0) { const chg = (c.close - c.open) / c.open * 100; if (!up || chg > up.chg) up = { c, chg }; if (!dn || chg < dn.chg) dn = { c, chg }; }
     }
-    // widen the high/low with actual trade prices (covers history older than the loaded candles)
-    for (const t of trades) { const p = Number(t.priceXRP), ts = t.ts ? Math.floor(t.ts / 1000) : 0; if (p > 0 && ts) { if (p > athP) { athP = p; athT = ts; } if (p < atlP) { atlP = p; atlT = ts; } } }
-    // widen further with the token's multi-year daily-OHLC lifetime range (cached) — true historical ATH/ATL
-    try { const life = await Data.lifetimeRange(); if (life) { if (life.ath != null && life.ath > athP) { athP = life.ath; athT = life.athT || athT; } if (life.atl != null && life.atl > 0 && life.atl < atlP) { atlP = life.atl; atlT = life.atlT || atlT; } } } catch (e) { DBG.warn('scan lifetimeRange:', e.message); }
-    markers.push({ time: snap(athT), position: 'aboveBar', color: '#00ff5a', shape: 'arrowDown', text: 'ATH' });
-    find.push(['🔺', 'High (history)', this._fmtP(athP) + ' · ' + D(athT)]);
-    markers.push({ time: snap(atlT), position: 'belowBar', color: '#ff5555', shape: 'arrowUp', text: 'ATL' });
-    find.push(['🔻', 'Low (history)', this._fmtP(atlP) + ' · ' + D(atlT)]);
+    // Honest high/low of the SCANNED range — exact, straight from the loaded candles. The old
+    // "all-time high/low" mixed thin candles + a partial trade list + aggregator lifetime data, so
+    // its values AND dates were unreliable. We only claim what we can actually verify on-chart.
+    const rangeLbl = ({ '5m': '5m bars', '15m': '15m bars', '1h': '1h bars', '6h': '6h bars', '24h': 'daily', '7d': 'weekly' })[this.tf] || this.tf;
+    markers.push({ time: athT, position: 'aboveBar', color: '#00ff5a', shape: 'arrowDown', text: 'HIGH' });
+    find.push(['🔺', 'High · ' + rangeLbl, this._fmtP(athP) + ' · ' + D(athT)]);
+    markers.push({ time: atlT, position: 'belowBar', color: '#ff5555', shape: 'arrowUp', text: 'LOW' });
+    find.push(['🔻', 'Low · ' + rangeLbl, this._fmtP(atlP) + ' · ' + D(atlT)]);
     if (up && up.chg > 3) { markers.push({ time: up.c.time, position: 'belowBar', color: '#00ff5a', shape: 'circle', text: '+' + fmt(up.chg, 0) + '%' }); find.push(['🚀', 'Biggest pump candle', '+' + fmt(up.chg, 1) + '% · ' + D(up.c.time)]); }
     if (dn && dn.chg < -3) { markers.push({ time: dn.c.time, position: 'aboveBar', color: '#ff5555', shape: 'circle', text: fmt(dn.chg, 0) + '%' }); find.push(['🩸', 'Biggest dump candle', fmt(dn.chg, 1) + '% · ' + D(dn.c.time)]); }
     if ((volMax.volume || 0) > 0) { markers.push({ time: volMax.time, position: 'belowBar', color: '#ffaa00', shape: 'square', text: 'VOL' }); find.push(['📊', 'Peak volume bar', fmt(volMax.volume, 0) + ' · ' + D(volMax.time)]); }
@@ -2121,7 +2121,7 @@ const Chart = {
     this.markers = markers; this._indState().markers = true; lsSet('chartInd', this.ind);
     this._applyMarkers();
     try { if (typeof ChartWin !== 'undefined' && ChartWin.isOpen()) ChartWin.draw(); } catch {}
-    const html = '<div class="find-h">🧠 ' + sym + ' — ' + rows.length + ' bars · ' + trades.length + ' trades · lifetime range</div>' +
+    const html = '<div class="find-h">🧠 ' + sym + ' — ' + rows.length + ' ' + rangeLbl + ' · ' + trades.length + ' trades scanned</div>' +
       find.map(([i, l, d]) => `<div class="find-row"><span class="fi">${i}</span><span class="fl">${l}</span><span class="fd">${d}</span></div>`).join('');
     Intel.open(html);
     toast('Pinned ' + markers.length + ' events on the chart', 'ok');
