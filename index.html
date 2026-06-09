@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.7-xrpman-terminal2-chart-unsnap';
+const APP_VERSION = 'v1.8.8-xrpman-terminal2-chart-outliers';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1736,7 +1736,10 @@ const Data = {
       }
       if (dTok <= 0 && dXrp <= 0) continue;
       const ts = (tx.date != null) ? (tx.date + 946684800) * 1000 : null;
-      const price = (dTok > 0 && dXrp > 0) ? dXrp / dTok : null;
+      // Only real swaps (Payment / OfferCreate) get a price. AMMDeposit/AMMWithdraw are LIQUIDITY events,
+      // not trades — their XRP:token ratio is meaningless and produces absurd prices that wreck the chart.
+      const isSwap = (tt === 'Payment' || tt === 'OfferCreate');
+      const price = (isSwap && dTok > 0 && dXrp > 0) ? dXrp / dTok : null;
       out.push({
         ts, hash: tx.hash, maker: tx.Account,
         side: (tt === 'Payment') ? 'buy' : (typeof tx.TakerPays === 'string' ? 'sell' : 'buy'),
@@ -2252,8 +2255,24 @@ const Adapters = {
     bucket.high = Math.max(bucket.high, px); bucket.low = Math.min(bucket.low, px); bucket.close = px; bucket.volume += (trade.amountXRP || 0);
     return bucket;
   },
+  // keep only trades whose price sits in a sane band around the median (log space, so it scales with %)
+  _rejectPriceOutliers(valid) {
+    if (!valid || valid.length < 6) return valid || [];
+    const logs = valid.map(t => Math.log(t.priceXRP)).sort((a, b) => a - b);
+    const med = logs[logs.length >> 1];
+    const devs = logs.map(l => Math.abs(l - med)).sort((a, b) => a - b);
+    const mad = devs[devs.length >> 1] || 0;
+    const lim = Math.max(mad * 6, Math.log(10));   // ≥10x band even for flat tokens; widens for real trends
+    const kept = valid.filter(t => Math.abs(Math.log(t.priceXRP) - med) <= lim);
+    if (kept.length && kept.length < valid.length) DBG.info('Chart: rejected ' + (valid.length - kept.length) + ' outlier price(s) of ' + valid.length);
+    return kept.length >= 2 ? kept : valid;
+  },
   buildOHLCVFromTrades(trades, intervalSec) {
-    const valid = (trades || []).filter(t => t.ts && t.priceXRP != null && t.priceXRP > 0).sort((a, b) => a.ts - b.ts);
+    let valid = (trades || []).filter(t => t.ts && t.priceXRP != null && t.priceXRP > 0).sort((a, b) => a.ts - b.ts);
+    // Drop OUTLIER prices (dust / partial-fill / liquidity-event swaps reconstruct as absurd ratios like
+    // 30000 vs a real 0.85, which blow out the price axis and crush every real candle to a flat line).
+    // Robust median-absolute-deviation in LOG space: tolerates real multi-x trends, kills the spikes.
+    valid = this._rejectPriceOutliers(valid);
     const map = new Map(); let cur = null;
     for (const tr of valid) { cur = this.normalizeXrplTradeTxToCandle(tr, map.get(Math.floor(tr.ts / 1000 / intervalSec) * intervalSec), intervalSec); map.set(cur.time, cur); }
     return [...map.values()].sort((a, b) => a.time - b.time);
