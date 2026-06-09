@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.2-xrpman-terminal2-tfsec';
+const APP_VERSION = 'v1.9.3-xrpman-terminal2-datelabels';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1155,6 +1155,19 @@ function isLPCurrency(c) { return typeof c === 'string' && c.length === 40 && /^
 // the gap-fill and any view math all read this, so a "7d" bar is always exactly one week, "24h" one day, etc.
 // (A drift here once turned the weekly chart into ~500 daily bars crammed into a couple months.)
 const TF_SEC = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
+
+// Time-axis label formatter so a long (weekly/daily) chart reads its real span instead of a bare "Feb".
+// TickMarkType: 0=Year 1=Month 2=DayOfMonth 3=Time 4=TimeWithSeconds. Month ticks carry the year ("Feb '25")
+// so even a single label is unambiguous across a multi-month / multi-year lifetime.
+function chartTickFmt(time, type, locale) {
+  const t = (typeof time === 'number') ? time : (time && (time.timestamp || 0));
+  const d = new Date(t * 1000); const lc = locale || undefined;
+  const mon = d.toLocaleString(lc, { month: 'short' }), yy = " '" + String(d.getFullYear()).slice(2);
+  if (type === 0) return String(d.getFullYear());           // year boundary → "2026"
+  if (type === 1) return mon + yy;                           // month → "Feb '25"
+  if (type === 2) return mon + ' ' + d.getDate();           // day → "Feb 11"
+  return d.toLocaleString(lc, { hour: '2-digit', minute: '2-digit' }); // intraday → "14:30"
+}
 
 const DEFAULT_TOKEN = Object.assign({}, CONFIG.token);
 // Extra curated tokens pinned under $XRPMAN in the Featured row (Discover + Browse).
@@ -2021,7 +2034,7 @@ const Chart = {
       width: el.clientWidth, height: 300,
       layout: { background: { color: '#000' }, textColor: '#7a7a88', fontFamily: 'Share Tech Mono', attributionLogo: false },
       grid: { vertLines: { color: '#12121a' }, horzLines: { color: '#12121a' } },
-      timeScale: { borderColor: '#1a1a24', timeVisible: true },
+      timeScale: { borderColor: '#1a1a24', timeVisible: true, tickMarkFormatter: chartTickFmt },
       // start auto-fit, but the user can drag the price axis / vertical-drag to move up & down ("unsnap"); ⤢ re-fits
       rightPriceScale: { borderColor: '#1a1a24', autoScale: true },
       crosshair: { mode: 1 },
@@ -2429,7 +2442,7 @@ const ChartWin = {
       width: el.clientWidth || 400, height: el.clientHeight || 280,
       layout: { background: { color: '#000' }, textColor: '#7a7a88', fontFamily: 'Share Tech Mono', attributionLogo: false },
       grid: { vertLines: { color: '#12121a' }, horzLines: { color: '#12121a' } },
-      timeScale: { borderColor: '#1a1a24', timeVisible: true },
+      timeScale: { borderColor: '#1a1a24', timeVisible: true, tickMarkFormatter: chartTickFmt },
       rightPriceScale: { borderColor: '#1a1a24', autoScale: true },
       crosshair: { mode: 1 },
       // full zoom + pan in both axes ("unsnap" up/down); ⤢ re-fits
