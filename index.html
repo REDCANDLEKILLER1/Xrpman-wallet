@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.4-xrpman-terminal2-openzoom';
+const APP_VERSION = 'v1.9.5-xrpman-terminal2-signfix';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2733,12 +2733,20 @@ const Xaman = {
       try {
         if (p.wsUrl && typeof WebSocket !== 'undefined') {
           ws = new WebSocket(p.wsUrl);
-          ws.onmessage = (ev) => {
+          ws.onmessage = async (ev) => {
             let m; try { m = JSON.parse(ev.data); } catch { return; }
-            if (typeof m.signed === 'boolean') {
-              if (m.signed) { DBG.info('Xaman WS: signed', m.txid || '(no txid)'); finish({ signed: true, txid: m.txid || '', account: m.signer || '' }); }
-              else { DBG.info('Xaman WS: rejected'); finish({ signed: false, rejected: true }); }
-            } else if (m.expired) { DBG.info('Xaman WS: expired'); finish({ signed: false }); }
+            // A TRUE sign push is trustworthy — resolve instantly.
+            if (m.signed === true) { DBG.info('Xaman WS: signed', m.txid || '(no txid)'); finish({ signed: true, txid: m.txid || '', account: m.signer || '' }); return; }
+            // A negative/expired push can arrive SPURIOUSLY (especially on desktop, where the tab idles
+            // while you approve on your phone). Never tear down the QR on it — CONFIRM with the proxy first.
+            if (m.signed === false || m.expired) {
+              try {
+                const s = await this.status(p.uuid);
+                if (s?.meta?.signed === true) { DBG.info('Xaman WS: negative push but proxy says SIGNED'); finish({ signed: true, txid: s.response?.txid, account: s.response?.account, hex: s.response?.hex }); return; }
+                if (s?.meta?.signed === false && s.meta?.resolved) { DBG.info('Xaman WS: rejected (confirmed by proxy)'); finish({ signed: false, rejected: true }); return; }
+              } catch (e) { DBG.warn('Xaman WS confirm status failed:', e.message); }
+              DBG.info('Xaman WS: negative push but payload still pending — ignoring, keeping QR open');
+            }
           };
           ws.onerror = () => DBG.warn('Xaman WS error (poll still running)');
         }
@@ -2763,10 +2771,17 @@ const Xaman = {
     });
     try { if (ws) ws.close(); } catch (e) {}
 
+    // Final safety net: if we ended up NOT signed and NOT explicitly rejected (timeout / closed WS /
+    // any ambiguity), ask the proxy ONE more time before giving up — covers a desktop QR approval that
+    // landed right as the loop ended, so it can never silently close with no confirmation.
+    if (!result.signed && !result.rejected) {
+      try { const s = await this.status(p.uuid); if (s?.meta?.signed === true) { DBG.info('Xaman: final check found SIGNED'); result.signed = true; result.txid = s.response?.txid; result.account = s.response?.account; result.hex = s.response?.hex; } } catch (e) {}
+    }
     // If a channel reported signed for a SignIn (no txid) without an account, fetch it once.
     if (result.signed && !result.txid && !result.account) {
       try { const s = await this.status(p.uuid); if (s?.response?.account) result.account = s.response.account; } catch (e) {}
     }
+    DBG.info('Xaman signAndWait result:', result.signed ? 'SIGNED' + (result.txid ? ' ' + result.txid : '') : (result.rejected ? 'REJECTED' : 'no-response/timeout'));
     this.hideOverlay();
     if (p.cid && (result.signed || result.rejected)) this._done[p.cid] = 1;   // focus/resume won't re-toast
     const rec = this.pending()[p.cid];
