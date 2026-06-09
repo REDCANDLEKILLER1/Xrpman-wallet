@@ -1058,7 +1058,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.0-xrpman-terminal2-chart-onledger-deep';
+const APP_VERSION = 'v1.8.1-xrpman-terminal2-chart-deep-bg';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1668,9 +1668,13 @@ const Data = {
     try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
-    const ck = '_ammtr_' + acct;
+    const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct;
     if (this[ck] && now() - this[ck].ts < 120000) return this[ck].data;
+    // persistent cache (1h) so the deep multi-page scan only happens once, then loads instantly
+    const ls = lsGet(lsk, null);
+    if (ls && ls.ts && now() - ls.ts < 3600000 && ls.data && ls.data.length) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
     let all = [], rawCount = 0, marker, guard = 0;
+    const msg = $('nftScanMsg');   // (reuse if present; harmless otherwise)
     do {
       let r;
       try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
@@ -1678,11 +1682,12 @@ const Data = {
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs));
       marker = r.result && r.result.marker;
-    } while (marker && ++guard < 8);   // up to ~3200 txns of AMM history
-    all = all.filter(t => t.priceXRP > 0 && t.ts).sort((a, b) => a.ts - b.ts);
+    } while (marker && ++guard < 30);   // deep: up to ~12000 txns = a low-volume token's full lifetime
+    all = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })).sort((a, b) => a.ts - b.ts);
     this[ck] = { data: all, ts: now() };
+    try { lsSet(lsk, { data: all, ts: now() }); } catch {}
     const span = all.length ? (new Date(all[0].ts).toISOString().slice(0, 10) + '→' + new Date(all[all.length - 1].ts).toISOString().slice(0, 10)) : '—';
-    DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + (guard + 1) + ' pages)');
+    DBG.info('AMM trades ' + TKSYM() + ': ' + all.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + (guard + 1) + ' pages)' + (marker ? ' [more available]' : ' [reached start]'));
     return all;
   },
 
@@ -2040,18 +2045,24 @@ const Chart = {
     // OR always on the long-range tabs (xrpl.to's daily/weekly is near-empty for micro-caps).
     const wantDeep = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d');
     if (!data || data.length < 40 || wantDeep) {
-      try {
-        const built = await Adapters.loadChartCandlesFromTxHistory(this.tf);
-        if (built && built.length >= 2) {
-          if (!data || !data.length) {
-            data = built; this._candleSource = 'computed';
-            DBG.info('Chart: OHLC empty → built ' + built.length + ' candles from on-ledger trade history.');
-          } else {
-            const before = data.length; const merged = this._mergeCandles(built, data);
-            if (merged.length > before) { data = merged; this._candleSource = 'merged'; DBG.info('Chart: thin OHLC (' + before + ') extended with on-ledger trades → ' + merged.length + ' candles.'); }
+      // If the AMM history is already cached, merge it now (fast). Otherwise draw immediately with what
+      // we have and backfill the deep history in the BACKGROUND, then redraw — so the chart never blocks
+      // on the long multi-page ledger scan.
+      const acct = (Data.pool && Data.pool.account);
+      const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
+      if (haveCache) {
+        try {
+          const built = await Adapters.loadChartCandlesFromTxHistory(this.tf);
+          if (built && built.length >= 2) {
+            if (!data || !data.length) { data = built; this._candleSource = 'computed'; }
+            else { const before = data.length; const merged = this._mergeCandles(built, data); if (merged.length > before) { data = merged; this._candleSource = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
           }
-        }
-      } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
+        } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
+      } else if (!this._backfilling) {
+        this._backfilling = true;
+        toast('Building full history from the ledger…', 'work', 2500);
+        Adapters.loadChartCandlesFromTxHistory(this.tf).then(() => { this._backfilling = false; if (App.tab === 'trades') this.render(); }).catch(() => { this._backfilling = false; });
+      }
     }
     const low = !data || data.length < 6;
     $('lowact').classList.toggle('hidden', !low);
