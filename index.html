@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.8-xrpman-terminal2-chart-outliers';
+const APP_VERSION = 'v1.8.9-xrpman-terminal2-chart-zoomfit';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2041,7 +2041,7 @@ const Chart = {
   },
   fit() { if (!this.inst) return; const el = $('chart'); if (!el) return; const o = { width: el.clientWidth }; if (document.body.classList.contains('cockpit')) { const h = el.clientHeight; if (h > 60) o.height = h; } try { this.inst.applyOptions(o); } catch {} },
   // snap the view back: re-fit the candles horizontally + re-enable price auto-scale (un-get-lost)
-  resetView() { if (!this.inst) return; try { this.inst.priceScale('right').applyOptions({ autoScale: true }); this.inst.timeScale().fitContent(); } catch {} },
+  resetView() { if (!this.inst) return; try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); this.inst.timeScale().fitContent(); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {} },
   // merge two candle arrays by interval-aligned time; on collision prefer b (authoritative OHLC), keep a's earlier-only bars
   _mergeCandles(a, b) {
     const m = new Map();
@@ -2151,15 +2151,19 @@ const Chart = {
     this._drawFib(view);
     if (this._indState().sr) this._drawSR(view);
     { const cx = $('crosshair'); if (cx) { cx.dataset.pin = ''; cx.textContent = ''; } }   // drop stale pinned OHLC on re-render
-    // Open ZOOMED-IN-CLOSER: frame the most recent ~70 bars at a readable candle width (anchored to newest),
-    // instead of squashing all history to fit. Pan left for older bars; ⤢ snaps back to the full view.
     const ts = this.inst.timeScale();
     ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
     try {
+      // Long tabs (24h / 7d) ZOOM OUT to the whole history — a good average view of how far back it goes.
+      // Intraday tabs open zoomed-IN on the most recent ~70 bars (readable candles); pan left for older.
+      const longTab = (this.tf === '24h' || this.tf === '7d');
       const n = view.length, SHOW = 70;
-      if (n > SHOW) ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
-      else ts.fitContent();
+      if (longTab || n <= SHOW) ts.fitContent();
+      else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
     } catch { try { ts.scrollToRealTime(); } catch {} }
+    // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
+    // (no need to grab the price axis first). The ⤢ button re-fits and re-unlocks.
+    try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {}
     if (this._indState().markers) this._applyMarkers();
     if (document.body.classList.contains('cockpit')) { try { Cockpit.onChartRendered(); } catch (e) { DBG.warn('cockpit render hook:', e.message); } }
     try { if (typeof ChartWin !== 'undefined' && ChartWin.isOpen()) ChartWin.draw(); } catch {}   // mirror into the pop-out window if it's open
@@ -2457,18 +2461,21 @@ const ChartWin = {
     const last = rows[rows.length - 1];
     if (last) { try { this.series.createPriceLine({ price: last.close, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }); } catch {} }
     try { if (Chart.markers && Chart.markers.length && this.series.setMarkers) this.series.setMarkers(Chart.markers); } catch {}
-    // match the main chart: open zoomed-in-closer on the recent bars (⤢ re-fits to full history)
+    // match the main chart: 24h/7d zoom OUT to full history; intraday opens zoomed-in on recent bars
     try {
       const ts = this.inst.timeScale();
       ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
+      const longTab = (Chart.tf === '24h' || Chart.tf === '7d');
       const n = rows.length, SHOW = 70;
-      if (n > SHOW) ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
-      else ts.fitContent();
+      if (longTab || n <= SHOW) ts.fitContent();
+      else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
+      const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true });
+      requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} });
     } catch {}
     this.fit();
   },
   fit() { if (!this.inst) return; const el = $('cwChart'); if (!el) return; try { this.inst.applyOptions({ width: el.clientWidth, height: el.clientHeight }); } catch {} },
-  resetView() { if (!this.inst) return; try { this.inst.priceScale('right').applyOptions({ autoScale: true }); this.inst.timeScale().fitContent(); } catch {} },
+  resetView() { if (!this.inst) return; try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); this.inst.timeScale().fitContent(); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {} },
   _bind() {
     const w = $('chartWin'), head = $('cwHead'), grip = $('cwResize'); if (!w || this._bound) return; this._bound = true;
     let mode = null, sx = 0, sy = 0, ox = 0, oy = 0, ow = 0, oh = 0;
