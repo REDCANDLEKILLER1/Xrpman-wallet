@@ -1061,7 +1061,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.2-xrpman-terminal2-chart-spinner-deeper';
+const APP_VERSION = 'v1.8.3-xrpman-terminal2-chart-firstopen';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1832,7 +1832,12 @@ const App = {
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     window.scrollTo(0, 0);
     try { window.xrpmanReact && window.xrpmanReact('screen-' + tab); } catch {}
-    if (tab === 'trades') { Chart.render(); try { Cockpit.render(); } catch {} requestAnimationFrame(() => { try { Chart.fit(); } catch {} }); }
+    if (tab === 'trades') {
+      try { Cockpit.render(); } catch {}
+      // Defer the chart render to the next frame so the just-shown pane is laid out and #chart has a
+      // real height — otherwise it draws into a zero-height box (blank until you tap a timeframe).
+      requestAnimationFrame(() => { try { Chart.render(); } catch {} requestAnimationFrame(() => { try { Chart.fit(); } catch {} }); });
+    }
     if (tab === 'nfts') NFT.render();
     if (tab === 'discover') Discover.render();
     if (tab === 'info') Info.render();
