@@ -1065,7 +1065,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.9-xrpman-terminal2-chart-zoomfit';
+const APP_VERSION = 'v1.9.0-xrpman-terminal2-pool-heal';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1534,30 +1534,30 @@ const MarketData = {
 const Data = {
   pool: null, poolTs: 0,
 
+  // Currency-code variants to try: the configured one, plus the same with a leading '$' toggled.
+  // Most tokens mint the bare ticker (XMEME); a few include the symbol ($XRPMAN). We try both and
+  // adopt whichever actually has an on-ledger XRP pool, so a mis-typed '$' no longer shows "no market".
+  _currencyVariants(cur) {
+    if (!cur) return [cur];
+    const alt = cur[0] === '$' ? cur.slice(1) : '$' + cur;
+    return [cur, alt];
+  },
   async getPool(force) {
     if (!force && this.pool && now() - this.poolTs < 15000) return this.pool;
-    try {
-      const r = await XRPL.req({
-        command: 'amm_info',
-        asset: { currency: curCode(TK().currency), issuer: TK().issuer },
-        asset2: { currency: 'XRP' }
-      });
-      const a = r.result.amm;
-      const xrpAmt = typeof a.amount2 === 'string' ? Number(a.amount2) / 1e6 :
-        (typeof a.amount === 'string' ? Number(a.amount) / 1e6 : null);
-      const tokObj = typeof a.amount === 'object' ? a.amount : a.amount2;
-      const tokAmt = Number(tokObj.value);
-      const xrpRes = typeof a.amount === 'string' ? Number(a.amount) / 1e6 : Number(a.amount2) / 1e6;
-      this.pool = {
-        xrp: xrpRes, tok: tokAmt,
-        price: xrpRes / tokAmt,
-        fee: a.trading_fee,
-        lpToken: a.lp_token,
-        account: a.account,
-        raw: a
-      };
-      this.poolTs = now();
-    } catch (e) { DBG.warn('amm_info failed:', (e.data && e.data.error) || e.message, '— no AMM pool for this pair, falling back to order book'); this.pool = this.pool || null; }
+    let a = null, usedRaw = null;
+    for (const raw of this._currencyVariants(TK().currency)) {
+      try {
+        const r = await XRPL.req({ command: 'amm_info', asset: { currency: curCode(raw), issuer: TK().issuer }, asset2: { currency: 'XRP' } });
+        if (r && r.result && r.result.amm) { a = r.result.amm; usedRaw = raw; break; }
+      } catch (e) { /* no pool for this variant — try the next */ }
+    }
+    if (!a) { DBG.warn('amm_info: no AMM pool for ' + TKSYM() + ' (tried ' + this._currencyVariants(TK().currency).join(' / ') + ') — falling back to order book'); this.pool = this.pool || null; return this.pool; }
+    if (usedRaw && usedRaw !== TK().currency) { DBG.info('Pool: currency self-healed "' + TK().currency + '" → "' + usedRaw + '" for ' + TKSYM()); ACTIVE_TOKEN.currency = usedRaw; }
+    const tokObj = typeof a.amount === 'object' ? a.amount : a.amount2;
+    const tokAmt = Number(tokObj.value);
+    const xrpRes = typeof a.amount === 'string' ? Number(a.amount) / 1e6 : Number(a.amount2) / 1e6;
+    this.pool = { xrp: xrpRes, tok: tokAmt, price: xrpRes / tokAmt, fee: a.trading_fee, lpToken: a.lp_token, account: a.account, raw: a };
+    this.poolTs = now();
     return this.pool;
   },
 
@@ -2154,11 +2154,13 @@ const Chart = {
     const ts = this.inst.timeScale();
     ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
     try {
-      // Long tabs (24h / 7d) ZOOM OUT to the whole history — a good average view of how far back it goes.
-      // Intraday tabs open zoomed-IN on the most recent ~70 bars (readable candles); pan left for older.
+      // Few candles (e.g. a brand-new token, or a weekly chart with 1–2 bars) → frame a FIXED window so a
+      // lone candle stays normal-width instead of ballooning to fill the screen.
+      // Long tabs (24h / 7d) otherwise ZOOM OUT to the whole history; intraday opens on the recent ~70 bars.
       const longTab = (this.tf === '24h' || this.tf === '7d');
-      const n = view.length, SHOW = 70;
-      if (longTab || n <= SHOW) ts.fitContent();
+      const n = view.length, SHOW = 70, MIN_SLOTS = 30;
+      if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
+      else if (longTab) ts.fitContent();
       else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
     } catch { try { ts.scrollToRealTime(); } catch {} }
     // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
@@ -2461,13 +2463,14 @@ const ChartWin = {
     const last = rows[rows.length - 1];
     if (last) { try { this.series.createPriceLine({ price: last.close, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }); } catch {} }
     try { if (Chart.markers && Chart.markers.length && this.series.setMarkers) this.series.setMarkers(Chart.markers); } catch {}
-    // match the main chart: 24h/7d zoom OUT to full history; intraday opens zoomed-in on recent bars
+    // match the main chart: few bars → fixed window (no balloon); 24h/7d zoom OUT; intraday on recent bars
     try {
       const ts = this.inst.timeScale();
       ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
       const longTab = (Chart.tf === '24h' || Chart.tf === '7d');
-      const n = rows.length, SHOW = 70;
-      if (longTab || n <= SHOW) ts.fitContent();
+      const n = rows.length, SHOW = 70, MIN_SLOTS = 30;
+      if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
+      else if (longTab) ts.fitContent();
       else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
       const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true });
       requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} });
