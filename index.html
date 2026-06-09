@@ -576,7 +576,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <!-- ── chart control row ── -->
   <div class="ckpt-row">
     <div class="seg" id="tfSeg">
-      <button data-tf="5m">5m</button><button data-tf="15m">15m</button>
+      <button data-tf="1m">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button>
       <button data-tf="1h" class="active">1h</button><button data-tf="6h">6h</button>
       <button data-tf="24h">24h</button><button data-tf="7d">7d</button>
     </div>
@@ -1040,7 +1040,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div>
   <div class="cw-ctl">
     <div class="seg" id="cwTfSeg">
-      <button data-tf="5m" onclick="Chart.setTf('5m')">5m</button><button data-tf="15m" onclick="Chart.setTf('15m')">15m</button><button data-tf="1h" onclick="Chart.setTf('1h')">1h</button><button data-tf="6h" onclick="Chart.setTf('6h')">6h</button><button data-tf="24h" onclick="Chart.setTf('24h')">24h</button><button data-tf="7d" onclick="Chart.setTf('7d')">7d</button>
+      <button data-tf="1m" onclick="Chart.setTf('1m')">1m</button><button data-tf="5m" onclick="Chart.setTf('5m')">5m</button><button data-tf="15m" onclick="Chart.setTf('15m')">15m</button><button data-tf="1h" onclick="Chart.setTf('1h')">1h</button><button data-tf="6h" onclick="Chart.setTf('6h')">6h</button><button data-tf="24h" onclick="Chart.setTf('24h')">24h</button><button data-tf="7d" onclick="Chart.setTf('7d')">7d</button>
     </div>
     <div class="seg"><button data-ct="candle" onclick="Chart.setType('candle')">Candle</button><button data-ct="line" onclick="Chart.setType('line')">Line</button></div>
     <button class="cw-ic" title="Indicators" onclick="Chart.settings()">⚙</button>
@@ -1061,7 +1061,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.8.3-xrpman-terminal2-chart-firstopen';
+const APP_VERSION = 'v1.8.4-xrpman-terminal2-1m-and-birth';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1673,9 +1673,9 @@ const Data = {
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
     const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct;
     if (this[ck] && now() - this[ck].ts < 120000) return this[ck].data;
-    // persistent cache (1h) so the deep multi-page scan only happens once, then loads instantly
+    // persistent cache (6h) so the deep multi-page scan only happens once, then loads instantly
     const ls = lsGet(lsk, null);
-    if (ls && ls.ts && now() - ls.ts < 3600000 && ls.data && ls.data.length) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
+    if (ls && ls.ts && now() - ls.ts < 6 * 3600000 && ls.data && ls.data.length) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
     let all = [], rawCount = 0, marker, guard = 0;
     const msg = $('nftScanMsg');   // (reuse if present; harmless otherwise)
     do {
@@ -1685,7 +1685,7 @@ const Data = {
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs));
       marker = r.result && r.result.marker;
-    } while (marker && ++guard < 60);   // deep: up to ~24000 txns — reach the AMM pool's creation
+    } while (marker && ++guard < 150);   // deep: page all the way to the AMM pool's creation (token birth)
     all = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })).sort((a, b) => a.ts - b.ts);
     this[ck] = { data: all, ts: now() };
     try { lsSet(lsk, { data: all, ts: now() }); } catch {}
@@ -1786,7 +1786,7 @@ const Data = {
       .filter(c => c.time && c.close != null && c.close > 0).sort((a, b) => a.time - b.time);
   },
   async ohlc(tf) {
-    const map = { '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };
+    const map = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };
     const interval = map[tf] || '1h';
     const slug = TK().issuer + '_' + curCode(TK().currency);
     const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
@@ -2020,7 +2020,7 @@ const Chart = {
     for (const c of (b || [])) if (c && c.time != null) m.set(c.time, c);
     return [...m.values()].sort((x, y) => x.time - y.time);
   },
-  _tfSec(tf) { return ({ '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 86400 })[tf] || 3600; },
+  _tfSec(tf) { return ({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 86400 })[tf] || 3600; },
   // fill empty interval buckets by carrying the last close forward → thin tokens draw as a continuous chart, not lonely islands
   _gapFill(rows, sec) {
     if (!rows || rows.length < 2 || !sec) return rows;
@@ -2231,10 +2231,14 @@ const Adapters = {
     return [...map.values()].sort((a, b) => a.time - b.time);
   },
   async loadChartCandlesFromTxHistory(tf) {
-    const map = { '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
+    const map = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
     let trades = [];
     try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
     if (!trades.length) { try { trades = await Data.accountTrades(TK().issuer, 400); } catch {} }   // DEX fallback
+    // Intraday tabs only use recent trades so short-interval charts stay tight (not sparse islands
+    // smeared across the token's whole life). The long tabs use the full deep history.
+    const recentDays = { '1m': 2, '5m': 5, '15m': 14, '1h': 45 }[tf];
+    if (recentDays && trades.length) { const cut = now() - recentDays * 86400000; const r = trades.filter(t => t.ts >= cut); if (r.length >= 2) trades = r; }
     return this.buildOHLCVFromTrades(trades, map[tf] || 3600);
   },
   computeRSI14(candles) {
