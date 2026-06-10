@@ -160,7 +160,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .tk-caret{color:var(--neon);font-size:.7em;margin-left:5px;opacity:.8}
 
 .overlay{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.92);display:flex;align-items:flex-end;justify-content:center;padding:0}
-.sheet{background:var(--bg2);border-top:2px solid var(--neon);border-radius:18px 18px 0 0;width:100%;max-width:560px;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto;animation:slideup .3s ease}
+.sheet{background:var(--bg2);border-top:2px solid var(--neon);border-radius:18px 18px 0 0;width:100%;max-width:560px;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto;animation:slideup .3s ease;position:relative}
 @keyframes slideup{from{transform:translateY(100%)}to{transform:none}}
 .sheet h2{font-family:'Orbitron',sans-serif;font-size:.86em;letter-spacing:2px;color:var(--neon);text-align:center;margin-bottom:12px}
 .sheet .closex{position:absolute;right:16px;top:14px;background:none;border:none;color:var(--text-dim);font-size:1.3em}
@@ -400,6 +400,60 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .ckpt-exec:active{transform:translateY(1px)}
 .limitrow{display:flex;flex-direction:column;font-size:.62em;font-weight:700;color:#e0b020;gap:3px;letter-spacing:.5px;margin:0 0 4px;white-space:nowrap}
 .limitrow input{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:#ffcc00;font-size:1.4em;width:100%;font-family:'Share Tech Mono',monospace}
+/* ── Limit Order popup ── */
+.lim-help{margin:0 0 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);overflow:hidden}
+.lim-help summary{cursor:pointer;list-style:none;padding:9px 11px;font-size:.7em;color:var(--neon);font-family:'Orbitron',sans-serif;letter-spacing:.5px}
+.lim-help summary::-webkit-details-marker{display:none}
+/* BUY/SELL toggle in the limit popup — full-size 44px tap targets so the touch area matches the pill */
+.lim-side{margin-bottom:12px}
+.lim-side button{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0 6px;font-size:.78em;border-radius:16px;line-height:1}
+.lim-side button.active{background:var(--neon);color:#000}
+.lim-side #limSell.active{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff}
+.lim-help[open] summary{border-bottom:1px solid var(--border)}
+.lim-help .lh-body{padding:9px 12px 11px;font-size:.7em;color:var(--text);line-height:1.6}
+.lim-help .lh-body b{color:var(--text-bright)}
+.lim-help .lh-body b.k{color:var(--neon)}
+.lim-help .lh-body ol{margin:5px 0 5px 18px;padding:0}
+.lim-help .lh-body li{margin:3px 0}
+.lim-help .lh-body p{margin:5px 0}
+.lim-mkt{font-size:.82em;color:var(--text-dim);text-align:center;margin:0 0 12px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:9px 10px;cursor:pointer}
+.lim-mkt:active{transform:scale(.99)}
+.lim-mkt b{color:var(--neon);font-size:1.3em;font-family:'Orbitron',sans-serif;letter-spacing:.5px}
+.lim-mtap{display:block;font-size:.66em;color:var(--neon);opacity:.85;margin-top:3px;letter-spacing:.5px}
+.lim-qrow{display:flex;align-items:center;gap:8px;margin:0 0 12px}
+.lim-qlbl{font-size:.56em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;flex:0 0 auto}
+.lim-quick{display:flex;gap:5px;flex:1;flex-wrap:wrap}
+.lim-chip{flex:1;min-width:42px;background:var(--bg3);border:1px solid var(--border-light);color:var(--text);border-radius:20px;padding:7px 4px;font-size:.7em;font-family:'Share Tech Mono',monospace;cursor:pointer}
+.lim-chip:active{transform:scale(.95);border-color:var(--neon);color:var(--neon)}
+.lim-chip.active{border-color:var(--neon);color:var(--neon);background:var(--neon-dim)}
+.lim-grid-cfg{display:flex;align-items:center;gap:8px;margin:0 0 8px;flex-wrap:wrap}
+.lim-spread{display:flex;gap:5px;flex:0 0 auto}
+.lim-spread .lim-chip{min-width:40px;flex:0 0 auto}
+.lim-total{flex:1;min-width:130px;background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:#ffcc00;padding:8px 10px;font-family:'Share Tech Mono',monospace;font-size:.88em}
+.lim-total:focus{outline:none;border-color:var(--neon)}
+.lim-total::placeholder{color:var(--text-dim)}
+.lim-actions{display:flex;gap:8px;margin:2px 0 10px}
+.lim-actions .lim-add{margin:0;flex:1}
+.lim-actions #limGrid{flex:0 0 auto;min-width:92px}
+.lim-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:9px}
+.lim-row label{font-size:.58em;color:var(--text-dim);letter-spacing:.5px;display:block;margin-bottom:3px;text-transform:uppercase}
+.lim-row input{width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:#ffcc00;padding:9px 10px;font-family:'Share Tech Mono',monospace;font-size:1.05em}
+.lim-row input:focus{outline:none;border-color:var(--neon)}
+.lim-del{align-self:flex-end;background:var(--bg3);border:1px solid var(--border-light);color:#ff8888;border-radius:8px;width:40px;height:40px;font-size:.95em;cursor:pointer;line-height:1}
+.lim-del:active{transform:scale(.94)}
+.lim-hint{grid-column:1/-1;font-size:.64em;color:var(--text-dim);margin-top:1px;min-height:.9em}
+.lim-hint b{color:var(--text-bright)}
+.lim-add{background:transparent;border:1px dashed var(--border-light);color:var(--neon);border-radius:8px;padding:9px;width:100%;font-family:'Orbitron',sans-serif;font-size:.62em;letter-spacing:1px;cursor:pointer;margin:2px 0 10px}
+.lim-add:active{transform:scale(.99)}
+.lim-add:disabled{opacity:.35;cursor:not-allowed;color:var(--text-dim)}
+.lim-sum{font-size:.76em;color:var(--text-bright);text-align:center;margin:6px 0 4px}
+.lim-note{font-size:.66em;color:var(--text-dim);line-height:1.55;margin:6px 0 12px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:9px 11px}
+.lim-open{margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
+.lim-open h4{font-family:'Orbitron',sans-serif;font-size:.64em;letter-spacing:1.5px;color:var(--neon);margin-bottom:8px}
+.lim-oo{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:.72em;color:var(--text)}
+.lim-oo .dim{color:var(--text-dim)}
+.lim-cancel{flex:0 0 auto;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:7px;padding:5px 11px;font-size:.92em;cursor:pointer;line-height:1}
+.lim-cancel:active{transform:scale(.94)}
 .ckpt-io .fmini input::placeholder{color:rgba(255,204,0,.4)}
 @keyframes inflash{0%,100%{border-color:var(--border);box-shadow:none}50%{border-color:var(--neon);box-shadow:0 0 12px var(--neon)}}
 .ckpt-io .fmini input.flash{animation:inflash .5s ease-in-out 2}
@@ -584,6 +638,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="seg"><button id="ctCandle" class="active" onclick="Chart.setType('candle')">Candle</button><button id="ctLine" onclick="Chart.setType('line')">Line</button></div>
     <button class="ind-chip scan" title="AI Scan — pin key chart events" onclick="Chart.scan()">🧠</button>
     <button class="ind-chip" title="Indicators" onclick="Chart.settings()">⚙</button>
+    <button class="ind-chip" title="Chart guide — what every control does" onclick="UI.chartHelp()">❔</button>
     <button class="ind-chip" id="ckptMoreCtl" title="More chart options" onclick="Cockpit.toggleSecondary()">▾</button>
   </div>
   <div class="ckpt-row hidden" id="ckptSecondaryCtl">
@@ -1065,7 +1120,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.5-xrpman-terminal2-signfix';
+const APP_VERSION = 'v1.9.6-xrpman-terminal2-limit-grid';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3349,17 +3404,258 @@ const Confirm = {
   close() { Busy._keys.delete('confirm'); $('overlayRoot').innerHTML = ''; }
 };
 
+// ── Limit Order popup: roomy, scrollable sheet for placing one OR a ladder of resting DEX offers,
+//    plus a live list of your open orders with one-tap cancel. Lives in its own overlay so the
+//    fixed cockpit HUD never overflows. Multi-order "all at once" works with a self-custody seed
+//    (signed in-memory, no pop-ups); Xaman signs one at a time (no atomic Batch on mainnet yet). ──
+const LimitUI = {
+  side: 'buy', mkt: 0, spread: 2, _busy: false,
+  multiAllowed() { return Wallet.walletType === 'local'; },   // in-memory key can sign a burst without page round-trips
+  open() {
+    if (!Wallet.addr) { toast('Connect a wallet to place limit orders', 'work'); App.go('wallet'); return; }
+    this.side = (typeof Swap !== 'undefined' && Swap.mode) || 'buy';
+    this.mkt = (Data.pool && Data.pool.price) || 0;
+    this.render();
+    Data.getPool().then(p => { if (p && p.price) { this.mkt = p.price; const e = $('limMkt'); if (e) e.innerHTML = this.mktHtml(); this.recalc(); } }).catch(() => {});
+    this.loadOpen();
+  },
+  close() { if (this._busy) return; $('overlayRoot').innerHTML = ''; },
+  // tidy decimal price string (no exponent), ~trimmed to the meaningful digits
+  fmtPx(v) { if (!(v > 0)) return ''; return Number(v).toFixed(12).replace(/0+$/, '').replace(/\.$/, ''); },
+  mktHtml() { return 'MARKET <b>' + (this.mkt ? this.fmtPx(this.mkt) : '—') + '</b> XRP / ' + TKSYM() + '<span class="lim-mtap">▾ tap to use this price</span>'; },
+  // quick-pick price chips, sign-aware: buy limits sit below market, sell limits above
+  quickHtml() {
+    const offs = this.side === 'buy' ? [0, -1, -2, -5, -10, -20] : [0, 1, 2, 5, 10, 20];
+    return offs.map(o => '<button class="lim-chip" onclick="LimitUI.setQuick(' + o + ')">' + (o === 0 ? 'MKT' : (o > 0 ? '+' : '') + o + '%') + '</button>').join('');
+  },
+  _focus(input) { this._active = input.closest('.lim-row'); },
+  activeRow() { const rc = $('limRows'); if (!rc) return null; if (this._active && rc.contains(this._active)) return this._active; return rc.querySelector('.lim-row'); },
+  setQuick(pct) {
+    if (!(this.mkt > 0)) { toast('Market price still loading…', 'work'); return; }
+    const row = this.activeRow(); if (!row) return;
+    const inp = row.querySelector('.lim-price'); inp.value = this.fmtPx(this.mkt * (1 + pct / 100));
+    this._active = row; inp.dispatchEvent(new Event('input'));
+  },
+  useMarket() { this.setQuick(0); },
+  setSpread(v) { this.spread = v; document.querySelectorAll('.lim-spread .lim-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.sp) === v)); },
+  // ⊞ one-tap ladder: spread the rungs around market (below for buys, above for sells) by the chosen
+  //    step, and — if you typed a total — split that amount evenly across every rung
+  buildGrid() {
+    if (!(this.mkt > 0)) { toast('Market price still loading…', 'work'); return; }
+    const rc = $('limRows'); if (!rc) return;
+    if (this.multiAllowed()) { while (rc.querySelectorAll('.lim-row').length < 4) rc.insertAdjacentHTML('beforeend', this.rowHtml(false)); }
+    const rows = [...rc.querySelectorAll('.lim-row')];
+    const step = this.spread || 2, dir = this.side === 'buy' ? -1 : 1;
+    const totalEl = $('limTotal'), total = totalEl ? Number(totalEl.value) : 0;
+    const per = total > 0 ? total / rows.length : 0;
+    rows.forEach((r, i) => {
+      r.querySelector('.lim-price').value = this.fmtPx(this.mkt * (1 + dir * step * (i + 1) / 100));
+      if (per > 0) r.querySelector('.lim-amt').value = String(Number(per.toFixed(6)));
+    });
+    this.recalc();
+    toast('Ladder set ' + (this.side === 'buy' ? 'below' : 'above') + ' market · ' + step + '% steps' + (per > 0 ? ' · ' + fmt(total, 4) + ' ' + TKSYM() + ' split ' + rows.length + ' ways' : ' — add your amounts'), 'ok', 2600);
+  },
+  rowHtml(first) {
+    const sym = TKSYM();
+    return '<div class="lim-row">'
+      + '<div><label>Price (XRP/' + sym + ')</label><input class="lim-price" type="number" inputmode="decimal" placeholder="0.0" onfocus="LimitUI._focus(this)" oninput="LimitUI.recalc()"></div>'
+      + '<div><label>Amount (' + sym + ')</label><input class="lim-amt" type="number" inputmode="decimal" placeholder="0.0" oninput="LimitUI.recalc()"></div>'
+      + '<button class="lim-del" onclick="LimitUI.removeRow(this)"' + (first ? ' style="visibility:hidden"' : '') + '>✕</button>'
+      + '<div class="lim-hint"></div></div>';
+  },
+  render() {
+    const sym = TKSYM(), multi = this.multiAllowed();
+    const note = multi
+      ? 'Self-custody key detected — orders are <b>signed on this device and submitted instantly</b>, the whole ladder in one tap. No per-order pop-ups.'
+      : (Wallet.walletType === 'xaman'
+        ? 'Xaman signs <b>one order at a time</b> (each needs its own approval in the app). Placing a whole ladder in a single signature needs a seed-phrase wallet — the XRPL <b>Batch</b> upgrade that would bundle them isn\'t live on mainnet yet.'
+        : 'Watch-only wallet — connect Xaman or load a seed to place orders.');
+    $('overlayRoot').innerHTML = '<div class="overlay"><div class="sheet">'
+      + '<button class="closex" onclick="LimitUI.close()">✕</button>'
+      + '<h2>📈 Limit Order' + (multi ? 's' : '') + '</h2>'
+      + '<details class="lim-help"><summary>ⓘ How limit orders &amp; the grid bot work</summary><div class="lh-body">'
+      + '<p>A <b>limit order</b> rests on the XRPL DEX and fills <b>at your price or better</b> — no slippage. Buy below market to catch dips; sell above to take profit.</p>'
+      + '<ol>'
+      + '<li><b class="k">Pick a side</b> — BUY or SELL ' + sym + '.</li>'
+      + '<li><b class="k">Set a price</b> — tap the <b>MARKET</b> card to use spot, tap a <b>% chip</b> to offset from market, or type it.</li>'
+      + '<li><b class="k">Amount</b> is in ' + sym + '; each rung shows its XRP total &amp; % vs market.</li>'
+      + '<li><b class="k">＋ ADD PRICE</b> stacks a ladder (up to 8 rungs).</li>'
+      + '<li><b class="k">⊞ GRID bot</b> — pick a step (1/2/5%), optionally type a <b>split total</b>, and it builds the whole ladder around market for you.</li>'
+      + '<li><b class="k">PLACE</b> — open orders show below with one-tap ✕ cancel.</li>'
+      + '</ol>'
+      + '<p><b>Seed wallet:</b> the whole ladder signs on-device in one tap. <b>Xaman:</b> one order at a time (each needs its own approval).</p>'
+      + '<p style="margin-top:6px"><span class="k" style="cursor:pointer;text-decoration:underline" onclick="UI.userGuide()">Open the full Owner\'s Manual ›</span></p>'
+      + '</div></details>'
+      + '<div id="limMkt" class="lim-mkt" onclick="LimitUI.useMarket()" title="Tap to use market price">' + this.mktHtml() + '</div>'
+      + '<div class="seg lim-side">'
+      + '<button id="limBuy" class="' + (this.side === 'buy' ? 'active' : '') + '" onclick="LimitUI.setSide(\'buy\')">BUY ' + sym + '</button>'
+      + '<button id="limSell" class="' + (this.side === 'sell' ? 'active' : '') + '" onclick="LimitUI.setSide(\'sell\')">SELL ' + sym + '</button></div>'
+      + '<div class="lim-qrow"><span class="lim-qlbl">Set<br>price</span><div id="limQuick" class="lim-quick">' + this.quickHtml() + '</div></div>'
+      + '<div id="limRows">' + this.rowHtml(true) + '</div>'
+      + '<div class="lim-grid-cfg"><span class="lim-qlbl">Grid<br>step</span>'
+      + '<div class="lim-spread">' + [1, 2, 5].map(v => '<button class="lim-chip' + (this.spread === v ? ' active' : '') + '" data-sp="' + v + '" onclick="LimitUI.setSpread(' + v + ')">' + v + '%</button>').join('') + '</div>'
+      + '<input id="limTotal" class="lim-total" type="number" inputmode="decimal" placeholder="split total ' + sym + ' (optional)"></div>'
+      + '<div class="lim-actions">'
+      + '<button class="lim-add" id="limAdd" onclick="LimitUI.addRow()"' + (multi ? '' : ' disabled') + '>＋ ADD PRICE</button>'
+      + '<button class="lim-add" id="limGrid" onclick="LimitUI.buildGrid()" title="Auto-fill a price ladder around market, split your total across the rungs">⊞ GRID</button>'
+      + '</div>'
+      + '<div id="limSum" class="lim-sum"></div>'
+      + '<p class="lim-note">' + note + '</p>'
+      + '<button class="btn ' + (this.side === 'buy' ? 'btn-buy' : 'btn-sell') + '" id="limPlace" onclick="LimitUI.place()">PLACE ORDER</button>'
+      + '<div id="limProg" class="lim-sum" style="display:none;color:var(--neon);margin-top:10px"></div>'
+      + '<div class="lim-open"><h4>YOUR OPEN ORDERS</h4><div id="limOpen"><p class="note">Loading…</p></div></div>'
+      + '</div></div>';
+    this.recalc();
+  },
+  setSide(s) {
+    this.side = s;
+    const b = $('limBuy'), sl = $('limSell'); if (b) b.classList.toggle('active', s === 'buy'); if (sl) sl.classList.toggle('active', s === 'sell');
+    const pb = $('limPlace'); if (pb) pb.className = 'btn ' + (s === 'buy' ? 'btn-buy' : 'btn-sell');
+    const q = $('limQuick'); if (q) q.innerHTML = this.quickHtml();   // chips flip to discounts/premiums for the side
+    this.recalc();
+  },
+  addRow() {
+    if (!this.multiAllowed()) return;
+    const rc = $('limRows'); if (!rc) return;
+    if (rc.querySelectorAll('.lim-row').length >= 8) { toast('Up to 8 orders at a time', 'work'); return; }
+    rc.insertAdjacentHTML('beforeend', this.rowHtml(false));
+    this.recalc();
+  },
+  removeRow(btn) {
+    const rc = $('limRows'); if (!rc) return;
+    if (rc.querySelectorAll('.lim-row').length <= 1) return;
+    const row = btn.closest('.lim-row'); if (row) row.remove();
+    this.recalc();
+  },
+  _rows() {
+    return [...document.querySelectorAll('#limRows .lim-row')].map(r => ({
+      el: r, px: Number(r.querySelector('.lim-price').value), am: Number(r.querySelector('.lim-amt').value)
+    }));
+  },
+  recalc() {
+    const sym = TKSYM(); let totXrp = 0, totTok = 0, n = 0;
+    this._rows().forEach(r => {
+      const hint = r.el.querySelector('.lim-hint');
+      if (r.px > 0 && r.am > 0) {
+        n++; const xrp = r.px * r.am; totXrp += xrp; totTok += r.am;
+        let pct = '';
+        if (this.mkt > 0) { const d = (r.px - this.mkt) / this.mkt * 100; pct = ' · <span class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '+' : '') + fmt(d, 2) + '%</span> vs market'; }
+        hint.innerHTML = 'Total <b>' + fmt(xrp, 6) + '</b> XRP' + pct;
+      } else hint.innerHTML = '';
+    });
+    const sum = $('limSum');
+    if (sum) sum.innerHTML = n ? (this.side === 'buy'
+      ? n + ' order' + (n > 1 ? 's' : '') + ' · spend up to <b>' + fmt(totXrp, 6) + '</b> XRP for <b>' + fmt(totTok, 4) + '</b> ' + sym
+      : n + ' order' + (n > 1 ? 's' : '') + ' · sell <b>' + fmt(totTok, 4) + '</b> ' + sym + ' for up to <b>' + fmt(totXrp, 6) + '</b> XRP')
+      : 'Enter a price and amount';
+    const pb = $('limPlace'); if (pb) pb.textContent = n > 1 ? ('PLACE ' + n + ' ORDERS') : 'PLACE ORDER';
+  },
+  async place() {
+    if (this._busy) return;
+    if (Wallet.walletType === 'watch' || !Wallet.addr) { toast('Connect Xaman or load a seed to place orders', 'work'); return; }
+    let orders = this._rows().filter(r => r.px > 0 && r.am > 0).map(r => ({ px: r.px, am: r.am }));
+    if (!orders.length) { toast('Enter a price and amount', 'work'); return; }
+    if (!this.multiAllowed() && orders.length > 1) { orders = orders.slice(0, 1); toast('Xaman places one at a time — submitting the first order', 'work', 3200); }
+    const sym = TKSYM();
+    if (this.side === 'sell') {
+      const totTok = orders.reduce((s, o) => s + o.am, 0);
+      if (!(Wallet.hasTrustline && Wallet.hasTrustline())) { toast('No ' + sym + ' trustline — add one first', 'err'); return; }
+      if (typeof Wallet._tokBal === 'number' && totTok > Wallet._tokBal + 1e-6) { toast('That sells more ' + sym + ' than you hold', 'err'); return; }
+    } else {
+      const totXrp = orders.reduce((s, o) => s + o.px * o.am, 0);
+      if (typeof Wallet._xrpBal === 'number' && totXrp > Wallet._xrpBal) { toast('Orders total more XRP than your balance', 'err'); return; }
+    }
+    const code = curCode(TK().currency), iss = TK().issuer;
+    const mk = o => {
+      const tok = { currency: code, issuer: iss, value: tokPrec(o.am) };
+      const xrp = xrpl.xrpToDrops(String(Math.round(o.px * o.am * 1e6) / 1e6));
+      return this.side === 'buy'
+        ? { TransactionType: 'OfferCreate', Account: Wallet.addr, TakerPays: tok, TakerGets: xrp }
+        : { TransactionType: 'OfferCreate', Account: Wallet.addr, TakerPays: xrp, TakerGets: tok };
+    };
+    this._busy = true;
+    const prog = $('limProg'), placeBtn = $('limPlace'), addBtn = $('limAdd');
+    if (placeBtn) placeBtn.disabled = true; if (addBtn) addBtn.disabled = true; if (prog) prog.style.display = '';
+    const xaman = Wallet.walletType === 'xaman';
+    let ok = 0, fail = 0;
+    try { window.xrpmanReact && window.xrpmanReact(this.side); } catch {}
+    for (let i = 0; i < orders.length; i++) {
+      if (prog) prog.innerHTML = xaman ? ('Approve order ' + (i + 1) + ' of ' + orders.length + ' in Xaman…') : ('Placing order ' + (i + 1) + ' of ' + orders.length + '…');
+      const res = await Wallet.signAndSubmit(mk(orders[i]), { cid: Xaman.newCid('limit'), label: 'Limit ' + this.side.toUpperCase() + ' ' + sym + (orders.length > 1 ? (' #' + (i + 1)) : '') });
+      if (res && res.signed) ok++; else fail++;
+    }
+    this._busy = false;
+    if (placeBtn) placeBtn.disabled = false; if (addBtn) addBtn.disabled = !this.multiAllowed(); if (prog) prog.style.display = 'none';
+    toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (fail ? (' · ' + fail + ' failed') : '') + ' ✓', fail ? 'work' : 'ok', 3200);
+    try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
+    const rc = $('limRows'); if (rc) rc.innerHTML = this.rowHtml(true);
+    this.recalc(); this.loadOpen();
+  },
+  async loadOpen() {
+    const el = $('limOpen'); if (!el) return;
+    if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect a wallet.</p>'; return; }
+    try {
+      const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
+      const offers = (r.result && r.result.offers) || [];
+      if (!offers.length) { el.innerHTML = '<p class="note">No open orders.</p>'; return; }
+      el.innerHTML = offers.map(o => {
+        const gets = o.taker_gets, pays = o.taker_pays, givesXrp = typeof gets === 'string';
+        const g = givesXrp ? (fmt(Number(gets) / 1e6, 4) + ' XRP') : (fmt(Number(gets.value), 4) + ' ' + curDisplay(gets.currency));
+        const p = typeof pays === 'string' ? (fmt(Number(pays) / 1e6, 4) + ' XRP') : (fmt(Number(pays.value), 4) + ' ' + curDisplay(pays.currency));
+        const side = givesXrp ? 'BUY' : 'SELL';
+        return '<div class="lim-oo"><span><b class="' + (givesXrp ? 'up' : 'down') + '">' + side + '</b> · give ' + g + ' → get ' + p + ' <span class="dim">#' + o.seq + '</span></span>'
+          + '<button class="lim-cancel" title="Cancel order" onclick="LimitUI.cancel(' + o.seq + ')">✕</button></div>';
+      }).join('') + (offers.length > 1 ? '<button class="btn btn-ghost" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
+    } catch (e) { el.innerHTML = '<p class="note">Could not load open orders: ' + e.message + '</p>'; }
+  },
+  async cancel(seq) {
+    if (this._busy) return;
+    this._busy = true;
+    const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
+    this._busy = false;
+    if (res && res.signed) { toast('Order #' + seq + ' cancelled ✓', 'ok'); try { Wallet.refresh(); } catch {} }
+    this.loadOpen();
+  },
+  async cancelAll() {
+    if (this._busy) return;
+    try {
+      const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
+      const offers = (r.result && r.result.offers) || []; if (!offers.length) return;
+      this._busy = true;
+      const local = Wallet.walletType === 'local';
+      for (const o of offers) {
+        await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + o.seq });
+        if (!local) break;   // Xaman round-trips per signature; do one and let the user repeat
+      }
+      this._busy = false;
+      toast(local ? 'Open orders cancelled ✓' : 'Cancelled one — tap again for the next', local ? 'ok' : 'work');
+      try { Wallet.refresh(); } catch {}
+      this.loadOpen();
+    } catch (e) { this._busy = false; toast('Cancel failed: ' + e.message, 'err'); }
+  }
+};
+
 const Swap = {
   mode: 'buy', slip: 3, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0,
   setOrderType(t) {
-    this.otype = t;
     const seg = $('ckptOrderType');
-    if (seg) seg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', (i === 0) === (t === 'market')));
-    const lp = $('limitPriceWrap'); if (lp) lp.style.display = t === 'limit' ? '' : 'none';
+    if (t === 'limit') {
+      // Limit orders open in their own scrollable popup (the cockpit HUD can't scroll, so the inline
+      // limit row used to push the confirm button off the bottom). The popup also fits a price ladder.
+      if (seg) seg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', i === 0));
+      this.otype = 'market';
+      const lp = $('limitPriceWrap'); if (lp) lp.style.display = 'none';
+      const sc = $('slipChips'); if (sc) sc.style.opacity = '';
+      const sr = document.querySelector('.slip-row'); if (sr) sr.style.opacity = '';
+      try { LimitUI.open(); } catch (e) { try { DBG.error('LimitUI open failed: ' + e.message); } catch {} }
+      return;
+    }
+    this.otype = t;
+    if (seg) seg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', i === 0));
+    const lp = $('limitPriceWrap'); if (lp) lp.style.display = 'none';
     const sym = $('limitSym'); if (sym) sym.textContent = TKSYM();
-    // a limit order rests at your price — slippage is irrelevant
-    const sc = $('slipChips'); if (sc) sc.style.opacity = t === 'limit' ? '.35' : '';
-    const sr = document.querySelector('.slip-row'); if (sr) sr.style.opacity = t === 'limit' ? '.35' : '';
+    const sc = $('slipChips'); if (sc) sc.style.opacity = '';
+    const sr = document.querySelector('.slip-row'); if (sr) sr.style.opacity = '';
     this.estimate();
   },
   setMode(m) {
@@ -4562,7 +4858,7 @@ const Onboard = {
 // Coach — a real interactive walkthrough. It navigates to each tab, dims the screen, spotlights the
 // actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
 const Coach = {
-  VERSION: 1,            // bump to auto-replay the tutorial for everyone after an update
+  VERSION: 2,            // bump to auto-replay the tutorial for everyone after an update (v2: limit orders, grid bot, chart guide)
   i: 0, _firstRun: false, _active: false,
   steps: [
     { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
@@ -4575,10 +4871,12 @@ const Coach = {
     { tab: 'nfts', sel: '#nftSearch', title: 'Search & transfer', body: 'Search across everything by name or collection. Open any NFT to play/view it, or <b>Transfer</b> it to a friend — the “you won, here you go” gift flow.' },
     { tab: 'discover', sel: '#discoverSeg', title: '3 · Discover tokens', body: 'Two ways to find tokens: <b>Search</b> a ticker / name / r-address, or <b>Browse</b> the whole XRPL by volume, new, market cap, gainers and more. $XRPMAN is always featured.' },
     { tab: 'trades', sel: '#ckptSide', title: '4 · The trading cockpit', body: 'The Chart tab is mission control — live candles plus this <b>Buy / Sell</b> panel. Enter an amount, review impact & slippage, then sign. New tokens get their trustline set for you.' },
+    { tab: 'trades', sel: '#tfSeg', title: 'Chart functions', body: 'Timeframes <b>1m→7d</b>, <b>Candle/Line</b>, <b>🧠 AI scan</b>, <b>⚙</b> indicators, <b>⤢</b> reset, <b>⛶</b> pop-out window, and <b>▾</b> for XRP/USD, Price/Mcap & Log scale. Tap <b>❔</b> on the chart anytime for the full Chart Guide.' },
+    { tab: 'trades', sel: '#ckptOrderType', title: 'Market or Limit + the GRID bot', body: 'Switch to <b>Limit</b> to open the order popup: set a resting price, stack a <b>ladder</b>, or let the <b>⊞ GRID bot</b> build one around market and split your total across the rungs. Seed wallets place the whole grid in one tap; Xaman signs one at a time.' },
     { tab: 'trades', sel: '.ind-chip.scan', title: 'AI Scan', body: 'Tap <b>🧠</b> to run an AI scan of the chart — it pins key events and levels so you catch the story behind the price.' },
     { tab: 'amm', sel: '#poolsSeg', title: '5 · Liquidity Pools', body: 'See <b>your LP positions</b>, let the app <b>find pools</b> for tokens you hold, and deposit / withdraw / fee-vote — all signed by you.' },
-    { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>User Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
-    { center: true, title: 'You’re ready 🚀', body: 'That’s the deck. Replay this anytime from <b>☰ → Tutorial</b>. Now go make some moves, Commander.' }
+    { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
+    { center: true, title: 'You’re ready 🚀', body: 'That’s the deck — including <b>limit orders</b> and the <b>⊞ grid bot</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and read the <b>📖 Owner’s Manual</b> for the deep dive. Now go make some moves, Commander.' }
   ],
   start(opts) { this._firstRun = !!(opts && opts.firstRun); this._active = true; this.i = 0; this._run(); },
   async _run() {
@@ -4718,8 +5016,9 @@ const UI = {
       <h2>MENU</h2>
 
       <div class="menu-sec">Get started</div>
-      ${item('UI.userGuide()', '📘', 'User Guide', 'How everything works, top to bottom')}
+      ${item('UI.userGuide()', '📖', "Owner's Manual", 'Full manual — wallets, trading, limits, grid bot & charts')}
       ${item('Onboard.tour()', '🧭', 'Interactive Tutorial', 'Guided, highlighted walkthrough of every feature')}
+      ${item('UI.chartHelp()', '📈', 'Chart Guide', 'Every chart control & indicator explained')}
       ${item('UI.howToBuy()', '❔', 'How to buy', 'Step-by-step first purchase')}
       ${item("App.go('ai')", '🤖', 'XRPMan Assistant', 'Ask about trading, AMM & safety')}
 
@@ -4758,34 +5057,92 @@ const UI = {
   userGuide() {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2>📘 USER GUIDE</h2>
+      <h2>📖 OWNER'S MANUAL</h2>
+      <p class="note" style="margin:-4px 0 12px">Everything XRPMan Terminal does, top to bottom.</p>
       <div class="guide">
         <h4>🔒 Security &amp; your keys</h4>
-        <p>XRPMan Terminal is <b>self-custody</b>. It never asks for, stores or transmits your seed or private key. Every transaction is signed inside your own wallet (Xaman), where you approve it. The app PIN lock only guards the on-screen app — it never touches wallet secrets.</p>
+        <p>XRPMan Terminal is <b>self-custody</b>. It never asks for, stores or transmits your seed or private key. Every transaction is signed inside your own wallet — with Xaman you approve it there; with an imported seed it’s signed in-memory on this device and never saved. The app PIN lock only guards the on-screen app — it never touches wallet secrets.</p>
 
         <h4>👛 Connect a wallet</h4>
-        <p>Open the <b>Wallet</b> tab → <b>Connect Xaman</b> (recommended — keys stay in your wallet), or <b>Bring Your Own Wallet</b> to sign locally in-memory on this device. <b>Watch</b> mode lets you view any r-address read-only.</p>
+        <p>Open the <b>Wallet</b> tab and pick one: <b>Xaman</b> (recommended — keys stay in your wallet, you approve each transaction there), <b>Bring Your Own Wallet</b> (paste a family seed / 12–24 words to sign locally in-memory — best for placing a whole grid in one shot), or <b>Watch</b> (view any r-address read-only). The wallet pill top-right shows who’s live; the limit popup and every confirm screen tell you which wallet will sign.</p>
 
         <h4>🔎 Discover tokens</h4>
         <p>The <b>Discover</b> tab has two views: <b>Search</b> (type a ticker, name or r-address — $XRPMAN is always featured) and <b>Browse</b> (the full XRPL list with sort, high/low flip and a Verified filter). Tap any token to open its chart.</p>
 
-        <h4>📈 Buy &amp; sell</h4>
-        <p>On the <b>Chart</b> tab use the Buy / Sell toggle, enter an amount, and review the estimate, price impact and minimum-received before you press Trade. Buying a token you don’t hold yet <b>sets its trustline automatically</b> as part of the flow.</p>
+        <h4>📈 Buy &amp; sell (market)</h4>
+        <p>On the <b>Chart</b> tab use the Buy / Sell toggle, enter an amount, and review the estimate, price impact and minimum-received before you press <b>TRADE</b>. A market order fills right now against the pool. Buying a token you don’t hold yet <b>sets its trustline automatically</b> as part of the flow.</p>
+
+        <h4>🎯 Limit orders</h4>
+        <p>Tap <b>Limit</b> (next to Market) to open the limit popup. A limit order is a <b>resting order on the XRPL DEX</b> — it sits until the market reaches your price, then fills <b>at your price or better</b>, with <b>no slippage</b>. Buy limits usually sit <i>below</i> market (buy the dip); sell limits <i>above</i> (take profit).</p>
+        <ol>
+          <li><b>Pick a side</b> — BUY $XRPMAN or SELL $XRPMAN.</li>
+          <li><b>Set a price</b> three ways: tap the big <b>MARKET</b> card to use spot, tap a <b>% chip</b> (−1/−2/−5… for buys, +… for sells) to offset from market, or just type it.</li>
+          <li><b>Amount</b> is in the token; each rung shows its XRP total and <b>% vs market</b>.</li>
+          <li><b>＋ ADD PRICE</b> stacks more orders at different prices (a <b>ladder</b>, up to 8).</li>
+          <li><b>PLACE</b> — your open orders appear below with one-tap <b>✕ cancel</b> (or Cancel all).</li>
+        </ol>
+
+        <h4>⊞ The grid bot</h4>
+        <p>The grid bot builds a whole ladder for you in one tap instead of typing each rung:</p>
+        <ol>
+          <li>Choose a <b>GRID STEP</b> (1% / 2% / 5%) — the spacing between rungs.</li>
+          <li>Optional: type a <b>split total</b> — one amount the bot divides evenly across every rung.</li>
+          <li>Tap <b>⊞ GRID</b> — it lays a price ladder around market (below for buys, above for sells) and fills the amounts. Tweak any rung, then <b>PLACE</b>.</li>
+        </ol>
+        <p><b>Placing many at once:</b> with an <b>imported seed</b> the whole ladder is signed on-device and fired in one tap — no pop-ups. With <b>Xaman</b> each order needs its own approval, so the popup places <b>one at a time</b> (the XRPL <i>Batch</i> upgrade that would bundle them into a single signature isn’t live on mainnet yet).</p>
+
+        <h4>📊 Chart functions</h4>
+        <p>Full breakdown of every chart control is in the <b>📈 Chart Guide</b> (this menu, or the <b>❔</b> on the chart). In short: <b>timeframes</b> 1m→7d, <b>Candle/Line</b>, <b>🧠 AI Scan</b> to pin key events, <b>⚙</b> indicators, <b>⤢</b> reset zoom, <b>⛶</b> pop-out window, and <b>▾</b> for XRP/USD, Price/Mcap and Auto/Log scale.</p>
 
         <h4>🤝 Trustlines</h4>
         <p>A trustline authorises your wallet to hold a token. It’s set for you when you buy, and you can manage it from a token’s <b>Info</b> screen (Add / Remove). To remove a trustline its balance must be 0.</p>
 
-        <h4>📐 Slippage</h4>
-        <p>Slippage is the worst price you’ll accept versus the quote. <b>Auto</b> sits just above live impact; <b>0%</b> fills at quote-or-better; or set your own. The trade sets an on-ledger minimum and fails rather than fill worse.</p>
+        <h4>📐 Slippage (market orders)</h4>
+        <p>Slippage is the worst price you’ll accept versus the quote. <b>Auto</b> sits just above live impact; <b>0%</b> fills at quote-or-better; or set your own. The trade sets an on-ledger minimum and fails rather than fill worse. (Limit orders ignore slippage — they rest at your exact price.)</p>
 
         <h4>💧 Liquidity (AMM)</h4>
         <p>The <b>AMM</b> tab shows the XRP/$XRPMAN pool — reserves, fee, your LP balance and share. You can deposit (two- or one-sided), withdraw, or vote on the fee. Everything is confirmed in your wallet.</p>
 
-        <h4>🔔 Alerts &amp; history</h4>
-        <p>Set price alerts with the 🔔 button. The <b>Orders</b> tab shows trade history.</p>
+        <h4>🔔 Alerts &amp; orders</h4>
+        <p>Set price alerts with the 🔔 button. The <b>Orders</b> tab shows trade history and your open <b>limit orders</b> — and has a <b>＋ Place / ladder</b> button that opens the same grid popup.</p>
       </div>
-      <button class="btn btn-ghost" style="margin-top:12px" onclick="Confirm.close();Onboard.tour()">🧭 Replay the interactive tutorial</button>
-      <button class="btn btn-neon" style="margin-top:8px" onclick="UI.contactSupport()">✉️ Contact Support</button>
+      <button class="btn btn-neon" style="margin-top:12px" onclick="UI.chartHelp()">📈 Open the Chart Guide</button>
+      <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close();Onboard.tour()">🧭 Replay the interactive tutorial</button>
+      <button class="btn btn-ghost" style="margin-top:8px" onclick="UI.contactSupport()">✉️ Contact Support</button>
+    </div></div>`;
+  },
+  chartHelp() {
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>📈 CHART GUIDE</h2>
+      <p class="note" style="margin:-4px 0 12px">What every control on the Chart tab does.</p>
+      <div class="guide">
+        <h4>⏱ Timeframes (1m → 7d)</h4>
+        <p>Each button sets the candle size: <b>1m, 5m, 15m, 1h, 6h, 24h, 7d</b>. Shorter = more detail for scalping; longer = the big-picture trend. The chart auto-fills gaps so thin/new tokens still read as a continuous line, not stranded dots.</p>
+
+        <h4>🕯 Candle vs Line</h4>
+        <p><b>Candle</b> shows open/high/low/close per bar — <span class="up">green</span> means it closed up, <span class="down">red</span> means down. <b>Line</b> is a clean close-only price track. <b>Tap any candle</b> to pin its exact O/H/L/C (handy on a phone with no hover).</p>
+
+        <h4>🧠 AI Scan</h4>
+        <p>Tap <b>🧠</b> to scan real on-ledger history and <b>pin markers</b> on the chart — biggest pump &amp; dump candles, all-time high/low of the scanned range, and whale prints — plus a findings list underneath so you catch the story behind the price.</p>
+
+        <h4>⚙ Indicators</h4>
+        <p>The <b>⚙</b> button toggles overlays (computed from the displayed candles) and lets you keep or clear the 🧠 scan pins. Below the chart, the <b>VOL</b>, <b>RSI</b> and <b>FLOW</b> meters read momentum and buy/sell pressure at a glance.</p>
+
+        <h4>🎯 Crosshair readout</h4>
+        <p>Drag across the chart — the line under it shows the price/value and date at the crosshair, so you can read any point exactly.</p>
+
+        <h4>⤢ Reset zoom &amp; ⛶ pop-out</h4>
+        <p>Pinch / drag to zoom and pan. <b>⤢</b> snaps the view back (re-fits the bars and re-enables auto price-scale). <b>⛶</b> pops the chart into a <b>movable, resizable window</b> that floats over the app so you can watch price while you do other things.</p>
+
+        <h4>▾ More options</h4>
+        <p>The <b>▾</b> row reveals: <b>XRP / USD</b> (price the token in either), <b>Price / Mcap</b> (per-token price or full market cap), and <b>Auto / Log</b> scale (log is great for tokens that have moved orders of magnitude).</p>
+
+        <h4>🟢 Trade right from here</h4>
+        <p>Under the chart sits the <b>Buy/Sell</b> cockpit and the <b>Market / Limit</b> toggle — Limit opens the grid popup. The chart and your orders share one screen so you never lose context.</p>
+      </div>
+      <button class="btn btn-neon" style="margin-top:12px" onclick="UI.userGuide()">📖 Back to the Owner's Manual</button>
+      <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close()">Done</button>
     </div></div>`;
   },
   // Search & Browse now live on the dedicated Discover tab (no more pop-up overlay). These two are
