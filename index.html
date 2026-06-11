@@ -458,16 +458,6 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 @keyframes inflash{0%,100%{border-color:var(--border);box-shadow:none}50%{border-color:var(--neon);box-shadow:0 0 12px var(--neon)}}
 .ckpt-io .fmini input.flash{animation:inflash .5s ease-in-out 2}
 .ckpt-io .getval{background:var(--bg3);border:1px solid var(--neon);border-radius:8px;padding:8px 10px;color:var(--neon);font-size:1.45em;min-height:1em;font-family:'Share Tech Mono',monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 0 8px rgba(0,255,0,.4)}
-/* obvious manual trustline control in the trade cockpit (amber = action needed, distinct from green BUY) */
-.ckpt-trust{margin:4px 0 2px}
-.ckpt-trust.hidden{display:none}
-.ckpt-trust .trust-set{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:42px;background:rgba(255,204,0,.12);border:1px solid #ffcc00;color:#ffcc00;border-radius:10px;font-family:'Orbitron',sans-serif;font-size:.66em;letter-spacing:1px;cursor:pointer;text-shadow:0 0 8px rgba(255,204,0,.4);animation:trustpulse 1.9s ease-in-out infinite}
-.ckpt-trust .trust-set:active{transform:scale(.99)}
-@keyframes trustpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,204,0,0)}50%{box-shadow:0 0 13px 0 rgba(255,204,0,.5)}}
-.ckpt-trust.has .trust-set{display:none}
-.ckpt-trust .trust-ok{display:none;font-size:.64em;color:var(--text-dim);padding:2px 2px 0;letter-spacing:.5px}
-.ckpt-trust .trust-ok a{color:var(--neon);text-decoration:underline}
-.ckpt-trust.has .trust-ok{display:block}
 .ckpt-formrow{display:flex;align-items:center;gap:8px;margin-top:3px}
 .ckpt-formrow .chips{margin:0}
 .impact-mini{font-size:.52em;color:var(--text-dim);margin-left:auto;white-space:nowrap}
@@ -696,11 +686,6 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <label class="fmini">YOU GET<div class="getval" id="estOut">—</div></label>
       <button class="ckpt-exec buy" id="ckptExecBtn" onclick="Cockpit.execute()">TRADE</button>
     </div>
-    <!-- obvious manual trustline control — appears when the connected wallet has no line for this token -->
-    <div id="ckptTrustBar" class="ckpt-trust hidden">
-      <button class="trust-set" onclick="Wallet.addTrustline()">🤝 Set <span id="ckptTrustSym">$XRPMAN</span> trustline first</button>
-      <span class="trust-ok">✓ <span id="ckptTrustSymOk">$XRPMAN</span> trustline active · <a href="#" onclick="Wallet.addTrustline();return false">reset</a></span>
-    </div>
     <label class="fmini limitrow" id="limitPriceWrap" style="display:none">LIMIT PRICE (XRP/<span id="limitSym">XRPMAN</span>)<input id="limitPrice" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
     <div class="ckpt-formrow">
       <div class="seg sm" id="ckptOrderType"><button class="active" onclick="Swap.setOrderType('market')">Market</button><button onclick="Swap.setOrderType('limit')">Limit</button></div>
@@ -869,11 +854,14 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
   <div class="card lockable" data-tour="balances">
     <h3>Balances</h3>
-    <div class="row"><span class="k">XRP</span><span class="v" id="bal_xrp">—</span></div>
+    <div class="row"><span class="k">XRP (total)</span><span class="v" id="bal_xrp">—</span></div>
+    <div class="row"><span class="k">Spendable</span><span class="v" id="bal_xrp_spend" title="What you can actually move — after the XRPL network reserve (1 XRP base + 0.2 per trustline/object)">—</span></div>
+    <div class="row"><span class="k">Reserve held</span><span class="v" id="bal_xrp_resv" title="Locked by the XRPL network: 1 XRP base + 0.2 XRP per trustline/object you own">—</span></div>
     <div class="row"><span class="k" id="bal_token_lbl">$XRPMAN</span><span class="v" id="bal_token">—</span></div>
     <div class="row"><span class="k">LP Tokens</span><span class="v" id="bal_lp">—</span></div>
     <div class="row"><span class="k">Trustline</span><span class="v" id="w_trustline">—</span></div>
-    <p class="note" style="margin-top:8px">Trustlines are managed where you trade — open a token's <b>chart</b> (buying sets the line automatically) or its <b>Token Info</b> screen.</p>
+    <button class="btn btn-neon" id="walletAddTrust" style="display:none;margin-top:10px" onclick="Wallet.addTrustline()">＋ Add Trustline</button>
+    <p class="note" style="margin-top:8px">A <b>trustline</b> lets your wallet hold a token. Buying one sets it automatically — or set it here anytime with the button above (also on a token's <b>Info</b> screen). Needs a little spare XRP for the reserve.</p>
   </div>
 
   <div class="card lockable" id="holdingsCard">
@@ -1135,7 +1123,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.7-xrpman-terminal2-manualtrust';
+const APP_VERSION = 'v1.9.8-xrpman-terminal2-trustline-fix';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1176,6 +1164,22 @@ const $ = id => document.getElementById(id);
 const fmt = (n, d = 4) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
 const short = a => a ? a.slice(0, 5) + '…' + a.slice(-4) : '—';
 const now = () => Date.now();
+// Turn raw XRPL engine result codes into something a trader can act on.
+const txResultMsg = (code) => {
+  if (!code) return 'Transaction failed';
+  const map = {
+    tecPATH_DRY: 'Price moved past your slippage, or liquidity is too thin — try again, raise Max slippage, or use a smaller amount.',
+    tecPATH_PARTIAL: 'Only part of the order could fill within your slippage — raise Max slippage or reduce the amount.',
+    tecUNFUNDED_PAYMENT: 'Not enough spendable XRP after the network reserve — lower the amount or add XRP.',
+    tecUNFUNDED: 'Not enough spendable balance after the network reserve.',
+    tecINSUF_RESERVE_LINE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
+    tecNO_LINE_INSUF_RESERVE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
+    tecNO_PERMISSION: 'The token issuer doesn’t permit this transfer.',
+    tecKILLED: 'Order killed — it couldn’t fill at your price/slippage.',
+    tefPAST_SEQ: 'Out-of-date transaction — refresh and try again.'
+  };
+  return map[code] || ('Ledger result: ' + code);
+};
 // Tokens with at least this many holders/trustlines are treated as "verified" (✔) even when the
 // market-data source hasn't explicitly flagged them — see MarketData._norm.
 const VERIFIED_HOLDER_MIN = 500;
@@ -1285,6 +1289,12 @@ function selectToken(meta) {
   // wipe the previous token's scan so its ATH/ATL pins + Intel don't bleed onto the new token
   Chart._rows = null; try { Chart._clearFindings(); } catch {}
   applyTokenChrome();
+  // the swap estimate ("YOU GET") is token-specific — drop the previous token's number and re-price
+  // for the new token so a stale figure can't linger when you switch charts/tokens.
+  try { if (typeof Swap !== 'undefined') { Swap._lastEst = null; ['estOut', 'estImpact', 'estMin'].forEach(id => { const e = $(id); if (e) e.textContent = '—'; }); const er = $('estRoute'); if (er) er.textContent = '—'; Swap.estimate(); } } catch {}
+  // Trustline + token balance are PER-TOKEN and belong to the OLD token — clear them and re-check for the
+  // NEW token, so a buy correctly prompts to set its trustline (and the Add/Fix buttons show, not hide).
+  try { if (typeof Wallet !== 'undefined' && Wallet.addr) { Wallet._hasTrust = false; Wallet._tokBal = null; Wallet._trustNoRipple = null; Wallet._applyTrustlineUI(); Wallet.refreshTrustline(); } } catch {}
   App.refreshHeaderPrice();
   App.refreshHeaderChange();
 
@@ -2781,7 +2791,7 @@ const Xaman = {
     return r.json();
   },
 
-  async signAndWait(txjson, { cid, label } = {}) {
+  async signAndWait(txjson, { cid, label, noVerify } = {}) {
     const p = await this.create(txjson, { cid, label });
     this.showOverlay(p, label || txjson.TransactionType);
     const setWait = t => { const el = $('xWait'); if (el) el.textContent = t; };
@@ -2860,7 +2870,7 @@ const Xaman = {
       // Don't block the UI on ledger confirmation — the tx is already signed and submitted. Verify
       // in the background; verifyLedger() toasts "Confirmed on ledger ✔" once it validates. This is
       // the difference between the app feeling instant and appearing to hang ~15s after you approve.
-      if (result.txid) this.verifyLedger(result.txid).catch(() => {});
+      if (result.txid && !noVerify) this.verifyLedger(result.txid).catch(() => {});
       this.clearPending(p.cid);   // clear on any signed result — SignIn has no txid
     } else if (result.rejected) {
       this.clearPending(p.cid);
@@ -2874,7 +2884,7 @@ const Xaman = {
         const r = await XRPL.req({ command: 'tx', transaction: txid });
         if (r.result && r.result.validated) {
           const ok = r.result.meta?.TransactionResult === 'tesSUCCESS';
-          toast(ok ? 'Confirmed on ledger ✔' : ('Ledger result: ' + r.result.meta?.TransactionResult), ok ? 'ok' : 'err', 3500);
+          toast(ok ? 'Confirmed on ledger ✔' : txResultMsg(r.result.meta?.TransactionResult), ok ? 'ok' : 'err', ok ? 3500 : 6000);
           return ok;
         }
       } catch {}
@@ -3074,7 +3084,8 @@ const LocalAdapter = {
   isConnected() { return !!this.wallet; },
   getNetwork() { return 'mainnet'; },
   async disconnect() { this.clear(); },
-  async signAndSubmit(txjson, { label } = {}) {
+  async signAndSubmit(txjson, opts = {}) {
+    const quiet = !!opts.noVerify;
     if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
     if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
     const tx = { ...txjson };
@@ -3088,8 +3099,8 @@ const LocalAdapter = {
       const r = res && res.result;
       const code = r && r.meta && r.meta.TransactionResult;
       const hash = (r && r.hash) || (signed && signed.hash);
-      if (code === 'tesSUCCESS') { toast('Submitted ✓ ' + short(hash), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); return { signed: true, txid: hash, verified: true }; }
-      DBG.warn('Local tx result:', code || '(none)'); toast('Tx failed: ' + (code || 'no result'), 'err', 5000); return { signed: false, txid: hash };
+      if (code === 'tesSUCCESS') { if (!quiet) { toast('Submitted ✓ ' + short(hash), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); } return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' }; }
+      DBG.warn('Local tx result:', code || '(none)'); if (!quiet) toast(txResultMsg(code), 'err', 6000); return { signed: false, txid: hash, code };
     } catch (e) { DBG.error('Local sign/submit failed:', e && e.message); toast('Sign failed: ' + (e && e.message), 'err', 5000); return { signed: false }; }
   }
 };
@@ -3244,9 +3255,12 @@ const Wallet = {
       // only show a placeholder if we have never loaded a balance yet.
       if (info) {
         this._xrpBal = Number(info.Balance) / 1e6;
+        this._ownerCount = Number(info.OwnerCount) || 0;
         $('bal_xrp').textContent = fmt(this._xrpBal, 6) + ' XRP';
+        this._renderReserve();
       } else if (unfunded) {
-        this._xrpBal = 0; $('bal_xrp').textContent = '0 XRP (unfunded)';
+        this._xrpBal = 0; this._ownerCount = 0; $('bal_xrp').textContent = '0 XRP (unfunded)';
+        this._renderReserve();
         DBG.info('Wallet.refresh: account is unfunded (no XRP reserve yet) —', this.addr);
       } else if (this._xrpBal == null) {
         $('bal_xrp').textContent = 'Loading…';
@@ -3259,9 +3273,12 @@ const Wallet = {
         const code = curCode(TK().currency);
         const tl = lines.find(l => l.currency === code && l.account === TK().issuer);
         $('bal_token').textContent = tl ? fmt(Number(tl.balance), 4) + ' ' + TKSYM() : '0 ' + TKSYM();
-        $('w_trustline').textContent = tl ? 'Active (limit ' + fmt(Number(tl.limit), 0) + ')' : 'None';
         this._tokBal = tl ? Number(tl.balance) : 0;
         this._hasTrust = !!tl;            // true presence of the trustline (not just "balance known")
+        this._trustNoRipple = tl ? !!tl.no_ripple : null;   // true = rippling disabled (exactly like Xaman)
+        $('w_trustline').textContent = tl
+          ? ('Active' + (this._trustNoRipple ? '' : ' · rippling ON — tap Fix'))
+          : 'None';
         this._applyTrustlineUI();
 
         let lpBal = '0';
@@ -3321,37 +3338,97 @@ const Wallet = {
     }).join('');
   },
   hasTrustline() { return !!this._hasTrust; },
+  // Authoritative, current-token trustline lookup (account_lines). Used right before a buy because
+  // _hasTrust can be stale just after a token switch — which would skip the "set trustline" step and make
+  // the buy dry-fail with tecPATH_DRY (mis-read as slippage). Updates the cached flags + buttons.
+  async refreshTrustline() {
+    if (!this.addr) return false;
+    try {
+      const r = await XRPL.req({ command: 'account_lines', account: this.addr, ledger_index: 'validated', limit: 400 });
+      const codeC = curCode(TK().currency);
+      const tl = ((r && r.result && r.result.lines) || []).find(l => l.currency === codeC && l.account === TK().issuer);
+      this._hasTrust = !!tl;
+      this._trustNoRipple = tl ? !!tl.no_ripple : null;
+      this._tokBal = tl ? Number(tl.balance) : 0;
+      this._applyTrustlineUI();
+    } catch (e) { try { DBG.warn('refreshTrustline: ' + (e && e.message)); } catch {} }
+    return this._hasTrust;
+  },
   // Trustline management lives on the Token Info screen (and the chart's buy flow), not the wallet
   // tab. Show "Add" when there's no line, "Remove" once it's active — so it never reads stale.
-  _applyTrustlineUI() {
-    const has = !!this._hasTrust;
-    const add = $('infoAddTrust'), rem = $('infoRemoveTrust');
-    if (add) add.style.display = has ? 'none' : '';
-    if (rem) rem.style.display = has ? '' : 'none';
-    // Cockpit: show the obvious manual "Set trustline" button whenever a signing wallet is connected
-    // but missing the line for this token — so a missed auto-trust is one tap to fix.
-    const bar = $('ckptTrustBar');
-    if (bar) {
-      const canSign = !!this.addr && this.walletType !== 'watch';
-      bar.classList.toggle('hidden', !canSign);
-      bar.classList.toggle('has', has);
-      const a = $('ckptTrustSym'), b = $('ckptTrustSymOk'); if (a) a.textContent = TKSYM(); if (b) b.textContent = TKSYM();
+  // XRPL locks a reserve you can't spend: a base + a per-object amount for every trustline/offer you own.
+  // Mainnet values today; update here if the network reserve changes.
+  // Poll a submitted tx until it validates; returns the engine result code (tesSUCCESS / tecPATH_DRY / …)
+  // or null if it can't be confirmed in time. Lets the swap loop learn a Xaman tx's on-ledger outcome.
+  async resultCode(txid) {
+    if (!txid) return null;
+    for (let i = 0; i < 8; i++) {
+      try { const r = await XRPL.req({ command: 'tx', transaction: txid });
+        if (r && r.result && r.result.validated) return (r.result.meta && r.result.meta.TransactionResult) || null; } catch {}
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    return null;
+  },
+  // tfSetNoRipple (0x00020000) — disables rippling on a trustline. This is EXACTLY the flag Xaman sets on
+  // every trustline it creates, so a line added or fixed here is identical in type to a Xaman one.
+  TF_SET_NORIPPLE: 0x00020000,
+  RESERVE_BASE: 1, RESERVE_OWNER: 0.2,
+  reserveXRP() { return this.RESERVE_BASE + this.RESERVE_OWNER * (this._ownerCount || 0); },
+  // Actually-movable XRP: balance minus the locked reserve, minus a small cushion for the network fee.
+  spendableXRP() { return Math.max(0, (this._xrpBal || 0) - this.reserveXRP() - 0.5); },
+  _renderReserve() {
+    const sp = $('bal_xrp_spend'), rv = $('bal_xrp_resv');
+    if (sp) sp.textContent = (this._xrpBal == null) ? '—' : fmt(this.spendableXRP(), 6) + ' XRP';
+    if (rv) {
+      const oc = this._ownerCount || 0;
+      rv.textContent = (this._xrpBal == null) ? '—'
+        : fmt(this.reserveXRP(), 1) + ' XRP' + (oc ? ' · ' + oc + ' object' + (oc === 1 ? '' : 's') : '');
     }
   },
-  async addTrustline() {
-    if (!this.addr) { toast('Connect wallet first', 'work'); return; }
+  _applyTrustlineUI() {
+    const has = !!this._hasTrust;
+    const ripplingOn = has && this._trustNoRipple === false;   // line exists but rippling NOT disabled (≠ Xaman)
+    const add = $('infoAddTrust'), rem = $('infoRemoveTrust');
+    // Info screen: "Add" when there's no line, or "Fix" when a line still has rippling enabled.
+    if (add) { add.style.display = (!has || ripplingOn) ? '' : 'none'; add.textContent = ripplingOn ? 'Fix trustline (disable rippling)' : 'Add Trustline'; }
+    if (rem) rem.style.display = has ? '' : 'none';
+    // Prominent manual control on the Wallet tab — add when missing, or one-tap FIX when an existing line
+    // has rippling on (Xaman disables it by default; this repairs the line so it matches exactly).
+    const wb = $('walletAddTrust');
+    if (wb) {
+      const canSign = this.addr && this.walletType !== 'watch';
+      wb.style.display = (canSign && (!has || ripplingOn)) ? '' : 'none';
+      try { wb.textContent = ripplingOn ? ('⚠ Fix ' + TKSYM() + ' trustline (match Xaman)') : ('＋ Add ' + TKSYM() + ' Trustline'); } catch {}
+    }
+  },
+  // Submit the TrustSet with no extra confirm UI, then poll until the line is actually live on-ledger
+  // (validation lags a few seconds, especially via Xaman) so a buy can safely follow it. Returns true
+  // once the trustline is present. Used by both the manual button and the streamlined buy flow.
+  async submitTrustline() {
+    if (!this.addr || this.walletType === 'watch') return false;
     const tx = {
       TransactionType: 'TrustSet', Account: this.addr,
       LimitAmount: { currency: curCode(TK().currency), issuer: TK().issuer, value: '1000000000' },
-      Flags: 131072
+      Flags: this.TF_SET_NORIPPLE   // tfSetNoRipple — identical to the trustline Xaman creates by default
     };
-    Confirm.show('Add Trustline', [
-      ['Action', 'Set trustline'], ['Token', TKSYM()],
-      ['Issuer', TK().issuer], ['Limit', '1,000,000,000']
+    const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('trust'), label: 'Set Trustline' });
+    if (!res || !res.signed) return false;
+    // Wait until the line is live AND rippling is confirmed OFF (covers both a fresh add and a fix).
+    for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 1500)); try { await this.refresh(); } catch {} if (this._hasTrust && this._trustNoRipple === true) return true; }
+    return this._hasTrust;
+  },
+  async addTrustline() {
+    if (!this.addr) { toast('Connect wallet first', 'work'); App.go('wallet'); return; }
+    if (this.walletType === 'watch') { toast('Watch-only wallet can’t sign — connect Xaman or load a seed', 'work'); return; }
+    const fixing = this._hasTrust && this._trustNoRipple === false;
+    Confirm.show(fixing ? 'Fix Trustline' : 'Add Trustline', [
+      ['Action', fixing ? 'Disable rippling (match Xaman)' : 'Set trustline'], ['Token', TKSYM()],
+      ['Issuer', short(TK().issuer)], ['Limit', '1,000,000,000'],
+      ['Flag', 'NoRipple — same as Xaman’s default'],
+      ['Note', fixing ? 'Re-signs the line with rippling OFF' : 'Locks a small XRP reserve while the line exists']
     ], async () => {
-      const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('trust'), label: 'Add Trustline' });
-      // ledger validation can lag the signature — re-check a few times so the line reliably shows as active
-      if (res.signed) { toast('Trustline submitted ✓', 'ok'); [2500, 6000, 11000].forEach(ms => setTimeout(() => this.refresh(), ms)); }
+      const ok = await this.submitTrustline();
+      toast(ok ? (TKSYM() + (fixing ? ' trustline fixed ✓ (rippling off)' : ' trustline active ✓')) : 'Submitted — may take a few seconds to show', ok ? 'ok' : 'work', 3500);
     });
   },
   async removeTrustline() {
@@ -3359,7 +3436,7 @@ const Wallet = {
     const tx = {
       TransactionType: 'TrustSet', Account: this.addr,
       LimitAmount: { currency: curCode(TK().currency), issuer: TK().issuer, value: '0' },
-      Flags: 131072
+      Flags: this.TF_SET_NORIPPLE
     };
     Confirm.show('Remove Trustline', [
       ['Action', 'Remove trustline (set limit 0)'], ['Token', TKSYM()], ['Issuer', TK().issuer],
@@ -3695,12 +3772,127 @@ const Swap = {
   onDir() { this.setMode($('swapDir').value); },
   // The slippage actually applied. Auto derives a tight value just above the live price impact so
   // orders fill without leaving a wide arbitrage/sandwich window; manual presets/custom win when set.
+  // Execution model: ALWAYS try 0% (exact-or-better) first — for a quiet/no-volume token the estimate is
+  // exactly fillable, so it lands at zero slippage. Only if the ledger rejects it do we nudge up in small
+  // 0.25% steps, up to a MAX (the user's setting, or a smart value read from the chart). If even the max
+  // won't fill, we ask the user (cancel / retry / go higher) — never a silent dead-end. The XRP spent on a
+  // BUY is capped by SendMax regardless of the rung, so a higher rung only lowers the min tokens accepted.
+  SLIP_STEP: 0.25, SLIP_SMART_MAX: 5, SLIP_HARD_MAX: 15, _busy: false,
+  _slipLadder(cap) {
+    cap = Math.max(0, Number(cap) || 0);
+    if (cap === 0) return [0];
+    const maxRungs = 13;
+    const step = Math.max(this.SLIP_STEP, Math.ceil((cap / (maxRungs - 1)) * 100) / 100);
+    const rungs = [0];
+    let v = 0;
+    while (v < cap - 1e-9 && rungs.length < maxRungs) { v = Math.min(cap, Math.round((v + step) * 100) / 100); rungs.push(v); }
+    return rungs;
+  },
+  _isSlipFail(code) { return code === 'tecPATH_DRY' || code === 'tecPATH_PARTIAL' || code === 'tecKILLED'; },
+  _fmtSlip(s) { return fmt(s, s < 1 ? 2 : 1) + '%'; },
+  // Outer driver: run the 0→cap ladder; if it can't fill, ask the user, then maybe retry / go higher.
+  async _runMarket(ctx) {
+    const { mode, sym, build } = ctx;
+    let cap = ctx.cap;
+    try { Confirm.close(); } catch {}        // dismiss the sheet so the app stays responsive while it tries
+    this._busy = true;
+    try {
+      while (true) {
+        const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build });
+        if (outcome.done) return;                               // filled, rejected, or a non-slippage error
+        const choice = await this._askEscalate(cap, mode, sym);  // ladder exhausted, still too tight
+        if (choice === 'cancel') { toast('Order cancelled — nothing was sent', 'work', 3000); return; }
+        if (choice === 'higher') cap = Math.min(this.SLIP_HARD_MAX, Math.round((cap + 2) * 100) / 100);
+        // 'retry' keeps the same cap; both loop again against a fresh pool
+      }
+    } finally { this._busy = false; }
+  },
+  // Walk the rungs low→high, re-pricing on a fresh pool each time. Returns { done } — done=false only when
+  // every rung was rejected for being too tight, so the caller can ask the user what to do next.
+  async _tryLadder(rungs, { mode, sym, build }) {
+    const f = (s) => this._fmtSlip(s);
+    for (let i = 0; i < rungs.length; i++) {
+      const slip = rungs[i];
+      try { await Data.getPool(true); } catch {}
+      await this.estimate();
+      const est = this._lastEst;
+      if (!est) { toast('No liquidity right now — try again in a moment', 'err'); return { done: true }; }
+      toast(i === 0 ? ('Placing ' + mode + ' at ' + (slip === 0 ? '0% (exact)…' : f(slip) + '…'))
+                    : ('Too low at ' + f(rungs[i - 1]) + ' — nudging to ' + f(slip) + '…'), 'work', 2400);
+      const res = await Wallet.signAndSubmit(build(est, slip), { cid: Xaman.newCid(mode), label: (mode === 'buy' ? 'Buy ' : 'Sell ') + sym + (slip > 0 ? (' @' + f(slip)) : ' (exact)'), noVerify: true });
+      if (!res.signed && !res.code) return { done: true };       // rejected / sign error — already messaged
+      let code = res.code || null;
+      if (!code && res.txid) { toast('Submitted ✔ — confirming on ledger…', 'ok', 2200); code = await Wallet.resultCode(res.txid); }
+      if (code === 'tesSUCCESS' || (res.signed && code == null)) {
+        toast(code ? ('Filled ✔ at ' + (slip === 0 ? '0% (exact)' : f(slip)) + ' slippage') : 'Submitted ✔ — confirming on ledger…', 'ok', 3500);
+        try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
+        setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 4000);
+        return { done: true };
+      }
+      if (this._isSlipFail(code)) {
+        // A buy with no trustline ALSO dry-fails with tecPATH_DRY — re-check on the first miss so we don't
+        // mistake a missing trustline for slippage and waste attempts climbing.
+        if (mode === 'buy' && i === 0) {
+          try { await Wallet.refreshTrustline(); } catch {}
+          if (!Wallet.hasTrustline()) { toast('No ' + sym + ' trustline yet — tap Buy to set it first.', 'work', 5000); return { done: true }; }
+        }
+        continue;                                                 // genuinely too tight → next rung up
+      }
+      toast(txResultMsg(code), 'err', 6000);                      // a real error (funds/permission/…) → stop
+      return { done: true };
+    }
+    return { done: false };                                       // exhausted the ladder, still too tight
+  },
+  // Hand control back to the user when 0→cap couldn't fill, instead of silently failing.
+  _askEscalate(cap, mode, sym) {
+    return new Promise((resolve) => {
+      const f = (s) => this._fmtSlip(s);
+      const higher = Math.min(this.SLIP_HARD_MAX, Math.round((cap + 2) * 100) / 100);
+      $('overlayRoot').innerHTML = '<div class="overlay"><div class="sheet">'
+        + '<h2>Couldn’t fill yet</h2>'
+        + '<p class="note" style="text-align:center;margin:10px 0">Tried from <b>0%</b> up to <b>' + f(cap) + '</b> and your ' + mode + ' of ' + sym + ' wouldn’t go through right now — usually a fast-moving price or thin liquidity. What next?</p>'
+        + '<button class="btn btn-buy" id="escHigher">Go higher — try up to ' + f(higher) + '</button>'
+        + '<button class="btn btn-neon" id="escRetry" style="margin-top:8px">Try again (0–' + f(cap) + ')</button>'
+        + '<button class="btn btn-ghost" id="escCancel" style="margin-top:8px">Cancel</button>'
+        + '</div></div>';
+      const done = (v) => { try { $('overlayRoot').innerHTML = ''; } catch {} resolve(v); };
+      $('escHigher').onclick = () => done('higher');
+      $('escRetry').onclick = () => done('retry');
+      $('escCancel').onclick = () => done('cancel');
+    });
+  },
   effSlip() {
     if (this.slipAuto) {
+      // No padding: start at roughly the live impact (rounded up to 0.25%, floor 0.5%) and actually try —
+      // escalation nudges it up in small steps only if the ledger says it was too low.
       const imp = Math.abs(this._lastImpact || 0);
-      return Math.min(8, Math.max(0.5, Math.ceil((imp + 0.4) * 10) / 10));
+      return Math.min(5, Math.max(0.5, Math.ceil(imp * 4) / 4));
     }
     return Math.max(0, this.slip || 0);
+  },
+  // The MAX slippage we'll escalate to. Manual = exactly what the user picked (their ceiling). Auto = a
+  // smart value read from the chart: a quiet/flat token needs almost none, a fast-moving one needs more.
+  _orderCap() { return this.slipAuto ? this._smartCap() : Math.max(0, this.slip || 0); },
+  _smartCap() {
+    let rows = (typeof Chart !== 'undefined' && Array.isArray(Chart._rows)) ? Chart._rows : null;
+    if ((!rows || rows.length < 3) && typeof Data !== 'undefined' && Data.ohlcCache) {
+      const c = Data.ohlcCache[(typeof Chart !== 'undefined' && Chart.tf)] || Object.values(Data.ohlcCache)[0];
+      rows = c && c.data;
+    }
+    const impact = Math.abs(this._lastImpact || 0);
+    if (!rows || rows.length < 3) return Math.min(this.SLIP_SMART_MAX, Math.max(0.5, Math.ceil(impact * 4) / 4));
+    const recent = rows.slice(-24);
+    let sum = 0, n = 0;
+    for (const r of recent) {
+      const close = +r.close, hi = +r.high, lo = +r.low;
+      if (close > 0 && hi >= lo) { sum += (hi - lo) / close; n++; }
+    }
+    const avgRangePct = n ? (sum / n) * 100 : 0;                        // typical bar swing, % of price
+    const first = +recent[0].close, last = +recent[recent.length - 1].close;
+    const driftPerBar = (first > 0 ? Math.abs(last - first) / first * 100 : 0) / recent.length;
+    const vol = Math.max(avgRangePct, driftPerBar);                    // volatility proxy from the chart
+    let cap = Math.max(0.5, vol * 0.6 + impact);                       // cover normal swing + this trade's impact
+    return Math.min(this.SLIP_SMART_MAX, Math.ceil(cap * 4) / 4);      // round up to 0.25, clamp to the smart ceiling
   },
   setSlip(s) {
     if (s === 'auto') { this.slipAuto = true; }
@@ -3737,11 +3929,10 @@ const Swap = {
     if (!Wallet.addr) { toast('Connect wallet first', 'work'); return; }
     let amt;
     if (this.mode === 'buy') {
-      const bal = Wallet._xrpBal || 0;
-      const spendable = Math.max(0, bal - this.XRP_BUFFER);
+      const spendable = Wallet.spendableXRP();
       amt = spendable * (p / 100);
       amt = Math.floor(amt * 1e6) / 1e6;
-      if (p === 100 && spendable <= 0) toast('Balance below the ~' + this.XRP_BUFFER + ' XRP reserve buffer', 'work');
+      if (p === 100 && spendable <= 0) toast('All your XRP is locked in the network reserve (1 + 0.2 per trustline) — add more XRP to trade', 'work', 4500);
     } else {
       const bal = Wallet._tokBal || 0;
       amt = bal * (p / 100);
@@ -3802,18 +3993,35 @@ const Swap = {
     this._syncSlipUI();
   },
   async confirm() {
+    if (this._busy) { toast('An order is already going through — hang tight…', 'work'); return; }
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
     if (!Wallet.addr) { toast('Connect wallet first', 'work'); App.go('wallet'); return; }
     const amt = Number($('amtInput').value);
     if (!amt || amt <= 0) { toast('Enter an amount', 'work'); return; }
 
+    // _hasTrust can be stale right after a token switch — confirm THIS token's trustline from the ledger
+    // before deciding, so we never skip the "set trustline" step (which makes a buy dry-fail / loop).
+    if (Wallet.addr && this.mode === 'buy') { try { await Wallet.refreshTrustline(); } catch {} }
     if (this.mode === 'buy' && !Wallet.hasTrustline()) {
-      Confirm.show('Trustline needed', [
+      if (Wallet.walletType === 'watch') { toast('Watch-only wallet can’t sign — connect Xaman or load a seed', 'work'); App.go('wallet'); return; }
+      // One trustline confirm, then the buy re-opens itself the moment the line is live — no second
+      // "tap Buy", and no loop if the wallet hadn't refreshed yet.
+      Confirm.show('Set trustline, then buy', [
+        ['Step 1 of 2', 'Set your ' + TKSYM() + ' trustline'],
+        ['Step 2', 'Your buy opens automatically once it’s live'],
         ['Token', TKSYM()], ['Issuer', short(TK().issuer)],
-        ['Why', 'You need a trustline to ' + TKSYM() + ' before it can land in your wallet.']
-      ], async () => { await Wallet.addTrustline(); });
+        ['Why', 'A trustline lets your wallet hold ' + TKSYM() + ' — needs a little spare XRP for the reserve.']
+      ], async () => {
+        const ok = await Wallet.submitTrustline();
+        if (ok) { toast(TKSYM() + ' trustline active ✓ — opening your buy', 'ok'); setTimeout(() => Swap.confirm(), 450); }
+        else { toast('Trustline not confirmed yet — tap Buy again in a moment', 'work', 4500); }
+      });
       return;
     }
+    // Refresh the pool snapshot right before sizing the order, so a stale price (e.g. after the
+    // trustline step or a slow confirm) can't push the real fill past your slippage and dry the
+    // path (tecPATH_DRY).
+    try { if (this.otype !== 'limit') await Data.getPool(true); } catch {}
     await this.estimate();
     const est = this._lastEst; if (!est) { toast('No estimate available (no liquidity for this token)', 'err'); return; }
     const code = curCode(TK().currency), iss = TK().issuer;
@@ -3835,38 +4043,46 @@ const Swap = {
         ['Type', 'Resting offer — fills at your price or better'],
         ['Issuer', short(iss)], ['Currency', sym]
       ];
-    } else if (this.mode === 'buy') {
-      const minOut = est.out * (1 - slipF);
-      const maxIn = amt;
-      tx = {
-        TransactionType: 'Payment', Account: Wallet.addr, Destination: Wallet.addr,
-        Amount: { currency: code, issuer: iss, value: tokPrec(est.out) },
-        DeliverMin: { currency: code, issuer: iss, value: tokPrec(minOut) },
-        SendMax: xrpl.xrpToDrops(String(Math.ceil(maxIn * 1e6) / 1e6)),
-        Flags: 131072
-      };
-      lines = [
-        ['Action', 'BUY ' + sym], ['Pay (max)', fmt(amt, 6) + ' XRP'],
-        ['Receive (est)', fmt(est.out, 4) + ' ' + sym], ['Min received', fmt(minOut, 4) + ' ' + sym],
-        ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', fmt(effSlip, effSlip < 1 ? 2 : 1) + '%' + (this.slipAuto ? ' (auto)' : '')],
-        ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—']
-      ];
     } else {
-      if (!Wallet.hasTrustline() || (Wallet._tokBal || 0) < amt) { toast('Insufficient ' + sym + ' balance / no trustline', 'err'); return; }
-      const minOut = est.out * (1 - slipF);
-      tx = {
-        TransactionType: 'Payment', Account: Wallet.addr, Destination: Wallet.addr,
-        Amount: xrpl.xrpToDrops(String(Math.floor(est.out * 1e6) / 1e6)),
-        DeliverMin: xrpl.xrpToDrops(String(Math.floor(minOut * 1e6) / 1e6)),
-        SendMax: { currency: code, issuer: iss, value: tokPrec(amt) },
-        Flags: 131072
+      // ── market order: try 0% first, escalate to the cap, then ask the user if it still won't fill ──
+      if (this.mode === 'sell' && (!Wallet.hasTrustline() || (Wallet._tokBal || 0) < amt)) { toast('Insufficient ' + sym + ' balance / no trustline', 'err'); return; }
+      const cap = this._orderCap();
+      const build = (e, slip) => {
+        const sf = slip / 100;
+        if (this.mode === 'buy') {
+          return {
+            TransactionType: 'Payment', Account: Wallet.addr, Destination: Wallet.addr,
+            Amount: { currency: code, issuer: iss, value: tokPrec(e.out) },
+            DeliverMin: { currency: code, issuer: iss, value: tokPrec(e.out * (1 - sf)) },
+            SendMax: xrpl.xrpToDrops(String(Math.ceil(amt * 1e6) / 1e6)),
+            Flags: 131072
+          };
+        }
+        return {
+          TransactionType: 'Payment', Account: Wallet.addr, Destination: Wallet.addr,
+          Amount: xrpl.xrpToDrops(String(Math.floor(e.out * 1e6) / 1e6)),
+          DeliverMin: xrpl.xrpToDrops(String(Math.floor(e.out * (1 - sf) * 1e6) / 1e6)),
+          SendMax: { currency: code, issuer: iss, value: tokPrec(amt) },
+          Flags: 131072
+        };
       };
-      lines = [
-        ['Action', 'SELL ' + sym], ['Pay', fmt(amt, 4) + ' ' + sym],
-        ['Receive (est)', fmt(est.out, 6) + ' XRP'], ['Min received', fmt(minOut, 6) + ' XRP'],
-        ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', fmt(effSlip, effSlip < 1 ? 2 : 1) + '%' + (this.slipAuto ? ' (auto)' : '')],
-        ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—']
-      ];
+      const minOut0 = est.out * (1 - cap / 100);
+      const slipLine = cap === 0 ? '0% — exact or better only'
+        : 'tries 0% first → up to ' + fmt(cap, cap < 1 ? 2 : 1) + '% max' + (this.slipAuto ? ' (smart, from chart)' : '');
+      lines = this.mode === 'buy'
+        ? [ ['Action', 'BUY ' + sym], ['Pay (max)', fmt(amt, 6) + ' XRP'],
+            ['Receive (est)', fmt(est.out, 4) + ' ' + sym], ['Min received', '≥ ' + fmt(minOut0, 4) + ' ' + sym],
+            ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', slipLine],
+            ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—'] ]
+        : [ ['Action', 'SELL ' + sym], ['Pay', fmt(amt, 4) + ' ' + sym],
+            ['Receive (est)', fmt(est.out, 6) + ' XRP'], ['Min received', '≥ ' + fmt(minOut0, 6) + ' XRP'],
+            ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', slipLine],
+            ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—'] ];
+      try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
+      Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
+        await this._runMarket({ cap, mode: this.mode, sym, build });
+      });
+      return;
     }
     try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
     Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
@@ -4368,7 +4584,7 @@ const AMM = {
     const pool = await Data.getPool(); if (!pool) { toast('No pool', 'err'); return; }
     const m = $('depMode').value;
     const ratio = pool.tok / pool.xrp;
-    const xrpSpend = Math.max(0, (Wallet._xrpBal || 0) - Swap.XRP_BUFFER);
+    const xrpSpend = Wallet.spendableXRP();
     const tokBal = Wallet._tokBal || 0;
     const f = p / 100;
     if (m === 'xrp') {
