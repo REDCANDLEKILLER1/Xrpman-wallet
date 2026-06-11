@@ -458,6 +458,16 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 @keyframes inflash{0%,100%{border-color:var(--border);box-shadow:none}50%{border-color:var(--neon);box-shadow:0 0 12px var(--neon)}}
 .ckpt-io .fmini input.flash{animation:inflash .5s ease-in-out 2}
 .ckpt-io .getval{background:var(--bg3);border:1px solid var(--neon);border-radius:8px;padding:8px 10px;color:var(--neon);font-size:1.45em;min-height:1em;font-family:'Share Tech Mono',monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 0 8px rgba(0,255,0,.4)}
+/* obvious manual trustline control in the trade cockpit (amber = action needed, distinct from green BUY) */
+.ckpt-trust{margin:4px 0 2px}
+.ckpt-trust.hidden{display:none}
+.ckpt-trust .trust-set{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:42px;background:rgba(255,204,0,.12);border:1px solid #ffcc00;color:#ffcc00;border-radius:10px;font-family:'Orbitron',sans-serif;font-size:.66em;letter-spacing:1px;cursor:pointer;text-shadow:0 0 8px rgba(255,204,0,.4);animation:trustpulse 1.9s ease-in-out infinite}
+.ckpt-trust .trust-set:active{transform:scale(.99)}
+@keyframes trustpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,204,0,0)}50%{box-shadow:0 0 13px 0 rgba(255,204,0,.5)}}
+.ckpt-trust.has .trust-set{display:none}
+.ckpt-trust .trust-ok{display:none;font-size:.64em;color:var(--text-dim);padding:2px 2px 0;letter-spacing:.5px}
+.ckpt-trust .trust-ok a{color:var(--neon);text-decoration:underline}
+.ckpt-trust.has .trust-ok{display:block}
 .ckpt-formrow{display:flex;align-items:center;gap:8px;margin-top:3px}
 .ckpt-formrow .chips{margin:0}
 .impact-mini{font-size:.52em;color:var(--text-dim);margin-left:auto;white-space:nowrap}
@@ -685,6 +695,11 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <label class="fmini">YOU PAY (<span id="payCur">XRP</span>)<input id="amtInput" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
       <label class="fmini">YOU GET<div class="getval" id="estOut">—</div></label>
       <button class="ckpt-exec buy" id="ckptExecBtn" onclick="Cockpit.execute()">TRADE</button>
+    </div>
+    <!-- obvious manual trustline control — appears when the connected wallet has no line for this token -->
+    <div id="ckptTrustBar" class="ckpt-trust hidden">
+      <button class="trust-set" onclick="Wallet.addTrustline()">🤝 Set <span id="ckptTrustSym">$XRPMAN</span> trustline first</button>
+      <span class="trust-ok">✓ <span id="ckptTrustSymOk">$XRPMAN</span> trustline active · <a href="#" onclick="Wallet.addTrustline();return false">reset</a></span>
     </div>
     <label class="fmini limitrow" id="limitPriceWrap" style="display:none">LIMIT PRICE (XRP/<span id="limitSym">XRPMAN</span>)<input id="limitPrice" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
     <div class="ckpt-formrow">
@@ -1120,7 +1135,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.6-xrpman-terminal2-limit-grid';
+const APP_VERSION = 'v1.9.7-xrpman-terminal2-manualtrust';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3313,6 +3328,15 @@ const Wallet = {
     const add = $('infoAddTrust'), rem = $('infoRemoveTrust');
     if (add) add.style.display = has ? 'none' : '';
     if (rem) rem.style.display = has ? '' : 'none';
+    // Cockpit: show the obvious manual "Set trustline" button whenever a signing wallet is connected
+    // but missing the line for this token — so a missed auto-trust is one tap to fix.
+    const bar = $('ckptTrustBar');
+    if (bar) {
+      const canSign = !!this.addr && this.walletType !== 'watch';
+      bar.classList.toggle('hidden', !canSign);
+      bar.classList.toggle('has', has);
+      const a = $('ckptTrustSym'), b = $('ckptTrustSymOk'); if (a) a.textContent = TKSYM(); if (b) b.textContent = TKSYM();
+    }
   },
   async addTrustline() {
     if (!this.addr) { toast('Connect wallet first', 'work'); return; }
@@ -3326,7 +3350,8 @@ const Wallet = {
       ['Issuer', TK().issuer], ['Limit', '1,000,000,000']
     ], async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('trust'), label: 'Add Trustline' });
-      if (res.signed) { toast('Trustline submitted', 'ok'); setTimeout(() => this.refresh(), 3000); }
+      // ledger validation can lag the signature — re-check a few times so the line reliably shows as active
+      if (res.signed) { toast('Trustline submitted ✓', 'ok'); [2500, 6000, 11000].forEach(ms => setTimeout(() => this.refresh(), ms)); }
     });
   },
   async removeTrustline() {
