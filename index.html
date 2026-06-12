@@ -345,7 +345,7 @@ body.cockpit #xrpman-strip{display:none}              /* chart tab = full-screen
 body.cockpit #ckptPrice,body.cockpit #ckptChange{display:none}  /* price + change already shown in the token row */
 body.cockpit .ckpt-price{padding:2px 12px 3px}
 body.cockpit .ckpt-micro{margin-left:0;width:100%;grid-template-columns:repeat(4,1fr);gap:0 8px;text-align:center;font-size:.6em}
-body.cockpit #pane-trades.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0 0 54px;box-sizing:border-box;gap:0;overflow:hidden}
+body.cockpit #pane-trades.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0 0 calc(70px + env(safe-area-inset-bottom));box-sizing:border-box;gap:0;overflow:hidden}
 /* phone (default): the two column-wrappers vanish → children stay in the single flex column, unchanged */
 .ck-main,.ck-side{display:contents}
 body.cockpit #pane-trades>.card{display:none}      /* hide any legacy stray cards */
@@ -464,6 +464,8 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .slbl{font-size:.52em;color:var(--text-dim);align-self:center}
 .slip-row{margin-top:7px}
 .slip-eff{color:var(--neon);font-weight:700;font-size:1.15em;margin-left:4px}
+.degen-chip{margin-left:10px;background:var(--bg3);border:1px solid var(--border-light);color:var(--text-dim);border-radius:20px;padding:3px 9px;font-size:.5em;font-family:'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer;white-space:nowrap}
+.degen-chip.on{background:linear-gradient(135deg,#ff4d88,#a30033);border-color:#ff4d88;color:#fff;box-shadow:0 0 10px rgba(255,77,136,.45)}
 .slip-cust{flex:1;min-width:54px;display:flex;align-items:center;gap:2px;background:var(--bg3);border:1px solid var(--border-light);border-radius:20px;padding:0 8px}
 .slip-cust input{width:100%;background:transparent;border:none;outline:none;color:var(--text-bright);font-family:inherit;font-size:.58em;text-align:center;padding:4px 0;-moz-appearance:textfield}
 .slip-cust input::-webkit-outer-spin-button,.slip-cust input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
@@ -697,7 +699,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       </div>
     </div>
     <div class="ckpt-formrow slip-row">
-      <span class="slbl">Max slippage <span id="slipEff" class="slip-eff">3%</span></span>
+      <span class="slbl" title="This is the CEILING. Orders try 0% first and step up only as needed — they never go above this.">Max slippage <span id="slipEff" class="slip-eff">3%</span> <span style="opacity:.6">(ceiling)</span></span>
+      <button id="degenChip" class="degen-chip" onclick="Swap.toggleDegen()" title="Degen: skip confirmations — instant orders, just a spinner. Still respects your Max slippage.">⚡ DEGEN</button>
       <span class="impact-mini">Impact <span id="estImpact">—</span></span>
     </div>
     <div class="ckpt-formrow">
@@ -1050,7 +1053,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 <div id="lockscreen" class="hidden">
   <div class="fingerprint" onclick="Lock.unlock()">🔒</div>
   <div class="orb" style="color:var(--neon);letter-spacing:2px;font-size:.9em">XRPMAN TERMINAL LOCKED</div>
-  <p class="note" style="max-width:300px">Enter your PIN to unlock. The lock protects the app screen only — it never exposes wallet seeds and never signs transactions.</p>
+  <p class="note" style="max-width:300px">Enter your PIN to unlock the app — and to restore a seed wallet you've saved on this device (encrypted). The lock never signs anything on its own.</p>
   <div id="pinWrap" class="hidden" style="width:100%;max-width:260px">
     <input id="pinInput" type="password" inputmode="numeric" placeholder="Enter PIN" maxlength="12" onkeydown="if(event.key==='Enter')Lock.tryPin()">
     <button class="btn btn-neon" style="margin-top:8px" onclick="Lock.tryPin()">Unlock</button>
@@ -1123,7 +1126,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.8-xrpman-terminal2-trustline-fix';
+const APP_VERSION = 'v1.9.9-xrpman-terminal2-degen-vault';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3077,9 +3080,9 @@ async function importWallet(raw) {
 
 // signs LOCALLY in this browser using an in-memory key; never persisted, never logged, never transmitted
 const LocalAdapter = {
-  wallet: null, addr: null,
+  wallet: null, addr: null, _raw: null,
   set(w) { this.wallet = w; this.addr = w.classicAddress; },
-  clear() { this.wallet = null; this.addr = null; },
+  clear() { this.wallet = null; this.addr = null; this._raw = null; },
   getAccount() { return this.addr; },
   isConnected() { return !!this.wallet; },
   getNetwork() { return 'mainnet'; },
@@ -3131,7 +3134,7 @@ const Wallet = {
   },
   // ── single atomic switch: makes ONE wallet live and tears down the others (true mutual exclusion) ──
   use(type, addr, persist) {
-    if (type !== 'local') { try { LocalAdapter.clear(); } catch {} }      // wipe any in-memory seed
+    if (type !== 'local') { try { LocalAdapter.clear(); } catch {} try { Lock.forgetWallet(); } catch {} }      // wipe in-memory seed + saved vault
     this.addr = addr; this.walletType = type;
     if (persist) { lsSet('addr', addr); lsSet('walletType', type); }
     else { lsSet('addr', null); lsSet('walletType', null); }              // local/watch are session-only
@@ -3214,17 +3217,31 @@ const Wallet = {
     let w;
     try { w = await importWallet(raw); } catch (e) { toast(e && e.message ? e.message : 'Could not read that secret', 'err', 5500); return; }
     if (!w || !w.classicAddress) { toast('Invalid secret', 'err'); return; }
-    LocalAdapter.set(w);
-    this.use('local', w.classicAddress, false);   // memory-only: tears down others, persists nothing
+    LocalAdapter.set(w); LocalAdapter._raw = String(raw).trim();
+    this.use('local', w.classicAddress, false);   // tears down others; on-device persistence handled by the PIN vault
     try { Confirm.close(); } catch {}
-    toast('Wallet loaded · ' + short(this.addr) + ' · in-memory only', 'ok', 4500);
-    try { Lock.promptSetup(); } catch {}   // in-memory seed can sign — strongly suggest a lock
+    toast('Wallet loaded · ' + short(this.addr), 'ok', 4000);
+    // Persistence: with a PIN, keep the wallet encrypted on this device so you don't re-import every reload.
+    try {
+      if (Lock.state().enabled) Lock.offerRemember();   // already have a PIN → one tap to save it
+      else Lock.promptSetup();                          // set a PIN first; saving the wallet follows
+    } catch {}
+  },
+  // Silent restore from the encrypted PIN vault (called on unlock) — no prompts, no nags.
+  async connectLocalRestored(raw) {
+    const w = await importWallet(raw);
+    if (!w || !w.classicAddress) throw new Error('Saved wallet could not be read');
+    LocalAdapter.set(w); LocalAdapter._raw = String(raw).trim();
+    this.use('local', w.classicAddress, false);
+    try { Wallet.refresh(); } catch {}
+    return w.classicAddress;
   },
   _setConnected(addr, type) { this.use(type, addr, type !== 'local'); if (type === 'xaman') { try { Lock.promptSetup(); } catch {} } },
   async disconnect() {
     // hard tear-down of the current wallet so nothing lingers
     try { const a = WalletAdapters[this.walletType]; if (a && a.disconnect) await a.disconnect(); } catch {}
     try { LocalAdapter.clear(); } catch {}
+    try { Lock.forgetWallet(); } catch {}
     this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null);
     this._tokBal = null; this._xrpBal = null; this._hasTrust = false; this._applyTrustlineUI();
     this.applyPill(); this.render(); toast('Disconnected', 'ok');
@@ -3237,7 +3254,7 @@ const Wallet = {
     if (this.addr) {
       $('w_addr').textContent = short(this.addr);
       const tEl = $('w_type');
-      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : this.walletType === 'local' ? 'Self-custody · in-memory key (this session only)' : 'Xaman';
+      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : this.walletType === 'local' ? ('Self-custody · seed' + ((typeof Lock !== 'undefined' && Lock.hasRemembered && Lock.hasRemembered()) ? ' (saved · PIN-encrypted)' : ' (this session only)')) : 'Xaman';
       const nudge = $('pinNudge'); if (nudge) nudge.style.display = (typeof Lock !== 'undefined' && Lock.state && Lock.state().enabled) ? 'none' : 'block';
       this.refresh();
     }
@@ -3738,7 +3755,7 @@ const LimitUI = {
 };
 
 const Swap = {
-  mode: 'buy', slip: 3, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0,
+  mode: 'buy', slip: 3, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0, degen: false, _autoProceed: false,
   setOrderType(t) {
     const seg = $('ckptOrderType');
     if (t === 'limit') {
@@ -3770,6 +3787,18 @@ const Swap = {
     this.updateBalance(); this.estimate();
   },
   onDir() { this.setMode($('swapDir').value); },
+  // ⚡ Degen mode: skip our confirmation sheets and the step-by-step toasts — fire the order with just a
+  //   spinner on the TRADE button. Still obeys your Max-slippage ceiling. (Xaman's own approval popups
+  //   are external and still appear; this mainly turbo-charges self-custody seed wallets.)
+  toggleDegen() {
+    this.degen = !this.degen; try { lsSet('degen', this.degen); } catch {}
+    this._syncDegenUI();
+    toast(this.degen ? '⚡ DEGEN ON — instant orders, no confirms' : 'Degen off — confirmations back on', this.degen ? 'ok' : 'work', 2800);
+  },
+  _syncDegenUI() {
+    try { this.degen = lsGet('degen', this.degen); } catch {}
+    const c = $('degenChip'); if (c) c.classList.toggle('on', !!this.degen);
+  },
   // The slippage actually applied. Auto derives a tight value just above the live price impact so
   // orders fill without leaving a wide arbitrage/sandwich window; manual presets/custom win when set.
   // Execution model: ALWAYS try 0% (exact-or-better) first — for a quiet/no-volume token the estimate is
@@ -3817,12 +3846,12 @@ const Swap = {
       await this.estimate();
       const est = this._lastEst;
       if (!est) { toast('No liquidity right now — try again in a moment', 'err'); return { done: true }; }
-      toast(i === 0 ? ('Placing ' + mode + ' at ' + (slip === 0 ? '0% (exact)…' : f(slip) + '…'))
+      if (!this.degen) toast(i === 0 ? ('Placing ' + mode + ' at ' + (slip === 0 ? '0% (exact)…' : f(slip) + '…'))
                     : ('Too low at ' + f(rungs[i - 1]) + ' — nudging to ' + f(slip) + '…'), 'work', 2400);
       const res = await Wallet.signAndSubmit(build(est, slip), { cid: Xaman.newCid(mode), label: (mode === 'buy' ? 'Buy ' : 'Sell ') + sym + (slip > 0 ? (' @' + f(slip)) : ' (exact)'), noVerify: true });
       if (!res.signed && !res.code) return { done: true };       // rejected / sign error — already messaged
       let code = res.code || null;
-      if (!code && res.txid) { toast('Submitted ✔ — confirming on ledger…', 'ok', 2200); code = await Wallet.resultCode(res.txid); }
+      if (!code && res.txid) { if (!this.degen) toast('Submitted ✔ — confirming on ledger…', 'ok', 2200); code = await Wallet.resultCode(res.txid); }
       if (code === 'tesSUCCESS' || (res.signed && code == null)) {
         toast(code ? ('Filled ✔ at ' + (slip === 0 ? '0% (exact)' : f(slip)) + ' slippage') : 'Submitted ✔ — confirming on ledger…', 'ok', 3500);
         try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
@@ -4004,11 +4033,33 @@ const Swap = {
     if (Wallet.addr && this.mode === 'buy') { try { await Wallet.refreshTrustline(); } catch {} }
     if (this.mode === 'buy' && !Wallet.hasTrustline()) {
       if (Wallet.walletType === 'watch') { toast('Watch-only wallet can’t sign — connect Xaman or load a seed', 'work'); App.go('wallet'); return; }
-      // One trustline confirm, then the buy re-opens itself the moment the line is live — no second
-      // "tap Buy", and no loop if the wallet hadn't refreshed yet.
-      Confirm.show('Set trustline, then buy', [
-        ['Step 1 of 2', 'Set your ' + TKSYM() + ' trustline'],
-        ['Step 2', 'Your buy opens automatically once it’s live'],
+      if (this.degen) {
+        // Degen: no confirm — set the trustline (spinner on TRADE), then run the buy straight through.
+        const ok = await Busy.run('order', $('ckptExecBtn'), '', async () => await Wallet.submitTrustline());
+        if (!ok) { toast('Trustline not set — try again', 'err', 2200); return; }
+        this._autoProceed = true; return this.confirm();
+      }
+      if (Wallet.walletType === 'local') {
+        // Seed wallet signs instantly in-memory → ONE confirm sets the trustline and then places the buy
+        // automatically (no second sheet). Fast path is self-custody only; Xaman is untouched below.
+        Confirm.show('Buy ' + TKSYM(), [
+          ['First buy of ' + TKSYM(), 'Sets your trustline, then buys — one go, no second tap.'],
+          ['Pay', fmt(amt, 6) + ' XRP'], ['Token', TKSYM()], ['Issuer', short(TK().issuer)],
+          ['Note', 'A trustline lets your wallet hold ' + TKSYM() + ' (small XRP reserve).']
+        ], async () => {
+          toast('Setting ' + TKSYM() + ' trustline…', 'work', 2500);
+          const ok = await Wallet.submitTrustline();
+          if (!ok) { toast('Trustline not confirmed — tap Buy to try again', 'work', 4500); return; }
+          toast(TKSYM() + ' trustline active ✓ — buying…', 'ok', 2500);
+          Swap._autoProceed = true; setTimeout(() => Swap.confirm(), 250);
+        });
+        return;
+      }
+      // Xaman / other: each approval is its own wallet round-trip, so this stays two steps — set the
+      // trustline first (its own sheet), then the Buy confirmation opens by itself. (Wording only.)
+      Confirm.show('Set Trustline', [
+        ['Step 1 of 2', 'Approve your ' + TKSYM() + ' trustline'],
+        ['Step 2', 'Your Buy confirmation opens automatically'],
         ['Token', TKSYM()], ['Issuer', short(TK().issuer)],
         ['Why', 'A trustline lets your wallet hold ' + TKSYM() + ' — needs a little spare XRP for the reserve.']
       ], async () => {
@@ -4079,6 +4130,12 @@ const Swap = {
             ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', slipLine],
             ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—'] ];
       try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
+      if (this._autoProceed || this.degen) {
+        // Fast path (seed auto-continue, or Degen): no confirm sheet — just a spinner on the TRADE button.
+        this._autoProceed = false;
+        await Busy.run('order', $('ckptExecBtn'), this.mode === 'buy' ? 'Buying' : 'Selling', async () => { await this._runMarket({ cap, mode: this.mode, sym, build }); });
+        return;
+      }
       Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
         await this._runMarket({ cap, mode: this.mode, sym, build });
       });
@@ -4972,7 +5029,7 @@ const Lock = {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       ${mandatory ? '' : '<button class="closex" onclick="Confirm.close()">✕</button>'}
       <h2>🔒 ${changing ? 'CHANGE YOUR PIN' : 'SET A PIN'}</h2>
-      <p class="note" style="text-align:center">A PIN locks the app screen so nobody who picks up your device can open it. It never sees your seed and never signs anything.</p>
+      <p class="note" style="text-align:center">A PIN locks the app so nobody who picks up your device can open it — and it can securely save a seed wallet on this device so you don't re-import it each time.</p>
       <label class="fl">${changing ? 'New PIN' : 'PIN'} (4–12 digits)</label>
       <input id="setPin1" class="pin-field" type="password" inputmode="numeric" maxlength="12" placeholder="••••" autocomplete="new-password">
       <label class="fl" style="margin-top:8px">Confirm PIN</label>
@@ -4990,6 +5047,10 @@ const Lock = {
     const verifier = await this.pbkdf2(a, salt);
     this.saveState({ enabled: true, locked: false, method: 'pin', salt: btoa(String.fromCharCode(...salt)), verifier });
     this._lockBtnOn(true); toast('PIN lock enabled ✔', 'ok');
+    // If a seed wallet is loaded, keep it (encrypted under this PIN) so it survives reloads.
+    if (typeof Wallet !== 'undefined' && Wallet.walletType === 'local' && LocalAdapter._raw) {
+      const saved = await this.rememberWallet(a); if (saved) toast('Wallet saved — unlocks with your PIN', 'ok', 4000);
+    }
     this._afterSetup(mandatory);
   },
   _lockBtnOn(on) { const b = $('lockBtn'); if (b) b.classList.toggle('on', on); },
@@ -4999,7 +5060,7 @@ const Lock = {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>🔒 APP LOCK</h2>
-      <p class="note" style="text-align:center">A PIN guards the app screen only — it never sees your seed and never signs anything.</p>
+      <p class="note" style="text-align:center">A PIN guards the app and unlocks any seed wallet you've saved on this device (encrypted with your PIN).</p>
       <div class="row" style="margin-top:6px"><span class="k">Status</span><span class="v">${s.enabled ? '✔ PIN set' : 'Not set'}</span></div>
       <button class="btn btn-neon" style="margin-top:14px" onclick="Lock.setupPin(false)">🔢 ${s.enabled ? 'Change PIN' : 'Set a PIN'}</button>
       ${s.enabled ? '<button class="btn btn-buy" style="margin-top:8px" onclick="Confirm.close();Lock.lockNow()">🔒 Lock now</button>' : ''}
@@ -5038,13 +5099,20 @@ const Lock = {
     if (!pin) { toast('Enter your PIN', 'work'); return; }
     let v; try { v = await this.pbkdf2(pin, Uint8Array.from(atob(s.salt), c => c.charCodeAt(0))); }
     catch (e) { DBG.error('tryPin pbkdf2 failed: ' + (e && e.message)); toast('Unlock failed — tap “Reset lock” to set a new PIN', 'err', 5000); this._showEscape(); return; }
-    if (v === s.verifier) { $('pinInput').value = ''; this._doUnlock(); }
+    if (v === s.verifier) {
+      $('pinInput').value = ''; this._doUnlock();
+      // Restore a remembered seed wallet (decrypts with the same PIN) so you're signed straight back in.
+      if (this.hasRemembered() && (typeof Wallet === 'undefined' || Wallet.walletType !== 'local')) {
+        this.restoreWallet(pin).then(ok => { if (ok) toast('Wallet restored ✓ · ' + short(Wallet.addr), 'ok', 3500); });
+      }
+    }
     else toast('Incorrect PIN', 'err');
   },
   _showEscape() { const e = $('lockEscape'); if (e) { e.style.color = 'var(--neon)'; e.style.fontSize = '.95em'; e.style.fontWeight = '700'; } },
   resetPin() {
-    if (!confirm('Reset PIN/lock? This disables app lock (does not affect your wallet).')) return;
+    if (!confirm('Reset PIN/lock? This disables the app lock and forgets any wallet saved on this device. Your seed/keys held elsewhere are untouched.')) return;
     this.saveState({ enabled: false, locked: false }); this.locked = false; this.applyLocked(false);
+    this.forgetWallet();
     this._lockBtnOn(false); toast('Lock disabled', 'ok');
   },
   _doUnlock() {
@@ -5062,13 +5130,74 @@ const Lock = {
       $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
         <button class="closex" onclick="Lock.dismissPrompt()">✕</button>
         <h2>🔒 LOCK THIS APP?</h2>
-        <p class="note" style="text-align:center">Your wallet is connected. Add a quick unlock so nobody who picks up this device can open the app. It locks the screen only — it never sees your seed and never signs anything.</p>
+        <p class="note" style="text-align:center">Your wallet is connected. Add a quick unlock so nobody who picks up this device can open the app. It locks the app and can keep a seed wallet saved here, encrypted with your PIN.</p>
         <button class="btn btn-buy btn-flash" style="margin-top:12px" onclick="Confirm.close();Lock.setup()">🔢 Set a PIN</button>
         <button class="btn btn-ghost" style="margin-top:8px" onclick="Lock.dismissPrompt()">Not now</button>
       </div></div>`;
     }, 700);
   },
-  dismissPrompt() { lsSet('lockPromptDismissed', true); try { Confirm.close(); } catch {} }
+  dismissPrompt() { lsSet('lockPromptDismissed', true); try { Confirm.close(); } catch {} },
+  // ── Encrypted PIN vault: optionally keep a SEED wallet on THIS device, encrypted with your PIN, so you
+  //    don't re-import it on every reload. AES-GCM with a PBKDF2(120k) key derived from the PIN — a wrong
+  //    PIN simply can't decrypt it. Stored only here; cleared on disconnect, wallet-switch, or lock reset.
+  //    (A short numeric PIN is weak against offline attack if this device is fully compromised — a longer
+  //    PIN is meaningfully stronger; this is the standard convenience/security trade every PIN wallet makes.)
+  async _aesKey(pin, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async _encrypt(pin, text) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await this._aesKey(pin, salt);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text)));
+    const b64 = u => btoa(String.fromCharCode.apply(null, u));
+    return { v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+  },
+  async _decrypt(pin, blob) {
+    const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    const key = await this._aesKey(pin, b(blob.salt));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b(blob.iv) }, key, b(blob.ct));
+    return new TextDecoder().decode(pt);
+  },
+  hasRemembered() { return !!lsGet('encWallet', null); },
+  forgetWallet() { try { lsSet('encWallet', null); } catch {} },
+  async rememberWallet(pin) {
+    const raw = (typeof LocalAdapter !== 'undefined') && LocalAdapter._raw;
+    if (!raw) return false;
+    try { lsSet('encWallet', await this._encrypt(pin, raw)); return true; }
+    catch (e) { try { DBG.error('rememberWallet: ' + (e && e.message)); } catch {} return false; }
+  },
+  async restoreWallet(pin) {
+    const blob = lsGet('encWallet', null);
+    if (!blob) return false;
+    let raw; try { raw = await this._decrypt(pin, blob); } catch { return false; }   // wrong PIN / tampered → fail closed
+    try { await Wallet.connectLocalRestored(raw); return true; }
+    catch (e) { try { DBG.error('restoreWallet: ' + (e && e.message)); } catch {} return false; }
+  },
+  // One-tap offer (when a PIN already exists) to save the just-loaded wallet under that PIN.
+  offerRemember() {
+    if (!this.state().enabled || this.hasRemembered()) return;
+    var h = "";
+    h += "<div class='overlay'><div class='sheet'>";
+    h += "<button class='closex' onclick='Confirm.close()'>✕</button>";
+    h += "<h2>🔒 KEEP THIS WALLET?</h2>";
+    h += "<p class='note' style='text-align:center'>Save this wallet on <b>this device</b> so you don't re-import it every reload. It is stored <b>encrypted with your PIN</b> — unlocking the app brings it back automatically. A longer PIN means stronger protection.</p>";
+    h += "<input id='rememberPin' class='pin-field' type='password' inputmode='numeric' maxlength='12' placeholder='Your PIN'>";
+    h += "<button class='btn btn-buy' style='margin-top:12px' onclick='Lock.confirmRemember()'>Save wallet</button>";
+    h += "<button class='btn btn-ghost' style='margin-top:8px' onclick='Confirm.close()'>No, keep it in memory only</button>";
+    h += "</div></div>";
+    $('overlayRoot').innerHTML = h;
+    setTimeout(function () { var i = $('rememberPin'); if (i) i.focus(); }, 80);
+  },
+  async confirmRemember() {
+    const s = this.state(); const pin = (($('rememberPin') || {}).value || '').trim();
+    if (!pin) { toast('Enter your PIN', 'work'); return; }
+    let v; try { v = await this.pbkdf2(pin, Uint8Array.from(atob(s.salt), c => c.charCodeAt(0))); } catch { toast('Could not verify PIN', 'err'); return; }
+    if (v !== s.verifier) { toast('Incorrect PIN', 'err'); const i = $('rememberPin'); if (i) { i.value = ''; i.focus(); } return; }
+    const ok = await this.rememberWallet(pin);
+    try { Confirm.close(); } catch {}
+    toast(ok ? 'Wallet saved — unlocks with your PIN ✓' : 'Could not save wallet', ok ? 'ok' : 'err', 4000);
+  }
 };
 
 // First-run onboarding: a quick swipeable walkthrough, then a mandatory app-lock setup. The tour is
@@ -5637,7 +5766,7 @@ async function bootInner() {
   await Registry.loadRemote();
   applyTokenChrome();
 
-  Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init();
+  Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init(); try { Swap._syncDegenUI(); } catch {}
   Xaman.consumeReturn(); Xaman.resumePending(); Xaman.watchFocus();
   Swap.setMode('buy');
   Cockpit._syncActions('buy'); Cockpit._payCur();
