@@ -204,6 +204,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .guide h4:first-child{margin-top:0}
 .guide p{font-size:.8em;color:var(--text);line-height:1.55;margin:0}
 .guide b{color:var(--text-bright)}
+.tocl{cursor:pointer;color:var(--neon);text-decoration:none}
+.tocl:active{opacity:.55}
 .pair-sel{font-family:'Share Tech Mono',monospace;font-size:.82em;color:var(--neon);background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;padding:7px 10px;margin:2px 0 6px}
 .pair-input{width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:var(--text-bright);font-family:inherit;font-size:.9em;padding:8px 11px;outline:none}
 .pair-res{margin-top:4px}
@@ -1126,7 +1128,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v1.9.9-xrpman-terminal2-degen-vault';
+const APP_VERSION = 'v2.0.0-xrpman-terminal2-manual-docs';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3798,6 +3800,7 @@ const Swap = {
   _syncDegenUI() {
     try { this.degen = lsGet('degen', this.degen); } catch {}
     const c = $('degenChip'); if (c) c.classList.toggle('on', !!this.degen);
+    const tb = $('ckptExecBtn'); if (tb && !tb.classList.contains('is-busy')) tb.textContent = this.degen ? '⚡ TRADE' : 'TRADE';
   },
   // The slippage actually applied. Auto derives a tight value just above the live price impact so
   // orders fill without leaving a wide arbitrage/sandwich window; manual presets/custom win when set.
@@ -5228,7 +5231,7 @@ const Onboard = {
 // Coach — a real interactive walkthrough. It navigates to each tab, dims the screen, spotlights the
 // actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
 const Coach = {
-  VERSION: 2,            // bump to auto-replay the tutorial for everyone after an update (v2: limit orders, grid bot, chart guide)
+  VERSION: 3,            // bump to auto-replay the tutorial for everyone after an update (v3: slippage ceiling, Degen mode, Owner's Manual rewrite)
   i: 0, _firstRun: false, _active: false,
   steps: [
     { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
@@ -5243,6 +5246,7 @@ const Coach = {
     { tab: 'trades', sel: '#ckptSide', title: '4 · The trading cockpit', body: 'The Chart tab is mission control — live candles plus this <b>Buy / Sell</b> panel. Enter an amount, review impact & slippage, then sign. New tokens get their trustline set for you.' },
     { tab: 'trades', sel: '#tfSeg', title: 'Chart functions', body: 'Timeframes <b>1m→7d</b>, <b>Candle/Line</b>, <b>🧠 AI scan</b>, <b>⚙</b> indicators, <b>⤢</b> reset, <b>⛶</b> pop-out window, and <b>▾</b> for XRP/USD, Price/Mcap & Log scale. Tap <b>❔</b> on the chart anytime for the full Chart Guide.' },
     { tab: 'trades', sel: '#ckptOrderType', title: 'Market or Limit + the GRID bot', body: 'Switch to <b>Limit</b> to open the order popup: set a resting price, stack a <b>ladder</b>, or let the <b>⊞ GRID bot</b> build one around market and split your total across the rungs. Seed wallets place the whole grid in one tap; Xaman signs one at a time.' },
+    { tab: 'trades', sel: '#slipChips', title: 'Max slippage + ⚡ Degen', body: 'Set your <b>Max slippage</b> here — it is a <b>ceiling</b>: orders try 0% first and step up only as far as needed, never above it. Flip <b>⚡ DEGEN</b> to fire orders instantly with no confirmations (just a spinner) — still capped by that ceiling.' },
     { tab: 'trades', sel: '.ind-chip.scan', title: 'AI Scan', body: 'Tap <b>🧠</b> to run an AI scan of the chart — it pins key events and levels so you catch the story behind the price.' },
     { tab: 'amm', sel: '#poolsSeg', title: '5 · Liquidity Pools', body: 'See <b>your LP positions</b>, let the app <b>find pools</b> for tokens you hold, and deposit / withdraw / fee-vote — all signed by you.' },
     { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
@@ -5309,10 +5313,15 @@ const AI = {
     { q: ['sell'], a: 'To sell $XRPMAN: switch the Buy/Sell toggle to SELL, enter a $XRPMAN amount (you need an active trustline and balance), review the XRP estimate and slippage, then confirm in your wallet (Xaman).' },
     { q: ['one-sided', 'one sided', 'single'], a: 'A one-sided AMM deposit adds only one asset (XRP or $XRPMAN). It shifts the pool ratio, incurs the AMM trading fee, and typically returns fewer LP tokens than a balanced two-sided deposit. The terminal requires an extra confirmation checkbox for these.' },
     { q: ['fee', 'vote', 'voting'], a: 'AMM fee voting (AMMVote) lets LP holders steer the pool trading fee. Your voting weight is proportional to your LP token balance. Fee units: 1 = 0.001%, 1000 = 1%. You must hold LP tokens to vote.' },
-    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet is safe here: this terminal never asks for or stores your seed or private key. The PIN lock only protects the app UI — it never signs or unlocks wallet secrets. Signing happens inside your selected wallet — Xaman — where you approve each transaction.' },
-    { q: ['slippage'], a: 'Slippage is the maximum price movement you tolerate between estimate and execution. A 3% slippage means you accept up to 3% worse than the quoted price; the transaction sets a minimum-received accordingly and fails rather than fill at a worse rate.' },
+    { q: ['safe', 'security', 'seed', 'private'], a: 'Your wallet stays in your control: the app never transmits your seed or private key. With Xaman, signing happens in Xaman; with an imported seed it signs on this device only. If you set a PIN you may optionally SAVE a seed wallet on this device, encrypted with that PIN, so you do not re-import it every reload — only your correct PIN can decrypt it. Never share your seed or PIN.' },
+    { q: ['slippage'], a: 'Slippage is how far the fill price may move from the quote before the order is rejected. This terminal tries 0% (exact price) FIRST, then steps up in tiny 0.25% increments only if needed, never above your Max-slippage CEILING. Auto reads the chart and picks a sensible ceiling, or set your own (0% means quote-or-better only). Limit orders ignore slippage.' },
     { q: ['trustline', 'trust line'], a: 'A trustline authorises your wallet to hold $XRPMAN. Add one from the Wallet or Info tab (limit defaults to 1,000,000,000). To remove it, your balance must be 0.' },
-    { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your wallet (Xaman).' }
+    { q: ['liquidity', 'amm', 'pool'], a: 'The AMM tab shows the XRP/$XRPMAN pool reserves, fee, your LP balance and pool share. You can deposit (two-sided or one-sided), withdraw, or vote on the fee. All actions are confirmed in your wallet (Xaman).' },
+    { q: ['degen', 'dg', 'instant', 'fast mode'], a: 'Degen mode (the red Degen toggle on the Chart trade panel) fires orders instantly: no confirmation pop-ups and no step-by-step messages, just a spinner on the TRADE button. It STILL respects your Max-slippage ceiling. It is fastest with a seed wallet (instant on-device signing); with Xaman the wallet still shows its own approval. Toggle it off to bring confirmations back.' },
+    { q: ['save wallet', 'remember', 'pin', 'unlock', 're-import', 'reload'], a: 'Set a PIN from the menu or when prompted. A PIN locks the app screen, and for SEED wallets it can also save your wallet ENCRYPTED on this device so you do not re-import it each time. After a reload, enter your PIN to unlock and your wallet returns automatically. A longer PIN is stronger. Disconnecting or resetting the lock forgets the saved wallet.' },
+    { q: ['ceiling', 'max slip', 'maximum slip'], a: 'Max slippage is a CEILING, not a target. Pick it on the Chart trade panel (Auto, 0%, 0.5%, 3%, or type your own up to 50%). Orders try 0% first and climb only as far as needed, never above this number. Auto sets a smart ceiling from recent chart volatility.' },
+    { q: ['reserve', 'spendable', 'cannot spend', 'locked xrp'], a: 'The network locks a small XRP reserve you cannot spend: about 1 XRP base plus 0.2 XRP for every trustline or object your account holds. The Wallet tab shows XRP total, Spendable (what you can trade) and Reserve held. Keep a little spare XRP beyond your trade for fees and reserve.' },
+    { q: ['rippling', 'no ripple', 'fix trustline'], a: 'A trustline should have rippling turned OFF (the standard, exactly what Xaman sets). If the Wallet tab shows rippling ON for a token, tap the Fix button to re-set the trustline so it matches. This does not affect your balance.' }
   ],
   ask(q) { $('aiInput').value = q; this.send(); },
   send() {
@@ -5425,56 +5434,171 @@ const UI = {
     location.href = 'mailto:redcandlekiller@gmail.com?subject=' + subject + '&body=' + body;
   },
   userGuide() {
-    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet" style="max-height:90vh">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>📖 OWNER'S MANUAL</h2>
-      <p class="note" style="margin:-4px 0 12px">Everything XRPMan Terminal does, top to bottom.</p>
+      <p class="note" style="margin:-4px 0 10px">Everything XRPMan Terminal does — written so anyone can follow it, even if this is your very first crypto wallet. Tap a line in the contents to jump straight there.</p>
       <div class="guide">
-        <h4>🔒 Security &amp; your keys</h4>
-        <p>XRPMan Terminal is <b>self-custody</b>. It never asks for, stores or transmits your seed or private key. Every transaction is signed inside your own wallet — with Xaman you approve it there; with an imported seed it’s signed in-memory on this device and never saved. The app PIN lock only guards the on-screen app — it never touches wallet secrets.</p>
+        <h4 id="og_toc">📑 Contents</h4>
+        <p style="line-height:2">
+        <span class="tocl" onclick="document.getElementById('og1').scrollIntoView({block:'start'})">1 · Quick start (the 60-second version)</span><br>
+        <span class="tocl" onclick="document.getElementById('og2').scrollIntoView({block:'start'})">2 · New to wallets? Start here</span><br>
+        <span class="tocl" onclick="document.getElementById('og3').scrollIntoView({block:'start'})">3 · Connecting a wallet</span><br>
+        <span class="tocl" onclick="document.getElementById('og4').scrollIntoView({block:'start'})">4 · App Lock (PIN) &amp; saving your wallet</span><br>
+        <span class="tocl" onclick="document.getElementById('og5').scrollIntoView({block:'start'})">5 · Your balances explained</span><br>
+        <span class="tocl" onclick="document.getElementById('og6').scrollIntoView({block:'start'})">6 · Trustlines (and how to fix one)</span><br>
+        <span class="tocl" onclick="document.getElementById('og7').scrollIntoView({block:'start'})">7 · Finding tokens</span><br>
+        <span class="tocl" onclick="document.getElementById('og8').scrollIntoView({block:'start'})">8 · Reading the chart</span><br>
+        <span class="tocl" onclick="document.getElementById('og9').scrollIntoView({block:'start'})">9 · Buying a token (market order)</span><br>
+        <span class="tocl" onclick="document.getElementById('og10').scrollIntoView({block:'start'})">10 · Slippage &amp; the Max-slippage ceiling</span><br>
+        <span class="tocl" onclick="document.getElementById('og11').scrollIntoView({block:'start'})">11 · ⚡ Degen mode (DG)</span><br>
+        <span class="tocl" onclick="document.getElementById('og12').scrollIntoView({block:'start'})">12 · Selling a token</span><br>
+        <span class="tocl" onclick="document.getElementById('og13').scrollIntoView({block:'start'})">13 · Limit orders</span><br>
+        <span class="tocl" onclick="document.getElementById('og14').scrollIntoView({block:'start'})">14 · The grid bot</span><br>
+        <span class="tocl" onclick="document.getElementById('og15').scrollIntoView({block:'start'})">15 · Liquidity pools (AMM)</span><br>
+        <span class="tocl" onclick="document.getElementById('og16').scrollIntoView({block:'start'})">16 · NFTs</span><br>
+        <span class="tocl" onclick="document.getElementById('og17').scrollIntoView({block:'start'})">17 · Alerts &amp; Orders</span><br>
+        <span class="tocl" onclick="document.getElementById('og18').scrollIntoView({block:'start'})">18 · Staying safe</span><br>
+        <span class="tocl" onclick="document.getElementById('og19').scrollIntoView({block:'start'})">19 · Troubleshooting</span><br>
+        <span class="tocl" onclick="document.getElementById('og20').scrollIntoView({block:'start'})">20 · Glossary (plain-English words)</span>
+        </p>
 
-        <h4>👛 Connect a wallet</h4>
-        <p>Open the <b>Wallet</b> tab and pick one: <b>Xaman</b> (recommended — keys stay in your wallet, you approve each transaction there), <b>Bring Your Own Wallet</b> (paste a family seed / 12–24 words to sign locally in-memory — best for placing a whole grid in one shot), or <b>Watch</b> (view any r-address read-only). The wallet pill top-right shows who’s live; the limit popup and every confirm screen tell you which wallet will sign.</p>
+        <h4 id="og1">1 · Quick start (the 60-second version)</h4>
+        <p><b>1.</b> Open the <b>Wallet</b> tab (bottom-left) and connect a wallet.<br>
+        <b>2.</b> Set a <b>PIN</b> when asked — it locks the app and can remember your wallet so you do not have to load it again.<br>
+        <b>3.</b> Open the <b>Discover</b> tab, find a token, and tap it to open its <b>Chart</b>.<br>
+        <b>4.</b> On the Chart, type an amount under <b>YOU PAY</b>, check <b>YOU GET</b>, and press the big <b>TRADE</b> button.<br>
+        <b>5.</b> Approve it (in your wallet, or instantly if you loaded a seed). Done — your tokens land in your wallet. The first time you buy a new token, the app sets its <b>trustline</b> for you automatically.</p>
 
-        <h4>🔎 Discover tokens</h4>
-        <p>The <b>Discover</b> tab has two views: <b>Search</b> (type a ticker, name or r-address — $XRPMAN is always featured) and <b>Browse</b> (the full XRPL list with sort, high/low flip and a Verified filter). Tap any token to open its chart.</p>
+        <h4 id="og2">2 · New to wallets? Start here</h4>
+        <p>If words like "seed", "XRP" or "trustline" are new, read this once and the rest will make sense.</p>
+        <p><b>The XRP Ledger</b> is a public money network. Everything you own lives on it under an <b>address</b> that starts with the letter <b>r</b> (for example r9aBc...). Anyone can see balances; only you can move them.</p>
+        <p><b>A wallet</b> is the key that controls your address. <b>Self-custody</b> means YOU hold the key — nobody can freeze or take your funds, and nobody can recover them for you if you lose the key. That is the trade: total control, total responsibility.</p>
+        <p><b>Your seed</b> (also called a secret, family seed, or 12–24 word recovery phrase) IS your wallet. Anyone who has it owns everything in that wallet. <b>Never type it into a website you do not trust, never photograph it, never share it.</b> Write it on paper and keep it somewhere safe.</p>
+        <p><b>XRP</b> is the native coin of the ledger. You need a little XRP in your wallet to do anything, because every action costs a tiny network fee, and the ledger locks a small <b>reserve</b> (see section 5).</p>
+        <p><b>Tokens</b> (like the ones you trade here) are other assets issued on the same ledger. To hold one you first open a <b>trustline</b> to it (section 6) — a one-time switch that says "my wallet is allowed to hold this token".</p>
+        <p><b>A pool / AMM</b> is an automatic exchange: a shared pot holding two assets (for example XRP and a token). You trade against the pot, and the price moves with the size of your trade. That price movement is called <b>impact</b>, and your protection against a bad price is called <b>slippage</b> (section 10).</p>
 
-        <h4>📈 Buy &amp; sell (market)</h4>
-        <p>On the <b>Chart</b> tab use the Buy / Sell toggle, enter an amount, and review the estimate, price impact and minimum-received before you press <b>TRADE</b>. A market order fills right now against the pool. Buying a token you don’t hold yet <b>sets its trustline automatically</b> as part of the flow.</p>
+        <h4 id="og3">3 · Connecting a wallet</h4>
+        <p>Go to the <b>Wallet</b> tab and choose one of three ways to connect. The pill at the top-right always shows which wallet is live, and every confirmation screen tells you which wallet will sign.</p>
+        <p><b>A) Xaman (recommended for most people).</b> Xaman is a separate, trusted wallet app. Your keys stay inside Xaman — this app never sees them. You tap connect, approve in Xaman, and from then on every trade pops up in Xaman for you to approve. Safest option.</p>
+        <p><b>B) Bring your own wallet (a seed).</b> Paste a family seed (starts with <b>s</b>), a 12–24 word recovery phrase, the 8-row secret numbers, or wallet file text. The app uses it to sign <b>on this device only</b>. This is the fastest way to trade (no pop-ups, instant signing) and is great for placing many orders at once. By default it is only kept while the app is open — but you can save it under your PIN so you do not re-enter it (section 4).</p>
+        <p><b>C) Watch only.</b> Paste any r-address to view a wallet read-only. You can browse balances and charts but cannot trade or sign — there is no key.</p>
 
-        <h4>🎯 Limit orders</h4>
-        <p>Tap <b>Limit</b> (next to Market) to open the limit popup. A limit order is a <b>resting order on the XRPL DEX</b> — it sits until the market reaches your price, then fills <b>at your price or better</b>, with <b>no slippage</b>. Buy limits usually sit <i>below</i> market (buy the dip); sell limits <i>above</i> (take profit).</p>
-        <ol>
-          <li><b>Pick a side</b> — BUY $XRPMAN or SELL $XRPMAN.</li>
-          <li><b>Set a price</b> three ways: tap the big <b>MARKET</b> card to use spot, tap a <b>% chip</b> (−1/−2/−5… for buys, +… for sells) to offset from market, or just type it.</li>
-          <li><b>Amount</b> is in the token; each rung shows its XRP total and <b>% vs market</b>.</li>
-          <li><b>＋ ADD PRICE</b> stacks more orders at different prices (a <b>ladder</b>, up to 8).</li>
-          <li><b>PLACE</b> — your open orders appear below with one-tap <b>✕ cancel</b> (or Cancel all).</li>
-        </ol>
+        <h4 id="og4">4 · App Lock (PIN) &amp; saving your wallet</h4>
+        <p><b>The PIN does two jobs.</b> First, it locks the app screen so nobody who picks up your phone can poke around. Second — and this is the part people love — for a <b>seed wallet</b> it can <b>save your wallet for you</b>, so you never have to paste your seed again.</p>
+        <p><b>Setting a PIN.</b> You are offered one after you connect, or set it any time from the menu (the <b>☰</b> button) under App Lock. Choose 4–12 digits. A <b>longer PIN is stronger</b> — please use more than four digits.</p>
+        <p><b>Saving your wallet.</b> When you load a seed wallet with a PIN set, the app offers to keep it. If you say yes, your wallet is stored on this device <b>encrypted with your PIN</b> — scrambled so it is useless to anyone without your exact PIN. Nothing leaves your device.</p>
+        <p><b>Coming back later.</b> Next time you open the app it shows the lock screen. Type your PIN — the app unlocks <b>and</b> your wallet loads automatically. No re-importing. A wrong PIN cannot unlock it.</p>
+        <p><b>Forgetting it.</b> The saved wallet is removed automatically if you disconnect, switch to a different wallet, or reset the lock. You can also just disconnect any time.</p>
+        <p><b>Honest note:</b> a very short PIN is easier to guess if your unlocked device is fully in someone else's hands. A longer PIN is far safer. Treat your PIN like a password.</p>
 
-        <h4>⊞ The grid bot</h4>
-        <p>The grid bot builds a whole ladder for you in one tap instead of typing each rung:</p>
-        <ol>
-          <li>Choose a <b>GRID STEP</b> (1% / 2% / 5%) — the spacing between rungs.</li>
-          <li>Optional: type a <b>split total</b> — one amount the bot divides evenly across every rung.</li>
-          <li>Tap <b>⊞ GRID</b> — it lays a price ladder around market (below for buys, above for sells) and fills the amounts. Tweak any rung, then <b>PLACE</b>.</li>
-        </ol>
-        <p><b>Placing many at once:</b> with an <b>imported seed</b> the whole ladder is signed on-device and fired in one tap — no pop-ups. With <b>Xaman</b> each order needs its own approval, so the popup places <b>one at a time</b> (the XRPL <i>Batch</i> upgrade that would bundle them into a single signature isn’t live on mainnet yet).</p>
+        <h4 id="og5">5 · Your balances explained</h4>
+        <p>The <b>Wallet</b> tab shows your money clearly:</p>
+        <p><b>XRP (total)</b> — all the XRP in your wallet.<br>
+        <b>Spendable</b> — the XRP you can actually trade with right now. This is the number that matters.<br>
+        <b>Reserve held</b> — XRP the network locks and you cannot spend. It is roughly <b>1 XRP base + 0.2 XRP for every trustline</b> (or other object) you hold. The reserve is not a fee; it stays yours and frees up if you remove trustlines.</p>
+        <p>So if you hold 50 XRP and have a few trustlines, "Spendable" might read ~47 — that is normal. The Max button when buying uses Spendable, so it never tries to dip into the reserve. Tip: always keep a little spare XRP beyond a trade for fees and reserve.</p>
+        <p>Below that you also see your <b>token balance</b>, your <b>LP tokens</b> (liquidity pool shares, section 15), your <b>trustline status</b> for the token you are viewing, and a list of <b>every token your wallet holds</b> — tap any one to jump to its chart.</p>
 
-        <h4>📊 Chart functions</h4>
-        <p>Full breakdown of every chart control is in the <b>📈 Chart Guide</b> (this menu, or the <b>❔</b> on the chart). In short: <b>timeframes</b> 1m→7d, <b>Candle/Line</b>, <b>🧠 AI Scan</b> to pin key events, <b>⚙</b> indicators, <b>⤢</b> reset zoom, <b>⛶</b> pop-out window, and <b>▾</b> for XRP/USD, Price/Mcap and Auto/Log scale.</p>
+        <h4 id="og6">6 · Trustlines (and how to fix one)</h4>
+        <p><b>What it is.</b> A trustline is a one-time switch that lets your wallet hold a specific token. No trustline = the token literally cannot land in your wallet. Each open trustline locks ~0.2 XRP of reserve (see section 5); you get it back if you remove the line.</p>
+        <p><b>You usually never think about it.</b> The first time you buy a token, the app sets its trustline as part of the purchase. With a seed wallet this happens in one smooth step. With Xaman it is two approvals — first the trustline, then the buy opens by itself.</p>
+        <p><b>Setting one yourself.</b> If you ever need to, the Wallet tab shows a <b>＋ Add Trustline</b> button for the token you are viewing, and every token has an <b>Info</b> screen with Add / Remove.</p>
+        <p><b>The "rippling" Fix.</b> A healthy trustline has a setting called rippling turned OFF (this is the standard, and exactly what Xaman does). If the Wallet tab shows <b>"rippling ON"</b> for a token, tap the <b>Fix</b> button — it re-sets the line correctly. This does not touch your balance; it just brings the line in line with the standard.</p>
+        <p><b>Removing one.</b> To fully remove a trustline its token balance must be <b>0</b> first (sell or send the dust away), then use Remove on the token Info screen. This returns the ~0.2 XRP reserve.</p>
 
-        <h4>🤝 Trustlines</h4>
-        <p>A trustline authorises your wallet to hold a token. It’s set for you when you buy, and you can manage it from a token’s <b>Info</b> screen (Add / Remove). To remove a trustline its balance must be 0.</p>
+        <h4 id="og7">7 · Finding tokens</h4>
+        <p>The <b>Discover</b> tab has two modes. <b>Search</b> — type a ticker, a name, or an r-address to find a specific token; $XRPMAN is always featured. <b>Browse</b> — scroll the wider list and sort by volume, newest, market cap, gainers and more, with a Verified filter. Tap any token to open its live chart and trade panel.</p>
 
-        <h4>📐 Slippage (market orders)</h4>
-        <p>Slippage is the worst price you’ll accept versus the quote. <b>Auto</b> sits just above live impact; <b>0%</b> fills at quote-or-better; or set your own. The trade sets an on-ledger minimum and fails rather than fill worse. (Limit orders ignore slippage — they rest at your exact price.)</p>
+        <h4 id="og8">8 · Reading the chart</h4>
+        <p>The <b>Chart</b> tab is mission control: a live price chart on top, your buy/sell panel below. You can switch <b>timeframes</b> (1m up to 7d), toggle <b>Candle/Line</b>, add <b>indicators</b> with the gear, tap <b>🧠</b> to run an AI scan that pins key moments on the chart, pop the chart into a movable window, and switch the price between XRP, USD and market-cap views. For a full breakdown of every chart control, open the <b>📈 Chart Guide</b> from this menu or the <b>❔</b> button on the chart.</p>
 
-        <h4>💧 Liquidity (AMM)</h4>
-        <p>The <b>AMM</b> tab shows the XRP/$XRPMAN pool — reserves, fee, your LP balance and share. You can deposit (two- or one-sided), withdraw, or vote on the fee. Everything is confirmed in your wallet.</p>
+        <h4 id="og9">9 · Buying a token (market order)</h4>
+        <p>A <b>market order</b> buys right now at the current price. On the Chart tab:</p>
+        <p><b>1.</b> Make sure the <b>BUY</b> side is selected (toggle above the amount).<br>
+        <b>2.</b> Under <b>YOU PAY</b>, type how much XRP to spend — or tap <b>25% / 50% / 75% / Max</b> to use part of your spendable XRP.<br>
+        <b>3.</b> <b>YOU GET</b> shows the estimated tokens, and you can see the price <b>Impact</b>.<br>
+        <b>4.</b> Press the big <b>TRADE</b> button.<br>
+        <b>5.</b> Review the confirmation (token, amount, your max slippage) and approve. With a seed wallet it signs instantly; with Xaman you approve there.</p>
+        <p>If it is your first time buying that token, the trustline is set first automatically (section 6). When it fills you will see a confirmation, and your Wallet balance updates.</p>
 
-        <h4>🔔 Alerts &amp; orders</h4>
-        <p>Set price alerts with the 🔔 button. The <b>Orders</b> tab shows trade history and your open <b>limit orders</b> — and has a <b>＋ Place / ladder</b> button that opens the same grid popup.</p>
+        <h4 id="og10">10 · Slippage &amp; the Max-slippage ceiling</h4>
+        <p><b>What slippage is.</b> Between the moment you see a quote and the moment your order actually lands, the price can move a little. Slippage is how much worse-than-quoted you are willing to accept. If the real price moves past your limit, the order is rejected instead of filling at a bad price. It protects you.</p>
+        <p><b>It is a CEILING, not a target.</b> This is important. The number you set is the <b>maximum</b> the app may use — it does not aim for it. Every order <b>tries 0% first</b> (the exact quoted price), and only if that will not fill does it step up in tiny <b>0.25% increments</b>, stopping the instant it fills. So you always get the <b>lowest slippage that actually works</b>, and it <b>never</b> goes above your ceiling.</p>
+        <p><b>Where to set it.</b> On the Chart trade panel, the <b>Max slippage</b> row with the chips: <b>Auto</b>, <b>0%</b>, <b>0.5%</b>, <b>3%</b>, or type your own (up to 50%).</p>
+        <p><b>Auto</b> reads the chart and picks a sensible ceiling for you — almost nothing for a quiet token, more for a fast-moving one (it will not pick more than 5% on its own).<br>
+        <b>0%</b> means "fill at the exact quote or better, otherwise do not fill" — the strictest setting.<br>
+        <b>A preset or your own number</b> becomes your hard ceiling.</p>
+        <p><b>If it cannot fill</b> even at your ceiling (very fast price or thin liquidity), the app does not fail silently — it asks you: <b>Try again</b>, go <b>Higher</b>, or <b>Cancel</b>. Nothing is sent unless it fills within your limits.</p>
+        <p><b>Limit orders ignore slippage</b> — they rest at your exact price (section 13).</p>
+
+        <h4 id="og11">11 · ⚡ Degen mode (DG)</h4>
+        <p><b>What it is.</b> Degen mode is for speed. Flip the red <b>⚡ DEGEN</b> toggle on the Chart trade panel and orders fire <b>instantly</b>: no confirmation pop-ups, no step-by-step messages — just a spinner on the TRADE button while it works. When it is on, the TRADE button shows a ⚡.</p>
+        <p><b>It is still safe on price.</b> Degen does NOT remove your protection — it still obeys your <b>Max-slippage ceiling</b> exactly the same way. It only removes the confirmation taps and the chatter.</p>
+        <p><b>Best with a seed wallet.</b> Because a loaded seed signs instantly on your device, Degen makes trading near-instant. With <b>Xaman</b>, the app skips its own confirmation, but Xaman will still show its own approval — that part is outside this app and cannot be removed.</p>
+        <p><b>First buy of a token in Degen:</b> it sets the trustline and buys in one go, all under the spinner.</p>
+        <p><b>Turning it off</b> brings the normal confirmation screens back. Use Degen when you know exactly what you are doing and want speed; keep it off when you want to review every order.</p>
+
+        <h4 id="og12">12 · Selling a token</h4>
+        <p>On the Chart tab, flip the toggle to <b>SELL</b>. Now <b>YOU PAY</b> is in the token and <b>YOU GET</b> is XRP. Type an amount (or use the % buttons against your token balance), review the estimate and slippage, and press <b>TRADE</b>. You need an existing trustline and balance of that token to sell it. Everything else (slippage ceiling, Degen) works the same as buying.</p>
+
+        <h4 id="og13">13 · Limit orders</h4>
+        <p>A <b>limit order</b> does not buy now — it <b>rests</b> on the exchange and fills only when the market reaches your chosen price, at <b>your price or better</b>, with <b>no slippage</b>. Buy limits usually sit below the current price (buy the dip); sell limits above (take profit).</p>
+        <p>Tap <b>Limit</b> (next to Market) to open the order popup, then:</p>
+        <p><b>1.</b> Pick a side — BUY or SELL.<br>
+        <b>2.</b> Set a price three ways: tap the big <b>MARKET</b> card to use the current price, tap a <b>% chip</b> to offset from it, or just type a price.<br>
+        <b>3.</b> Enter the <b>amount</b>; each line shows its XRP total and how far it is from market.<br>
+        <b>4.</b> Use <b>＋ ADD PRICE</b> to stack several orders at different prices (a ladder, up to 8).<br>
+        <b>5.</b> Press <b>PLACE</b>. Your open orders appear below with one-tap <b>✕ cancel</b> (or Cancel all).</p>
+
+        <h4 id="og14">14 · The grid bot</h4>
+        <p>The grid bot builds a whole ladder of limit orders for you in one tap. Choose a <b>grid step</b> (1% / 2% / 5% spacing), optionally type one total amount for it to split evenly across the rungs, then tap <b>⊞ GRID</b>. It lays a price ladder around the market (below for buys, above for sells) and fills in the amounts — tweak any rung, then <b>PLACE</b>. With a seed wallet the whole ladder is placed in one tap; with Xaman each order is approved one at a time.</p>
+
+        <h4 id="og15">15 · Liquidity pools (AMM)</h4>
+        <p>The <b>Pools</b> tab is for providing liquidity and earning a share of trading fees. It shows the pool reserves, the fee, and your share. You can <b>deposit</b> (two-sided = both assets in the pool ratio, or one-sided = a single asset), <b>withdraw</b> your share, or <b>vote</b> on the pool fee (your vote weight is your share of the pool). Providing liquidity carries its own risks (the value of your deposit can shift as the price moves); deposit only what you understand. Every action is confirmed by you.</p>
+
+        <h4 id="og16">16 · NFTs</h4>
+        <p>The <b>NFTs</b> tab shows the NFTs your wallet holds, grouped into collections so a large set shows as one card. Filter by Music, Video or Images, open any NFT to play or view it, and use <b>Transfer</b> to send one to a friend.</p>
+
+        <h4 id="og17">17 · Alerts &amp; Orders</h4>
+        <p>Use the <b>🔔</b> button to set a price alert on a token. The <b>Orders</b> tab shows your trade history and any open <b>limit orders</b>, and has a <b>＋ Place / ladder</b> button that opens the same grid popup from anywhere.</p>
+
+        <h4 id="og18">18 · Staying safe</h4>
+        <p><b>•</b> Your seed/recovery phrase is everything. Never share it, never photograph it, never type it into a site you do not fully trust. Keep a paper backup somewhere safe.<br>
+        <b>•</b> Set a PIN, and make it longer than four digits — especially if you save your wallet on the device.<br>
+        <b>•</b> Keep a little spare XRP for fees and reserve so trades do not fail.<br>
+        <b>•</b> Double-check the token (issuer/address) before buying — anyone can create a token with a familiar-looking name.<br>
+        <b>•</b> Start with a small test amount on anything new.<br>
+        <b>•</b> No real support team will ever ask for your seed or PIN. Ever.</p>
+
+        <h4 id="og19">19 · Troubleshooting</h4>
+        <p><b>"It keeps asking to set a trustline / a buy fails right after I switch tokens."</b> Switching tokens re-checks the new token. Let the Wallet refresh for a second, then buy — the first buy of a token always sets its trustline.<br>
+        <b>"Could not fill / slippage too low."</b> The price is moving or liquidity is thin. Raise your Max-slippage ceiling a little, use a smaller amount, or choose Higher when the app asks.<br>
+        <b>"Not enough XRP" even though I see a balance.</b> Check <b>Spendable</b> (section 5) — some XRP is locked as reserve. Add a little XRP.<br>
+        <b>"Wallet did not come back after reload."</b> You only stay logged in if you set a PIN and saved the wallet (section 4). Enter your PIN on the lock screen; if you never saved it, re-import the seed.<br>
+        <b>"Rippling ON warning."</b> Tap Fix on the Wallet tab (section 6).<br>
+        <b>"Chart or prices look stuck."</b> Public network nodes can be briefly busy; give it a moment and it reconnects on its own.<br>
+        <b>Still stuck?</b> Use Contact Support below to reach a human.</p>
+
+        <h4 id="og20">20 · Glossary (plain-English words)</h4>
+        <p><b>Address (r-address)</b> — your public account name on the ledger, starts with r.<br>
+        <b>Seed / recovery phrase</b> — the secret that controls your wallet. Guard it.<br>
+        <b>Self-custody</b> — you hold your own keys; no company can freeze or recover your funds.<br>
+        <b>XRP</b> — the ledger's native coin; needed for fees and reserve.<br>
+        <b>Reserve</b> — a small amount of XRP the network locks (not a fee); ~1 XRP base + ~0.2 per trustline.<br>
+        <b>Spendable</b> — your XRP minus the reserve; what you can actually trade.<br>
+        <b>Token</b> — any non-XRP asset on the ledger.<br>
+        <b>Trustline</b> — the switch that lets your wallet hold a particular token.<br>
+        <b>Rippling</b> — a trustline setting that should be OFF; tap Fix if it is on.<br>
+        <b>AMM / pool</b> — an automatic exchange you trade against; price moves with trade size.<br>
+        <b>LP tokens</b> — your share of a pool when you provide liquidity.<br>
+        <b>Impact</b> — how much your own trade moves the price.<br>
+        <b>Slippage</b> — the most worse-than-quoted you will accept; here it is a ceiling, tried lowest-first.<br>
+        <b>Market order</b> — buy/sell now at current price.<br>
+        <b>Limit order</b> — a resting order that fills at your exact price or better.<br>
+        <b>Degen mode</b> — instant orders, no confirmations, just a spinner (still respects your ceiling).<br>
+        <b>PIN</b> — locks the app and can save your seed wallet, encrypted, on your device.</p>
       </div>
       <button class="btn btn-neon" style="margin-top:12px" onclick="UI.chartHelp()">📈 Open the Chart Guide</button>
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close();Onboard.tour()">🧭 Replay the interactive tutorial</button>
