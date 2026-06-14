@@ -6,6 +6,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#00FF00">
 <title>XRPMan Token Terminal — $XRPMAN</title>
+<!-- PWA: installable to the home screen, runs fullscreen like a native app. -->
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="XRPMan">
+<meta name="application-name" content="XRPMan">
+<!-- Capture the Android install prompt the moment it fires (can be before boot finishes) so the
+     in-app "Install App" button can trigger it on demand. -->
+<script>window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__deferredInstall=e;try{window.dispatchEvent(new Event('pwa-installable'))}catch(_){}}); window.addEventListener('appinstalled',function(){window.__deferredInstall=null;try{window.dispatchEvent(new Event('pwa-installed'))}catch(_){}});</script>
 <!-- If we just stepped out to a wallet to sign (grace flag set on the way out), mark the boot
      BEFORE first paint so the splash never flashes when the OS reloads this tab on return. -->
 <script>try{var _g=JSON.parse(localStorage.getItem('xrpman_terminal_signReturnGrace')||'0');if(_g&&(Date.now()-_g)<600000){document.documentElement.classList.add('sign-return')}}catch(e){}</script>
@@ -823,6 +834,22 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div id="pane-wallet" class="tabpane">
+  <!-- Install-to-home-screen prompt. Hidden by default; PWA.refreshUI() reveals it on phones/
+       desktops where the app isn't already installed and the user hasn't dismissed it. -->
+  <div class="card" id="installCard" style="display:none;border:1px solid var(--neon);background:linear-gradient(180deg,rgba(0,255,0,.08),var(--bg2))">
+    <div style="display:flex;align-items:center;gap:12px">
+      <img src="/icons/icon-192.png" alt="" width="46" height="46" style="border-radius:11px;flex:0 0 auto">
+      <div style="min-width:0">
+        <h3 style="margin:0">Install the app</h3>
+        <p class="note" style="margin:2px 0 0">Add XRPMan to your home screen — fullscreen, faster, one tap to open.</p>
+      </div>
+    </div>
+    <button class="btn btn-buy wbtn" style="margin-top:12px" onclick="PWA.install()">
+      <span class="wlogo" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px">⬇️</span>
+      <span>Install App</span>
+    </button>
+    <button class="btn btn-ghost" style="margin-top:8px" onclick="PWA.dismiss()">Not now</button>
+  </div>
   <div class="card" id="walletConnectCard">
     <h3>Wallet</h3>
     <!-- one-tap wallet switcher — highlights the single live tunnel -->
@@ -1128,7 +1155,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.0.0-xrpman-terminal2-manual-docs';
+const APP_VERSION = 'v2.1.0-xrpman-terminal2-pwa';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1958,7 +1985,7 @@ const App = {
     if (tab === 'info') Info.render();
     if (tab === 'tx') Tx.render();
     if (tab === 'amm') Pools.render();
-    if (tab === 'wallet') Wallet.render();
+    if (tab === 'wallet') { Wallet.render(); try { PWA.refreshUI(); } catch {} }
   },
   // Live XRP/USD — drives the always-visible header chip AND the chart's USD pair (Chart._xrpUsd).
   async refreshXrpUsd() {
@@ -5381,6 +5408,91 @@ const Alerts = {
   }
 };
 
+// ── PWA: install-to-home-screen. The point is a real app icon that opens fullscreen.
+//    Android fires `beforeinstallprompt` (captured early in <head>) → we trigger it on demand.
+//    iOS has no programmatic install, so there we show the Share → Add to Home Screen steps. ──
+const PWA = {
+  isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  },
+  isIOS() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);  // iPadOS reports as Mac
+  },
+  canPrompt() { return !!window.__deferredInstall; },
+
+  register() {
+    if (!('serviceWorker' in navigator)) return;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(e => DBG.warn('SW register failed: ' + (e && e.message)));
+    });
+  },
+
+  init() {
+    window.addEventListener('pwa-installable', () => this.refreshUI());
+    window.addEventListener('pwa-installed', () => { this.dismiss(true); toast('Installed ✓ — open XRPMan from your home screen', 'ok', 3500); });
+    this.register();
+    this.refreshUI();
+  },
+
+  refreshUI() {
+    const card = $('installCard');
+    if (!card) return;
+    const show = !this.isStandalone() && !lsGet('pwaDismissed', false) && (this.canPrompt() || this.isIOS());
+    card.style.display = show ? '' : 'none';
+  },
+
+  dismiss(silent) {
+    lsSet('pwaDismissed', true);
+    this.refreshUI();
+    if (!silent) toast('You can still install from the ☰ menu', 'ok');
+  },
+
+  async install() {
+    Confirm.close();
+    if (this.isStandalone()) { toast('Already installed ✓', 'ok'); return; }
+
+    const dp = window.__deferredInstall;
+    if (dp) {
+      try {
+        dp.prompt();
+        const choice = await dp.userChoice;
+        window.__deferredInstall = null;
+        if (choice && choice.outcome === 'accepted') this.dismiss(true);
+        else toast('Install dismissed', 'work');
+      } catch (e) { DBG.warn('install prompt failed: ' + (e && e.message)); }
+      this.refreshUI();
+      return;
+    }
+
+    this._sheet(this.isIOS() ? 'ios' : 'manual');
+  },
+
+  _sheet(kind) {
+    const steps = kind === 'ios'
+      ? `<ol style="margin:10px 0 0;padding-left:20px;line-height:1.9">
+           <li>Tap the <b>Share</b> icon <span style="font-size:1.1em">⬆️</span> in Safari's toolbar.</li>
+           <li>Scroll down and tap <b>Add to Home Screen</b> <span style="font-size:1.1em">➕</span>.</li>
+           <li>Tap <b>Add</b> — XRPMan lands on your home screen.</li>
+         </ol>`
+      : `<ol style="margin:10px 0 0;padding-left:20px;line-height:1.9">
+           <li>Open your browser menu (<b>⋮</b>) or the install icon in the address bar.</li>
+           <li>Choose <b>Install app</b> / <b>Add to Home Screen</b>.</li>
+           <li>Confirm — XRPMan installs as an app.</li>
+         </ol>`;
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>Install XRPMan</h2>
+      <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
+        <img src="/icons/icon-192.png" alt="" width="44" height="44" style="border-radius:10px">
+        <p class="note" style="margin:0">Add XRPMan to your home screen for a fullscreen, app-like experience.</p>
+      </div>
+      ${steps}
+      <button class="btn btn-buy" style="margin-top:14px" onclick="Confirm.close()">Got it</button>
+    </div></div>`;
+  }
+};
+
 const UI = {
   copyCA() { navigator.clipboard.writeText(TK().issuer); toast('CA copied', 'ok'); },
   explorer() { window.open(CONFIG.explorerBase + '/accounts/' + TK().issuer, '_blank'); },
@@ -5395,6 +5507,9 @@ const UI = {
       <h2>MENU</h2>
 
       <div class="menu-sec">Get started</div>
+      ${PWA.isStandalone()
+        ? `<div class="menu-item" style="opacity:.7;cursor:default"><span class="mi-ic">✅</span><span class="mi-tx"><b>App installed</b><small>Running from your home screen</small></span></div>`
+        : item('PWA.install()', '⬇️', 'Install App', 'Add to your home screen — fullscreen & faster')}
       ${item('UI.userGuide()', '📖', "Owner's Manual", 'Full manual — wallets, trading, limits, grid bot & charts')}
       ${item('Onboard.tour()', '🧭', 'Interactive Tutorial', 'Guided, highlighted walkthrough of every feature')}
       ${item('UI.chartHelp()', '📈', 'Chart Guide', 'Every chart control & indicator explained')}
@@ -5890,7 +6005,7 @@ async function bootInner() {
   await Registry.loadRemote();
   applyTokenChrome();
 
-  Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init(); try { Swap._syncDegenUI(); } catch {}
+  Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init(); PWA.init(); try { Swap._syncDegenUI(); } catch {}
   Xaman.consumeReturn(); Xaman.resumePending(); Xaman.watchFocus();
   Swap.setMode('buy');
   Cockpit._syncActions('buy'); Cockpit._payCur();
