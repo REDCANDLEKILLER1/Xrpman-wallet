@@ -35,7 +35,7 @@
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg)}
 html,body{color:var(--text);font-family:'Share Tech Mono',monospace;min-height:100vh;overflow-x:hidden}
-body{padding-bottom:72px;max-width:560px;margin:0 auto;position:relative;background:transparent}
+body{padding-bottom:max(18px,env(safe-area-inset-bottom));max-width:560px;margin:0 auto;position:relative;background:transparent}
 a{color:var(--cyan);text-decoration:none}
 button{font-family:inherit;cursor:pointer}
 .mono{font-family:'Share Tech Mono',monospace}
@@ -43,7 +43,7 @@ button{font-family:inherit;cursor:pointer}
 .up{color:var(--green)}.down{color:var(--red)}.dim{color:var(--text-dim)}
 .hidden{display:none!important}
 
-.topbar{position:sticky;top:0;z-index:50;background:rgba(6,6,8,.96);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.topbar{position:sticky;top:0;z-index:50;background:rgba(6,6,8,.96);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding-top:env(safe-area-inset-top)}
 .brandline{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
 .brandline .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#00FF00,#007a00);display:flex;align-items:center;justify-content:center;font-weight:900;color:#000;font-family:'Orbitron',sans-serif;font-size:.9em;box-shadow:0 0 12px var(--neon-glow)}
 .brandline .presents{font-family:'Orbitron',sans-serif;font-size:.62em;letter-spacing:2px;color:var(--neon);text-shadow:0 0 8px rgba(0,255,0,.4);flex:1}
@@ -54,7 +54,7 @@ button{font-family:inherit;cursor:pointer}
 .wallet-pill.live{border-color:var(--neon);color:var(--neon)}
 .wallet-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--text-dim)}
 .wallet-pill.live .dot{background:var(--neon);box-shadow:0 0 6px var(--neon)}
-.tokenbar{display:flex;align-items:center;gap:9px;padding:5px 12px 6px}
+.tokenbar{display:none;align-items:center;gap:9px;padding:5px 12px 6px}  /* hidden by default; shown only on the Chart tab (body.cockpit) so the loaded token's name + price sit above the chart */
 .token-avatar{width:38px;height:38px;border-radius:50%;border:2px solid var(--neon);object-fit:cover;background:var(--bg3);flex-shrink:0}
 .token-title{font-family:'Orbitron',sans-serif;font-weight:900;font-size:1.05em;color:var(--text-bright);display:flex;align-items:center;gap:6px}
 .verified{color:var(--cyan);font-size:.8em}
@@ -64,9 +64,10 @@ button{font-family:inherit;cursor:pointer}
 .tokenbar .price-now .p{font-family:'Orbitron',sans-serif;font-weight:700;color:var(--neon);font-size:.95em}
 .tokenbar .price-now .ch{font-size:.66em}
 
-.bottomnav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:560px;z-index:60;display:flex;background:rgba(8,8,12,.98);backdrop-filter:blur(10px);border-top:1px solid var(--border)}
-.bottomnav button{flex:1;background:none;border:none;color:var(--text-dim);padding:9px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.58em;letter-spacing:1px;font-family:'Orbitron',sans-serif}
-.bottomnav button .ic{font-size:1.3em;line-height:1}
+/* nav now lives at the TOP, as the first row of the sticky topbar (token row hidden) */
+.bottomnav{display:flex;width:100%;background:rgba(8,8,12,.6);border-bottom:1px solid var(--border)}
+.bottomnav button{flex:1;background:none;border:none;color:var(--text-dim);padding:11px 2px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:.64em;letter-spacing:1px;font-family:'Orbitron',sans-serif}
+.bottomnav button .ic{font-size:1.55em;line-height:1}
 .bottomnav button.active{color:var(--neon);text-shadow:0 0 8px var(--neon-glow)}
 .tabpane{display:none;padding:12px;animation:fade .25s ease}
 .tabpane.active{display:block}
@@ -177,7 +178,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .sheet .closex{position:absolute;right:16px;top:14px;background:none;border:none;color:var(--text-dim);font-size:1.3em}
 .confirm-line{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:.78em}
 .confirm-line .k{color:var(--text-dim)}.confirm-line .v{color:var(--text-bright);text-align:right;word-break:break-all;max-width:62%}
-#toastWrap{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2000;display:flex;flex-direction:column;gap:8px;align-items:center;max-width:90%;pointer-events:none}
+#toastWrap{position:fixed;top:calc(env(safe-area-inset-top) + 64px);left:50%;transform:translateX(-50%);z-index:2000;display:flex;flex-direction:column;gap:8px;align-items:center;max-width:90%;pointer-events:none}
 .toast{pointer-events:auto;padding:11px 22px;font-family:'Orbitron',sans-serif;font-size:.72em;letter-spacing:1px;border:1px solid;border-radius:10px;backdrop-filter:blur(8px);max-width:100%;text-align:center}
 .toast.ok{background:rgba(0,40,0,.92);border-color:var(--neon);color:var(--neon)}
 .toast.err{background:rgba(40,0,0,.92);border-color:var(--red);color:var(--red)}
@@ -308,7 +309,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 /* ── Wallet Scan: header entry chip + its own full-screen page ── */
 .scan-chip{display:flex;align-items:center;gap:4px;font-family:'Orbitron',sans-serif;font-size:.58em;letter-spacing:1px;color:var(--neon);background:var(--bg3);border:1px solid var(--neon);border-radius:20px;padding:5px 11px;white-space:nowrap;cursor:pointer;flex:0 0 auto}
 .scan-chip:active{opacity:.65}
-.ws-overlay{position:fixed;inset:0;z-index:1200;background:var(--bg);display:flex;flex-direction:column;animation:slideup .25s ease}
+.ws-overlay{position:fixed;inset:0;z-index:1200;background:var(--bg);display:flex;flex-direction:column;animation:slideup .25s ease;padding-top:env(safe-area-inset-top)}
 .ws-topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--bg2);flex:0 0 auto}
 .ws-topbar h2{font-family:'Orbitron',sans-serif;font-size:.84em;letter-spacing:2px;color:var(--neon);margin:0}
 .ws-tb-l{display:flex;gap:6px;flex:0 0 auto}
@@ -406,10 +407,11 @@ body.cockpit .topbar{position:static;flex:0 0 auto}   /* keep talk-bot/search/to
 body.cockpit .footer{display:none!important}
 body.cockpit .ckpt-hdr{display:none}                  /* redundant with the token row above */
 body.cockpit #xrpman-strip{display:none}              /* chart tab = full-screen chart; bot stays on other tabs */
+body.cockpit .tokenbar{display:flex}                  /* token banner (name + price + basics) returns above the chart on the chart tab only */
 body.cockpit #ckptPrice,body.cockpit #ckptChange{display:none}  /* price + change already shown in the token row */
 body.cockpit .ckpt-price{padding:2px 12px 3px}
 body.cockpit .ckpt-micro{margin-left:0;width:100%;grid-template-columns:repeat(4,1fr);gap:0 8px;text-align:center;font-size:.6em}
-body.cockpit #pane-trades.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0 0 calc(70px + env(safe-area-inset-bottom));box-sizing:border-box;gap:0;overflow:hidden}
+body.cockpit #pane-trades.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0 0 calc(8px + env(safe-area-inset-bottom));box-sizing:border-box;gap:0;overflow:hidden}
 /* phone (default): the two column-wrappers vanish → children stay in the single flex column, unchanged */
 .ck-main,.ck-side{display:contents}
 body.cockpit #pane-trades>.card{display:none}      /* hide any legacy stray cards */
@@ -580,14 +582,21 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 .nav-scan .scan-circle{width:50px;height:50px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#00FF00,#006a00);color:#001500;display:flex;flex-direction:column;align-items:center;justify-content:center;margin:-16px auto 0;box-shadow:0 0 16px var(--neon-glow),0 0 0 3px var(--bg);font-size:1.2em}
 .nav-scan .scan-lbl{font-size:.5em;color:var(--neon);margin-top:1px;font-family:'Orbitron',sans-serif}
 @media (max-width:380px){.ckpt-bigprice{font-size:1.25em}.ckpt-stat .val{font-size:.66em}}
+/* ── Chart tab on phones: let it SCROLL so the trade form / slippage / chips aren't clipped now that the tabs sit at the top. Tabs stay pinned. ── */
+@media (max-width:859px){
+  body.cockpit{height:auto;min-height:100dvh;overflow:visible}
+  body.cockpit .topbar{position:sticky;top:0;z-index:50}        /* keep the tabs + token banner pinned while the rest scrolls */
+  body.cockpit #pane-trades.active{flex:1 1 auto;overflow:visible;padding-bottom:max(18px,env(safe-area-inset-bottom))}
+  body.cockpit #chart{flex:0 0 auto;height:44vh;min-height:200px}  /* fixed chart height instead of fill, so the panel below it is reachable */
+}
 /* ════════ DESKTOP / TABLET LANDSCAPE — use the real screen instead of a 560px phone strip ════════ */
 @media (min-width:860px){
   body{max-width:min(1400px,100%)}
-  .bottomnav{max-width:980px}
+  .bottomnav{max-width:980px;margin:0 auto}
   /* non-cockpit tabs stay readable (don't stretch across the whole width) */
   #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai,#pane-discover,#pane-nfts{max-width:760px;margin:0 auto}
   /* cockpit becomes two columns: big chart + analytics (left), trade controls (right) */
-  body.cockpit #pane-trades.active{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:100%;gap:12px;padding:8px 12px 60px;overflow:hidden}
+  body.cockpit #pane-trades.active{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:100%;gap:12px;padding:8px 12px 12px;overflow:hidden}
   body.cockpit .ck-main,body.cockpit .ck-side{display:flex;flex-direction:column;min-height:0;min-width:0}
   body.cockpit .ck-main{overflow:hidden}
   body.cockpit .ck-side{overflow-y:auto;-webkit-overflow-scrolling:touch;gap:2px}
@@ -632,6 +641,15 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </div>
 
 <div class="topbar">
+  <!-- ── 0) primary nav — moved up from the bottom; this is now the first thing at the top ── -->
+  <div class="bottomnav" id="nav">
+    <button data-tab="wallet" class="active" onclick="App.go('wallet')"><span class="ic">👛</span>Wallet</button>
+    <button data-tab="nfts" onclick="App.go('nfts')"><span class="ic">🖼</span>NFTs</button>
+    <button data-tab="discover" onclick="App.go('discover')"><span class="ic">🔎</span>Discover</button>
+    <button data-tab="trades" onclick="App.go('trades')"><span class="ic">📈</span>Chart</button>
+    <button data-tab="amm" onclick="App.go('amm')"><span class="ic">💧</span>Pools</button>
+    <button data-tab="tx" onclick="App.go('tx')"><span class="ic">⇄</span>Orders</button>
+  </div>
   <!-- ── 1) XRPMAN talk-bot (hidden on the chart tab so the chart goes full-screen) ── -->
   <div id="xrpman-strip">
     <div class="xrp-scan"></div>
@@ -648,7 +666,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div>
   <!-- ── 2) app controls (search/browse now live on their own Discover tab) ── -->
   <div class="searchrow" style="justify-content:space-between">
-    <button class="scan-chip" title="Wallet Scan — inspect any wallet (read-only)" onclick="WalletScan.open()">🕵️ Scan</button>
+    <button class="scan-chip" title="Wallet Scan — inspect any wallet (read-only)" onclick="WalletScan.open()">🕵️ Wallet Scan</button>
     <div class="strip-ctl">
       <div id="xrpUsdChip" class="xrp-chip" title="XRP price (USD)"><span class="xc-x">✕</span> $—</div>
       <div id="walletPill" class="wallet-pill" onclick="App.go('wallet')"><span class="dot"></span><span id="walletPillTxt">Connect</span></div>
@@ -1127,15 +1145,6 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="ver" id="footerVer"></div>
 </div>
 
-<div class="bottomnav" id="nav">
-  <button data-tab="wallet" class="active" onclick="App.go('wallet')"><span class="ic">👛</span>Wallet</button>
-  <button data-tab="nfts" onclick="App.go('nfts')"><span class="ic">🖼</span>NFTs</button>
-  <button data-tab="discover" onclick="App.go('discover')"><span class="ic">🔎</span>Discover</button>
-  <button data-tab="trades" onclick="App.go('trades')"><span class="ic">📈</span>Chart</button>
-  <button data-tab="amm" onclick="App.go('amm')"><span class="ic">💧</span>Pools</button>
-  <button data-tab="tx" onclick="App.go('tx')"><span class="ic">⇄</span>Orders</button>
-</div>
-
 <div id="lockscreen" class="hidden">
   <div class="fingerprint" onclick="Lock.unlock()">🔒</div>
   <div class="orb" style="color:var(--neon);letter-spacing:2px;font-size:.9em">XRPMAN TERMINAL LOCKED</div>
@@ -1212,7 +1221,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.2.1-xrpman-terminal2-walletscan-nft';
+const APP_VERSION = 'v2.3.0-xrpman-terminal2-topnav-livechart';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2090,6 +2099,7 @@ const App = {
     this.tab = tab;
     // CHART tab = full-screen DGN cockpit; single class drives chrome-hide + layout (recomputed every nav)
     document.body.classList.toggle('cockpit', tab === 'trades');
+    if (tab !== 'trades') { try { Chart.stopLive(); } catch {} }   // pause the live price ticker when the chart isn't on screen
     document.querySelectorAll('.tabpane').forEach(p => p.classList.remove('active'));
     const pane = $('pane-' + tab); if (pane) pane.classList.add('active');
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -2163,10 +2173,13 @@ const Chart = {
   inst: null, series: null, vol: null, lastLine: null, overlays: [],
   tf: '1h', type: 'candle', pair: 'XRP', metric: 'price', scale: 'auto',
   ind: null, markers: null, _rows: null,
+  _liveTimer: null, _fullTimer: null, _liveBusy: false, _rendering: false,
   _defaults() { return { ma7: false, ma25: false, ema9: true, ema21: true, boll: false, vwap: false, fib: false, sr: false, markers: false }; },
   _indState() { if (!this.ind) this.ind = Object.assign(this._defaults(), lsGet('chartInd', {})); return this.ind; },
   init() {
     document.querySelectorAll('#tfSeg button').forEach(b => b.onclick = () => this.setTf(b.dataset.tf));
+    // coming back from the background: timers get throttled/frozen, so do a fresh authoritative draw
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('cockpit')) { try { this.render(); } catch {} } });
   },
   setTf(tf) {
     this.tf = tf;
@@ -2319,9 +2332,66 @@ const Chart = {
   },
   async render() {
     const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
+    this._rendering = true;
     try { await this._render(); }
     catch (e) { DBG.error('Chart.render failed:', e && (e.stack || e.message)); if (typeof LightweightCharts === 'undefined') DBG.error('lightweight-charts library is MISSING — the chart cannot draw.'); }
-    finally { const l = $('chartLoad'); if (l) l.classList.add('hidden'); }
+    finally { this._rendering = false; const l = $('chartLoad'); if (l) l.classList.add('hidden'); }
+  },
+  // ── LIVE chart: the drawn candles are a one-shot snapshot, so without this the chart sits frozen
+  //    between navigations. This polls the live spot price and pushes it into the current (forming)
+  //    candle every couple of seconds — so the 1m chart visibly ticks up/down like a real exchange —
+  //    plus a slower authoritative re-fetch to pick up new bars / volumes / exact OHLC. ──
+  _liveMs() { return ({ '1m': 2000, '5m': 3000, '15m': 5000, '1h': 8000, '6h': 20000, '24h': 30000, '7d': 60000 })[this.tf] || 8000; },
+  _fullMs() { return ({ '1m': 30000, '5m': 45000, '15m': 60000, '1h': 120000, '6h': 300000, '24h': 600000, '7d': 900000 })[this.tf] || 120000; },
+  startLive() {
+    this.stopLive();
+    if (!document.body.classList.contains('cockpit')) return;   // only run on the Chart tab
+    this._liveTimer = setInterval(() => this._liveTick(), this._liveMs());
+    this._fullTimer = setInterval(() => { if (!document.hidden && document.body.classList.contains('cockpit')) this.render(); }, this._fullMs());
+  },
+  stopLive() {
+    if (this._liveTimer) { clearInterval(this._liveTimer); this._liveTimer = null; }
+    if (this._fullTimer) { clearInterval(this._fullTimer); this._fullTimer = null; }
+  },
+  async _liveTick() {
+    if (this._liveBusy || this._rendering || document.hidden) return;
+    if (!document.body.classList.contains('cockpit')) return;
+    if (!this.series || !this._rows || !this._rows.length || this._candleSource === 'demo') return;
+    this._liveBusy = true;
+    try {
+      let price = null;
+      try { await Data.getPool(true); } catch {}                 // force-refresh: getPool caches 15s, so without this the price never moves
+      try { const sp = await Data.spotXRP(); price = sp && sp.price; } catch {}
+      if (!(price > 0)) return;
+      if (this._rendering || !this.series) return;               // a full re-render may have started while we awaited
+      // keep the banner / header price ticking in lock-step with the chart
+      try { const txt = fmt(price, 8) + ' XRP'; const a = $('hdrPrice'); if (a) a.textContent = txt; const b = $('ckptPrice'); if (b) b.textContent = txt; Alerts.check(price); } catch {}
+      // project the raw XRP price into whatever units the series is drawn in (USD / market-cap)
+      let p = price;
+      if (this.pair === 'USD' && this._xrpUsd) p = price * this._xrpUsd;
+      if (this.metric === 'mcap' && this._supply) p = p * this._supply;
+      const sec = this._tfSec(this.tf);
+      const bt = Math.floor(Math.floor(now() / 1000) / sec) * sec;
+      const rows = this._rows, lastRow = rows[rows.length - 1];
+      if (!lastRow) return;
+      if (bt <= lastRow.time) {
+        // same forming bar → open holds, high/low extend, close = live price
+        const o = lastRow.open != null ? lastRow.open : (lastRow.value != null ? lastRow.value : p);
+        const hi = Math.max(lastRow.high != null ? lastRow.high : o, p);
+        const lo = Math.min(lastRow.low != null ? lastRow.low : o, p);
+        lastRow.open = o; lastRow.high = hi; lastRow.low = lo; lastRow.close = p; lastRow.value = p;
+        if (this.type === 'candle') this.series.update({ time: lastRow.time, open: o, high: hi, low: lo, close: p });
+        else this.series.update({ time: lastRow.time, value: p });
+      } else {
+        // a new interval has opened → start a fresh bar carrying the prior close forward
+        const prev = lastRow.close != null ? lastRow.close : (lastRow.value != null ? lastRow.value : p);
+        const bar = { time: bt, open: prev, high: Math.max(prev, p), low: Math.min(prev, p), close: p, value: p, volume: 0 };
+        rows.push(bar);
+        if (this.type === 'candle') this.series.update({ time: bt, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+        else this.series.update({ time: bt, value: p });
+      }
+      try { if (this.lastLine) this.lastLine.applyOptions({ price: p }); } catch {}
+    } finally { this._liveBusy = false; }
   },
   async _render() {
     if (typeof LightweightCharts === 'undefined') { DBG.error('Chart: lightweight-charts not loaded (CDN blocked?)'); return; }
@@ -2403,7 +2473,8 @@ const Chart = {
     }
 
     const last = view[view.length - 1];
-    if (last) this.series.createPriceLine({ price: last.close ?? last.value, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' });
+    try { if (this.lastLine && this.series) this.series.removePriceLine(this.lastLine); } catch {}
+    this.lastLine = (last && this.series) ? this.series.createPriceLine({ price: last.close ?? last.value, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }) : null;
 
     this._rows = view;
     this._drawOverlays(view);
@@ -2432,6 +2503,8 @@ const Chart = {
     if (this._indState().markers) this._applyMarkers();
     if (document.body.classList.contains('cockpit')) { try { Cockpit.onChartRendered(); } catch (e) { DBG.warn('cockpit render hook:', e.message); } }
     try { if (typeof ChartWin !== 'undefined' && ChartWin.isOpen()) ChartWin.draw(); } catch {}   // mirror into the pop-out window if it's open
+    this._lastFull = now();
+    this.startLive();   // (re)arm the live price ticker now that fresh candles are drawn
   },
   // auto support/resistance from clustered swing pivots (reuses displayed candles)
   _supportResistance(view, look = 2) {
