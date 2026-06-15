@@ -182,6 +182,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .toast{pointer-events:auto;padding:11px 22px;font-family:'Orbitron',sans-serif;font-size:.72em;letter-spacing:1px;border:1px solid;border-radius:10px;backdrop-filter:blur(8px);max-width:100%;text-align:center}
 .toast.ok{background:rgba(0,40,0,.92);border-color:var(--neon);color:var(--neon)}
 .toast.err{background:rgba(40,0,0,.92);border-color:var(--red);color:var(--red)}
+.toast.tappable{cursor:pointer}
+.toast .toast-report{display:block;margin-top:5px;font-size:.82em;opacity:.9;text-decoration:underline;letter-spacing:.5px}
 .toast.work{background:rgba(40,30,0,.92);border-color:var(--yellow);color:var(--yellow)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .spinner{width:34px;height:34px;border:3px solid var(--neon-dim);border-top:3px solid var(--neon);border-radius:50%;animation:spin .8s linear infinite;margin:14px auto}
@@ -1224,7 +1226,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.1-xrpman-terminal2-popup-bugreport';
+const APP_VERSION = 'v2.4.2-xrpman-terminal2-tap-error-email';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1302,10 +1304,21 @@ function toast(msg, type = 'ok', ms = 2600) {
   let wrap = document.getElementById('toastWrap');
   if (!wrap) { wrap = document.createElement('div'); wrap.id = 'toastWrap'; document.body.appendChild(wrap); }
   // collapse exact duplicates that are already showing (avoids "submitted" over "submitted")
-  const dup = Array.from(wrap.children).find(c => c.textContent === msg);
+  const dup = Array.from(wrap.children).find(c => c.dataset.msg === msg);
   if (dup) { dup.remove(); }
-  const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg;
-  wrap.appendChild(t); setTimeout(() => t.remove(), ms);
+  const t = document.createElement('div'); t.className = 'toast ' + type; t.dataset.msg = msg;
+  if (type === 'err') {
+    // Any error is TAPPABLE → one tap emails the debug log straight to the builder, so a tester never
+    // has to describe "it went red". Give it longer to live so there's time to tap.
+    if (ms < 5000) ms = 7000;
+    t.classList.add('tappable');
+    const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    t.innerHTML = '<span>' + esc(msg) + '</span><span class="toast-report">✉️ Tap to email this error to the builder</span>';
+    t.onclick = () => { try { t.remove(); } catch {} try { DBG.email(); } catch {} };
+  } else {
+    t.textContent = msg;
+  }
+  wrap.appendChild(t); setTimeout(() => { try { t.remove(); } catch {} }, ms);
 }
 
 function curCode(c) {
