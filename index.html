@@ -311,6 +311,9 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .ws-overlay{position:fixed;inset:0;z-index:1200;background:var(--bg);display:flex;flex-direction:column;animation:slideup .25s ease}
 .ws-topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--bg2);flex:0 0 auto}
 .ws-topbar h2{font-family:'Orbitron',sans-serif;font-size:.84em;letter-spacing:2px;color:var(--neon);margin:0}
+.ws-tb-l{display:flex;gap:6px;flex:0 0 auto}
+.ws-tb-btn{background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:var(--neon);font-size:.9em;line-height:1;padding:5px 10px;cursor:pointer}
+.ws-tb-btn:active{background:var(--neon);color:#000}
 .ws-topbar .closex{background:none;border:none;color:var(--text-dim);font-size:1.4em;line-height:1;padding:0 4px;cursor:pointer}
 .ws-page{flex:1;min-height:0;overflow-y:auto;width:100%;max-width:560px;margin:0 auto;padding:14px 16px calc(24px + env(safe-area-inset-bottom))}
 .ws-search{display:flex;gap:8px;margin-bottom:12px}
@@ -1209,7 +1212,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.2.0-xrpman-terminal2-walletscan';
+const APP_VERSION = 'v2.2.1-xrpman-terminal2-walletscan-nft';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3693,8 +3696,12 @@ const WalletScan = {
     this.cur = null; this.stack = []; this.data = null; this.graphOpen = false;
     $('overlayRoot').innerHTML = `<div class="ws-overlay">
       <div class="ws-topbar">
+        <div class="ws-tb-l">
+          <button class="ws-tb-btn" title="Back" onclick="WalletScan.back()">‹</button>
+          <button class="ws-tb-btn" title="New scan" onclick="WalletScan.homeSearch()">🏠</button>
+        </div>
         <h2>🕵️ WALLET SCAN</h2>
-        <button class="closex" onclick="WalletScan.close()">✕</button>
+        <button class="closex" title="Close" onclick="WalletScan.close()">✕</button>
       </div>
       <div class="ws-page">
         <p class="note" style="text-align:center;margin-bottom:12px">Paste any XRPL r-address to inspect its holdings, NFTs, activity &amp; connections. <b>Read-only</b> — your own wallet is never touched.</p>
@@ -3716,7 +3723,13 @@ const WalletScan = {
     this.scan(v);
   },
   navTo(addr) { if (this.cur && this.cur !== addr) this.stack.push(this.cur); this.scan(addr); },
-  back() { const prev = this.stack.pop(); if (prev) this.scan(prev); },
+  back() { const prev = this.stack.pop(); if (prev) this.scan(prev); else this.homeSearch(); },
+  // Return to the search landing (without leaving the scanner) — the 🏠 button.
+  homeSearch() {
+    this.cur = null; this.stack = []; this.data = null;
+    const inp = $('wsInput'); if (inp) { inp.value = ''; inp.focus(); }
+    const body = $('wsBody'); if (body) body.innerHTML = '<p class="note" style="text-align:center;margin-top:22px">Paste any r-address above to scan a wallet.</p>';
+  },
   // Tap a token in the dossier → close the scanner and load that token's chart/trade screen.
   loadToken(issuer, cur) {
     this.close();
@@ -3729,15 +3742,15 @@ const WalletScan = {
     const inp = $('wsInput'); if (inp) inp.value = addr;
     body.innerHTML = '<div class="spinner" style="margin:30px auto"></div>';
     try {
-      const [acct, activ, txs, nfts] = await Promise.all([
+      const [acct, activ, txs] = await Promise.all([
         Data.account(addr),
         this._activatedBy(addr),
-        this._history(addr),
-        this._nftList(addr)
+        this._history(addr)
       ]);
       if (this.cur !== addr) return;          // a newer scan superseded this one
-      this.data = { addr, acct, activ, txs, nfts };
+      this.data = { addr, acct, activ, txs, nfts: null };
       this.renderDossier();
+      this._loadNfts(addr);                   // NFTs load in the background so the dossier never waits on 2k+ tokens
     } catch (e) {
       DBG.warn('WalletScan(' + short(addr) + ') failed: ' + (e && e.message));
       if (this.cur === addr && $('wsBody')) $('wsBody').innerHTML = '<p class="note" style="text-align:center;margin:20px 0">Scan failed — the node may be rate-limited. Try again.</p>';
@@ -3828,7 +3841,7 @@ const WalletScan = {
       <div class="amt"><div class="t">${fmt(Number(l.balance), 4)}</div><div class="s">↗</div></div>
     </div>`).join('');
 
-    html += `<div class="disco-h">NFTs (${(d.nfts || []).length})</div><div id="wsNftCtl" class="ws-nftctl"></div><div id="wsNftWrap" class="ws-nftwrap"><div id="wsNftGrid" class="ws-nftgrid"></div><div id="wsNftMore" class="ws-nftmore"></div></div>`;
+    html += `<div class="disco-h">NFTs (<span id="wsNftCount">…</span>)</div><div id="wsNftCtl" class="ws-nftctl"></div><div id="wsNftWrap" class="ws-nftwrap"><div id="wsNftGrid" class="ws-nftgrid">${d.nfts == null ? '<div class="spinner" style="margin:18px auto;grid-column:1/-1"></div>' : ''}</div><div id="wsNftMore" class="ws-nftmore"></div></div>`;
 
     html += `<div class="disco-h">Recent Activity</div><div id="wsActList" class="ws-actlist"></div><div id="wsActPager" class="ws-pager"></div>`;
 
@@ -3836,7 +3849,7 @@ const WalletScan = {
     html += `<div class="ws-graphwrap"><div id="wsGraphHost"></div>
       <div class="ws-zoom"><button title="Zoom in" onclick="WalletScan.zoom(1.4)">＋</button><button title="Zoom out" onclick="WalletScan.zoom(0.7)">－</button><button title="Fit to view" onclick="WalletScan.fit()">⤢</button></div></div>`;
     body.innerHTML = html;
-    this._renderNftGrid();
+    if (d.nfts != null) this._renderNftGrid();   // already loaded → render now; otherwise _loadNfts fills it
     this._loadActivity(this.cur, 0);
     this._mountGraph();
   },
@@ -3881,9 +3894,17 @@ const WalletScan = {
   // ── all NFTs held: a fixed-height scroll window with INFINITE SCROLL (handles thousands), newest/oldest
   //    sort, and a "by collection" view that groups by taxon. Tiles render in batches as you scroll and
   //    thumbnails resolve progressively, so a 3,000-NFT wallet never builds 3,000 nodes up front. ──
-  NFT_BATCH: 60,
+  NFT_BATCH: 60, NFT_CONC: 5,
   nftSort(s) { if (this._nft) this._nft.sort = s; this._renderNftGrid(); },
   nftGroup() { if (this._nft) this._nft.group = !this._nft.group; this._renderNftGrid(); },
+  // Fetch the NFT id/uri list in the BACKGROUND (the dossier is already on screen), then draw the grid.
+  async _loadNfts(addr) {
+    const items = await this._nftList(addr);
+    if (this.cur !== addr) return;
+    this.data.nfts = items;
+    const c = $('wsNftCount'); if (c) c.textContent = items.length;
+    this._renderNftGrid();
+  },
   _renderNftGrid() {
     const host = $('wsNftGrid'); if (!host) return;
     const ctl = $('wsNftCtl');
@@ -3898,10 +3919,18 @@ const WalletScan = {
       + `<button class="ws-pg ${st.group ? 'on' : ''}" onclick="WalletScan.nftGroup()">By collection</button>`;
     host.innerHTML = '';
     this._nftShown = 0; this._nftLastColl = null;
-    this._nftGen = (this._nftGen || 0) + 1;     // new generation invalidates older batches' in-flight resolves
+    this._nftGen = (this._nftGen || 0) + 1;     // invalidate any in-flight resolves from the previous view
+    this._nftQueue = []; this._nftActive = 0; this._nftSaveN = 0;
+    try { if (this._nftThumbObs) this._nftThumbObs.disconnect(); } catch {}
+    const wrap = $('wsNftWrap');
+    this._nftThumbObs = (typeof IntersectionObserver !== 'undefined' && wrap)
+      ? new IntersectionObserver(es => { let q = false; for (const e of es) if (e.isIntersecting) { this._nftThumbObs.unobserve(e.target); this._nftQueue.push(+e.target.dataset.i); q = true; } if (q) this._pumpThumbs(); }, { root: wrap, rootMargin: '300px' })
+      : null;
     this._nftAppend();
     this._observeMore();
   },
+  // Add the next slice of tiles to the DOM. Thumbnails are NOT fetched here — each tile is observed and only
+  // resolves when it scrolls near the viewport, so a 2,400-NFT wallet only fetches the handful you can see.
   _nftAppend() {
     const host = $('wsNftGrid'); if (!host) return;
     const items = this._nftItems || [], st = this._nft;
@@ -3911,45 +3940,40 @@ const WalletScan = {
     for (let i = start; i < end; i++) {
       const it = items[i];
       if (st.group) { const ck = it.issuer + ':' + it.taxon; if (ck !== this._nftLastColl) { this._nftLastColl = ck; const n = items.filter(x => x.issuer === it.issuer && x.taxon === it.taxon).length; h += `<div class="ws-nft-coll">Taxon ${it.taxon} · ${n}</div>`; } }
-      h += `<div class="ws-nft" id="wsnft${i}" title="${this._e(it.id)}"><div class="ws-nft-ph">◊</div></div>`;
+      h += `<div class="ws-nft" id="wsnft${i}" data-i="${i}" title="${this._e(it.id)}"><div class="ws-nft-ph">◊</div></div>`;
     }
     host.insertAdjacentHTML('beforeend', h);
     this._nftShown = end;
+    if (this._nftThumbObs) for (let i = start; i < end; i++) { const t = $('wsnft' + i); if (t) this._nftThumbObs.observe(t); }
     const more = $('wsNftMore'); if (more) more.style.display = end < items.length ? 'block' : 'none';
-    this._resolveThumbs(this.cur, items.slice(start, end), start, this._nftGen);
   },
   _observeMore() {
     try { if (this._nftObs) this._nftObs.disconnect(); } catch {}
     const more = $('wsNftMore'), wrap = $('wsNftWrap');
     if (!more || !wrap || typeof IntersectionObserver === 'undefined') return;
-    this._nftObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) this._nftAppend(); }, { root: wrap, rootMargin: '150px' });
+    this._nftObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) this._nftAppend(); }, { root: wrap, rootMargin: '200px' });
     this._nftObs.observe(more);
   },
-  async _resolveThumbs(addr, items, startIdx, gen) {
-    let i = 0;
-    const worker = async () => {
-      while (i < items.length) {
-        if (this.cur !== addr || this._nftGen !== gen) return;
-        const k = i++, it = items[k];
-        let img = ''; try { img = await this._nftThumb(it); } catch {}
-        if (this.cur !== addr || this._nftGen !== gen) return;
-        const tile = $('wsnft' + (startIdx + k));
-        if (tile && img) tile.innerHTML = `<img class="ws-nft-img" src="${img}" loading="lazy" onerror="this.parentNode.innerHTML='<div class=\\'ws-nft-ph\\'>?</div>'">`;
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(6, items.length) }, worker));
+  // Small worker pool: resolve only queued (visible) tiles, NFT_CONC at a time, closest-first.
+  _pumpThumbs() {
+    while (this._nftActive < this.NFT_CONC && this._nftQueue.length) {
+      const idx = this._nftQueue.shift(); this._nftActive++;
+      this._resolveOne(idx, this._nftGen).then(() => { this._nftActive--; this._pumpThumbs(); if (!this._nftActive && !this._nftQueue.length) { try { NFT.saveCache(); } catch {} } });
+    }
   },
+  async _resolveOne(idx, gen) {
+    const it = (this._nftItems || [])[idx]; if (!it) return;
+    let img = ''; try { img = await this._nftThumb(it); } catch {}
+    if (this._nftGen !== gen) return;
+    const tile = $('wsnft' + idx);
+    if (tile && img) tile.innerHTML = `<img class="ws-nft-img" src="${img}" loading="lazy" onerror="this.parentNode.innerHTML='<div class=\\'ws-nft-ph\\'>?</div>'">`;
+    if (++this._nftSaveN % 20 === 0) { try { NFT.saveCache(); } catch {} }
+  },
+  // Reuse the NFT module's proven resolver (IPFS gateway racing + media extraction) AND its 7-day localStorage
+  // cache, so revisits/duplicates are instant and shared with the NFT tab. _meta is safe to call standalone.
   async _nftThumb(it) {
-    const raw = it.uri; if (!raw) return '';
-    if (NFT._detectType(raw) === 'image') return NFT._resolve(raw);
-    try {
-      const path = NFT._ipfsPath(raw);
-      const resp = path ? await NFT._raceFetch(path) : await fetch(NFT._resolve(raw), { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(8000) : undefined });
-      if (!resp || !resp.ok) return '';
-      if ((resp.headers.get('content-type') || '').indexOf('image/') === 0) return resp.url || NFT._resolve(raw);
-      const j = await resp.json();
-      return NFT._resolve(j.image || j.image_url || j.imageUrl || j.thumbnail || (j.properties && j.properties.image) || '');
-    } catch { return ''; }
+    try { NFT.loadCache(); await NFT._meta(it); return it.thumb || (it.type === 'image' ? it.media : '') || ''; }
+    catch { return ''; }
   },
   // ── interactive connections web: force-directed, zoom/pan/drag, tap a node to expand ITS connections
   //    into the web (recursive on-ledger forensics, ShadowWatch-style). force-graph is lazy-loaded the
