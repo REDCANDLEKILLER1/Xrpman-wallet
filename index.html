@@ -305,6 +305,54 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .strip-ctl .wallet-pill{margin:0;padding:4px 9px;font-size:.62em;max-width:96px}
 .strip-ctl .wallet-pill #walletPillTxt{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .strip-ctl .iconbtn{width:28px;height:28px;font-size:.85em}
+/* ── Wallet Scan: header entry chip + its own full-screen page ── */
+.scan-chip{display:flex;align-items:center;gap:4px;font-family:'Orbitron',sans-serif;font-size:.58em;letter-spacing:1px;color:var(--neon);background:var(--bg3);border:1px solid var(--neon);border-radius:20px;padding:5px 11px;white-space:nowrap;cursor:pointer;flex:0 0 auto}
+.scan-chip:active{opacity:.65}
+.ws-overlay{position:fixed;inset:0;z-index:1200;background:var(--bg);display:flex;flex-direction:column;animation:slideup .25s ease}
+.ws-topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--bg2);flex:0 0 auto}
+.ws-topbar h2{font-family:'Orbitron',sans-serif;font-size:.84em;letter-spacing:2px;color:var(--neon);margin:0}
+.ws-topbar .closex{background:none;border:none;color:var(--text-dim);font-size:1.4em;line-height:1;padding:0 4px;cursor:pointer}
+.ws-page{flex:1;min-height:0;overflow-y:auto;width:100%;max-width:560px;margin:0 auto;padding:14px 16px calc(24px + env(safe-area-inset-bottom))}
+.ws-search{display:flex;gap:8px;margin-bottom:12px}
+.ws-input{flex:1;min-width:0;background:var(--bg3);border:1px solid var(--border-light);border-radius:10px;padding:12px 14px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.86em}
+.ws-search .btn{flex:0 0 auto;width:auto;margin:0;padding:0 20px}
+.ws-head{display:flex;align-items:center;gap:8px;margin:4px 0 12px}
+.ws-back{background:none;border:1px solid var(--border-light);border-radius:8px;color:var(--text-dim);font-size:.72em;padding:4px 9px;cursor:pointer}
+.ws-addr{font-family:'Share Tech Mono',monospace;color:var(--neon);font-size:.92em;display:flex;align-items:center;gap:4px}
+.ws-mini{width:18px;height:18px;font-size:.72em;display:inline-flex}
+.ws-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.ws-card{background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.ws-card .ws-k{font-size:.6em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim)}
+.ws-card .ws-v{font-family:'Share Tech Mono',monospace;font-size:1.25em;color:var(--text-bright);margin-top:2px}
+.ws-card .ws-s{font-size:.66em;color:var(--text-dim);min-height:.9em}
+.ws-ev{display:flex;align-items:baseline;gap:8px;padding:7px 2px;border-bottom:1px solid var(--border);font-size:.72em}
+.ws-ev-t{color:var(--neon);white-space:nowrap}
+.ws-ev-p{flex:1;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-ev-d{color:var(--text-dim);white-space:nowrap;font-size:.92em}
+.ws-graphhint{font-size:.8em;color:var(--text-dim);letter-spacing:0;text-transform:none;font-family:'Share Tech Mono',monospace}
+.ws-graphwrap{position:relative;height:62vh;min-height:320px;margin-top:6px;background:radial-gradient(circle at 50% 40%,#111 0,#070707 100%);border:1px solid var(--border);border-radius:14px;overflow:hidden;touch-action:none}
+#wsGraphHost{width:100%;height:100%}
+.ws-zoom{position:absolute;right:9px;bottom:9px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.ws-zoom button{width:34px;height:34px;border-radius:9px;background:rgba(15,15,15,.86);border:1px solid var(--neon);color:var(--neon);font-size:1.15em;line-height:1;cursor:pointer}
+.ws-zoom button:active{background:var(--neon);color:#000}
+.ws-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-top:8px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.ws-row-k{font-size:.6em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim)}
+.ws-row-v{font-family:'Share Tech Mono',monospace;color:var(--neon);font-size:.8em}
+.ws-actlist{max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:2px 8px;margin-top:4px}
+.ws-pager{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:8px}
+.ws-pg{background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:var(--neon);font-size:.72em;padding:6px 12px;cursor:pointer}
+.ws-pg:disabled{opacity:.35;color:var(--text-dim);cursor:default}
+.ws-pg-n{font-size:.7em;color:var(--text-dim)}
+.ws-ev-peer{color:var(--neon);cursor:pointer}
+.ws-nftctl{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+.ws-pg.on{background:var(--neon);color:#000}
+.ws-nftwrap{max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:6px;margin-top:2px}
+.ws-nftgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}
+.ws-nftmore{height:1px}
+.ws-nft-coll{grid-column:1/-1;font-family:'Orbitron',sans-serif;font-size:.56em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim);padding:6px 2px 0}
+.ws-nft{position:relative;aspect-ratio:1;background:var(--bg3);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.ws-nft-img{width:100%;height:100%;object-fit:cover}
+.ws-nft-ph{color:var(--text-dim);font-size:1.2em}
 #xrpman-strip .xrp-scan{position:absolute;top:0;left:0;right:0;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,#00ff00,transparent);background-size:200% 100%;animation:xrp-shimmer 3s linear infinite}
 @keyframes xrp-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 .xrp-strip-inner{display:flex;align-items:center;gap:12px;position:relative}
@@ -596,7 +644,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     </div>
   </div>
   <!-- ── 2) app controls (search/browse now live on their own Discover tab) ── -->
-  <div class="searchrow" style="justify-content:flex-end">
+  <div class="searchrow" style="justify-content:space-between">
+    <button class="scan-chip" title="Wallet Scan — inspect any wallet (read-only)" onclick="WalletScan.open()">🕵️ Scan</button>
     <div class="strip-ctl">
       <div id="xrpUsdChip" class="xrp-chip" title="XRP price (USD)"><span class="xc-x">✕</span> $—</div>
       <div id="walletPill" class="wallet-pill" onclick="App.go('wallet')"><span class="dot"></span><span id="walletPillTxt">Connect</span></div>
@@ -886,6 +935,11 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
   <div class="card lockable" data-tour="balances">
     <h3>Balances</h3>
+    <!-- The headline traders ask for: everything this wallet holds, valued in XRP, always on top. -->
+    <div id="portfolioTotalWrap" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:2px 0 12px;margin-bottom:8px;border-bottom:1px solid var(--border-light)">
+      <span class="k" style="font-size:.72em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim)">Portfolio value</span>
+      <span id="portfolioTotal" title="XRP + every token & LP position valued at its live XRP price" style="font-family:'Orbitron',sans-serif;font-weight:700;color:var(--neon);font-size:1.45em;line-height:1;text-align:right">—</span>
+    </div>
     <div class="row"><span class="k">XRP (total)</span><span class="v" id="bal_xrp">—</span></div>
     <div class="row"><span class="k">Spendable</span><span class="v" id="bal_xrp_spend" title="What you can actually move — after the XRPL network reserve (1 XRP base + 0.2 per trustline/object)">—</span></div>
     <div class="row"><span class="k">Reserve held</span><span class="v" id="bal_xrp_resv" title="Locked by the XRPL network: 1 XRP base + 0.2 XRP per trustline/object you own">—</span></div>
@@ -1155,7 +1209,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.1.0-xrpman-terminal2-pwa';
+const APP_VERSION = 'v2.2.0-xrpman-terminal2-walletscan';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1658,6 +1712,25 @@ const MarketData = {
       } catch (e) { DBG.warn('tokenDetail failed:', e.message); }
     }
     return null;
+  },
+  // XRP spot price for ANY token (used to value wallet holdings), cached ~60s. Same xrpl.to detail
+  // endpoint as the active token; `exch` is the price already expressed in XRP.
+  _priceCache: {},
+  async tokenPriceXRP(currency, issuer) {
+    if (!currency || !issuer) return null;
+    const slug = issuer + '_' + curCode(currency);
+    const c = this._priceCache[slug];
+    if (c && now() - c.ts < 60000) return c.p;
+    for (const u of [this.base() + '/token/' + slug, this.base() + '/tokens/' + slug]) {
+      try {
+        const j = await this._get(u, 2);
+        const d = j && (j.token || j.data || j);
+        const p = d ? Number(d.exch || d.price || d.priceXRP || 0) : 0;
+        if (p > 0) { this._priceCache[slug] = { p, ts: now() }; return p; }
+      } catch {}
+    }
+    this._priceCache[slug] = { p: null, ts: now() };
+    return null;
   }
 };
 
@@ -1851,7 +1924,10 @@ const Data = {
           const bal = ff.Balance, pbal = pf.Balance;
           if (bal && (bal.currency === code)) {
             const after = Number(bal.value), before = pbal ? Number(pbal.value) : 0;
-            dTok += Math.abs(after - before);
+            // A trade moves the token between TWO trustlines (taker + AMM/maker), so two RippleState nodes
+            // change by equal-and-opposite amounts. Summing both = 2× the real quantity → price comes out
+            // exactly HALVED. Take the largest single-node delta = the actual traded amount.
+            dTok = Math.max(dTok, Math.abs(after - before));
           }
         }
       }
@@ -1863,6 +1939,23 @@ const Data = {
         const tg = tx.TakerGets, tp = tx.TakerPays;
         if (typeof tg === 'string') dXrp = Number(tg) / 1e6;
         else if (typeof tp === 'string') dXrp = Number(tp) / 1e6;
+      }
+      // If the XRP leg still isn't known (a BUY delivers the TOKEN, so delivered_amount is the token — not
+      // XRP), recover it from the largest AccountRoot XRP balance change in the trade: that's the XRP that
+      // actually moved (the network fee is negligible next to the trade). Without this, buys showed the
+      // token amount but "0 XRP / — price".
+      if (dXrp <= 0 && dTok > 0) {
+        let maxDrops = 0;
+        for (const n of (meta.AffectedNodes || [])) {
+          const node = n.ModifiedNode || n.CreatedNode || n.DeletedNode;
+          if (!node || node.LedgerEntryType !== 'AccountRoot') continue;
+          const ff = node.FinalFields || node.NewFields || {}, pf = node.PreviousFields || {};
+          if (ff.Balance != null && pf.Balance != null) {
+            const d = Math.abs(Number(ff.Balance) - Number(pf.Balance));
+            if (d > maxDrops) maxDrops = d;
+          }
+        }
+        if (maxDrops > 0) dXrp = maxDrops / 1e6;
       }
       if (dTok <= 0 && dXrp <= 0) continue;
       const ts = (tx.date != null) ? (tx.date + 946684800) * 1000 : null;
@@ -1881,10 +1974,26 @@ const Data = {
 
   ohlcCache: {}, _ohlcRaw: {},
   _normOHLC(arr) {
-    return (arr || []).map(c => Array.isArray(c)
+    let rows = (arr || []).map(c => Array.isArray(c)
       ? { time: Math.floor(c[0] / 1000), open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] || 0 }
       : { time: Math.floor((c.time != null ? c.time : c.t) / 1000), open: c.open != null ? c.open : c.o, high: c.high != null ? c.high : c.h, low: c.low != null ? c.low : c.l, close: c.close != null ? c.close : c.c, volume: c.volume || c.v || 0 }
-    ).filter(c => c.time && c.close != null).sort((a, b) => a.time - b.time);
+    )
+      // Drop empty/dust buckets: a bar with a non-positive O/H/L/C (xrpl.to sometimes returns a 0 or
+      // partially-formed current bucket) otherwise crashes the price axis to 0.0000 and drags "Last" to 0.
+      .filter(c => c.time && c.close > 0 && c.open > 0 && c.high > 0 && c.low > 0)
+      .sort((a, b) => a.time - b.time);
+    // Reject price OUTLIERS (dust fills / liquidity events reconstruct as absurd ratios) in log space via
+    // median-absolute-deviation — same guard the on-ledger candle path already uses. ≥10x band tolerates
+    // real multi-x trends but kills the lone spike-to-~0 that flips the axis to 8 zeros.
+    if (rows.length >= 6) {
+      const logs = rows.map(c => Math.log(c.close)).sort((a, b) => a - b);
+      const med = logs[logs.length >> 1];
+      const devs = logs.map(l => Math.abs(l - med)).sort((a, b) => a - b);
+      const lim = Math.max((devs[devs.length >> 1] || 0) * 6, Math.log(10));
+      const kept = rows.filter(c => Math.abs(Math.log(c.close) - med) <= lim);
+      if (kept.length >= 2) rows = kept;
+    }
+    return rows;
   },
   // ONE shared OHLC fetch+parse, cached per token|interval|limit → the chart and the scan reuse a single request
   async _fetchOHLC(interval, limit) {
@@ -1934,12 +2043,21 @@ const Data = {
     const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
     const cached = this.ohlcCache[tf];
     if (cached && cached.slug === slug && now() - cached.ts < 45000) return cached.data;
-    const norm = await this._fetchOHLC(interval, 2000);   // xrpl.to (good intraday; daily/weekly backfilled on-ledger)
-    DBG.info('ohlc(' + tf + '): ' + (norm ? norm.length : 0) + ' bars via xrpl.to' + (norm && norm.length ? '' : ' (none — on-ledger fallback)'));
-    if (norm && norm.length) {
-      this.ohlcCache[tf] = { data: norm, ts: now(), slug };
-      lsSet(lsKey, { data: norm.slice(-400), ts: now() });
-      return norm;
+    // Fetch BOTH aggregators in parallel and keep the RICHER series. OnTheDEX is purpose-built XRPL
+    // DEX+AMM OHLC (the same aggregated history XPMarket-style charts show), so for micro-caps it usually
+    // returns far more real bars than xrpl.to. OnTheDEX has no 1m interval → skip it on the 1m tab.
+    // If OnTheDEX is down/blocked it returns null and we fall back to xrpl.to exactly as before — so this
+    // can never render worse than the previous behaviour.
+    const [norm, otd] = await Promise.all([
+      this._fetchOHLC(interval, 2000).catch(() => null),
+      (tf !== '1m') ? this._fetchOTD(tf).catch(() => null) : Promise.resolve(null)
+    ]);
+    const best = (otd && otd.length && (!norm || otd.length >= norm.length)) ? otd : norm;
+    DBG.info('ohlc(' + tf + '): xrpl.to=' + (norm ? norm.length : 0) + ' onthedex=' + (otd ? otd.length : 0) + ' → using ' + (best ? best.length : 0) + ' bars');
+    if (best && best.length) {
+      this.ohlcCache[tf] = { data: best, ts: now(), slug };
+      lsSet(lsKey, { data: best.slice(-400), ts: now() });
+      return best;
     }
     const local = lsGet(lsKey, null);
     if (local && local.data && local.data.length) return local.data;
@@ -2260,7 +2378,10 @@ const Chart = {
     if (this.vol) { this.inst.removeSeries(this.vol); this.vol = null; }
     this._clearOverlays();
     // adaptive price precision so micro-cap prices show real digits on the axis (e.g. 0.00001455, not 0.00)
-    const ref = Math.abs((view[view.length - 1] || {}).close ?? (view[view.length - 1] || {}).value ?? 0);
+    // Pick axis precision from the MEDIAN of recent closes, not the last bar — one anomalous bar must not
+    // flip the whole axis to 8 zeros (the "Last 0.0000000" bug). Fall back to spot, then last value.
+    const _cl = view.slice(-80).map(c => c.close ?? c.value).filter(v => v > 0).sort((a, b) => a - b);
+    const ref = _cl.length ? _cl[_cl.length >> 1] : Math.abs((view[view.length - 1] || {}).close ?? (view[view.length - 1] || {}).value ?? 0);
     let prec = 8, minMove = 0.00000001;
     if (ref >= 1) { prec = 4; minMove = 0.0001; } else if (ref >= 0.01) { prec = 6; minMove = 0.000001; }
     const pf = { type: 'price', precision: prec, minMove };
@@ -2586,7 +2707,8 @@ const ChartWin = {
     let prevRange = null; if (keepView) { try { prevRange = this.inst.timeScale().getVisibleRange(); } catch {} }
     if (this.series) { try { this.inst.removeSeries(this.series); } catch {} this.series = null; }
     if (this.vol) { try { this.inst.removeSeries(this.vol); } catch {} this.vol = null; }
-    const ref = Math.abs((rows[rows.length - 1] || {}).close ?? 0);
+    const _cl = rows.slice(-80).map(c => c.close).filter(v => v > 0).sort((a, b) => a - b);   // median ref: one bad bar can't flip the axis to 0.0000
+    const ref = _cl.length ? _cl[_cl.length >> 1] : Math.abs((rows[rows.length - 1] || {}).close ?? 0);
     let prec = 8, minMove = 0.00000001; if (ref >= 1) { prec = 4; minMove = 0.0001; } else if (ref >= 0.01) { prec = 6; minMove = 0.000001; }
     const pf = { type: 'price', precision: prec, minMove };
     if (Chart.type === 'line') {
@@ -2671,7 +2793,11 @@ const Cockpit = {
     this.renderRSI(); this.renderFlow(); this.renderVol();
   },
   renderBalances() {
-    this._set('ckptXrpBal', Wallet._xrpBal != null ? fmt(Wallet._xrpBal, 4) : '—');
+    // Show SPENDABLE XRP (after the network reserve + fee cushion) — this flanks the BUY side and must
+    // match what "Max" actually spends, so it can't promise XRP that's locked in the reserve.
+    this._set('ckptXrpBal', Wallet._xrpBal != null ? fmt(Wallet.spendableXRP(), 4) : '—');
+    const be = $('ckptXrpBal');
+    if (be) be.title = Wallet._xrpBal == null ? '' : ('Spendable to trade — total ' + fmt(Wallet._xrpBal, 4) + ' XRP minus ' + fmt(Wallet.reserveXRP(), 2) + ' network reserve' + (Wallet._xrpBal > 0 ? ' + fee cushion' : ''));
     this._set('ckptTokBal', Wallet._tokBal != null ? fmt(Wallet._tokBal, 4) : '—');
   },
   renderHiLo() {
@@ -3279,7 +3405,7 @@ const Wallet = {
   async render() {
     $('walletDisconnected').classList.toggle('hidden', !!this.addr);
     $('walletConnected').classList.toggle('hidden', !this.addr);
-    if (!this.addr) { const hl = $('holdingsList'); if (hl) hl.innerHTML = '<p class="note">Connect or view a wallet to see the tokens it holds.</p>'; }
+    if (!this.addr) { const hl = $('holdingsList'); if (hl) hl.innerHTML = '<p class="note">Connect or view a wallet to see the tokens it holds.</p>'; Portfolio.reset(); }
     if (this.addr) {
       $('w_addr').textContent = short(this.addr);
       const tEl = $('w_type');
@@ -3339,6 +3465,7 @@ const Wallet = {
         this._lpBal = Number(lpBal);
 
         this._renderHoldings(lines);
+        try { Portfolio.update(lines); } catch {}   // enrich rows with XRP values + headline total (non-blocking)
       } else if (this._tokBal == null) {
         $('bal_token').textContent = 'Loading…'; $('w_trustline').textContent = '…';
         const hl = $('holdingsList'); if (hl && !hl.children.length) hl.innerHTML = '<p class="note">Loading holdings…</p>';
@@ -3550,6 +3677,362 @@ const Confirm = {
     };
   },
   close() { Busy._keys.delete('confirm'); $('overlayRoot').innerHTML = ''; }
+};
+
+// ── Wallet Scan — a READ-ONLY forensic dossier for any XRPL r-address. Lives in its own overlay and
+//    never touches the live Wallet session (so it can't masquerade your wallet as someone else's, the
+//    way watch-only viewWallet did). Pulls balance/reserve, token holdings, NFT count, recent activity
+//    and an on-ledger "connections" graph you can tap to drill into a counterparty. ──
+const WalletScan = {
+  cur: null, stack: [], data: null, graphOpen: false,
+  _valid(a) { return /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a || ''); },
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  open(addr) {
+    Confirm.close();
+    addr = (addr || '').trim();
+    this.cur = null; this.stack = []; this.data = null; this.graphOpen = false;
+    $('overlayRoot').innerHTML = `<div class="ws-overlay">
+      <div class="ws-topbar">
+        <h2>🕵️ WALLET SCAN</h2>
+        <button class="closex" onclick="WalletScan.close()">✕</button>
+      </div>
+      <div class="ws-page">
+        <p class="note" style="text-align:center;margin-bottom:12px">Paste any XRPL r-address to inspect its holdings, NFTs, activity &amp; connections. <b>Read-only</b> — your own wallet is never touched.</p>
+        <div class="ws-search">
+          <input id="wsInput" class="ws-input" placeholder="rXXXXXXXX… wallet address" value="${this._e(addr)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="btn btn-neon" onclick="WalletScan.go()">Scan</button>
+        </div>
+        <div id="wsBody"></div>
+      </div>
+    </div>`;
+    const inp = $('wsInput');
+    if (inp) { inp.addEventListener('keydown', e => { if (e.key === 'Enter') WalletScan.go(); }); if (!addr) inp.focus(); }
+    if (addr && this._valid(addr)) this.scan(addr);
+  },
+  close() { $('overlayRoot').innerHTML = ''; this.cur = null; this.stack = []; this.data = null; this._fg = null; this._g = null; },
+  go() {
+    const v = (($('wsInput') && $('wsInput').value) || '').trim();
+    if (!this._valid(v)) { toast('Enter a valid r-address', 'err'); return; }
+    this.scan(v);
+  },
+  navTo(addr) { if (this.cur && this.cur !== addr) this.stack.push(this.cur); this.scan(addr); },
+  back() { const prev = this.stack.pop(); if (prev) this.scan(prev); },
+  // Tap a token in the dossier → close the scanner and load that token's chart/trade screen.
+  loadToken(issuer, cur) {
+    this.close();
+    try { selectToken({ currency: cur, issuer: issuer, ticker: curDisplay(cur) }); App.go('trades'); toast('Loaded ' + curDisplay(cur), 'ok'); }
+    catch (e) { toast('Could not load token', 'err'); }
+  },
+  async scan(addr) {
+    this.cur = addr; this.graphOpen = false; this._act = null; this._nftItems = null;
+    const body = $('wsBody'); if (!body) return;
+    const inp = $('wsInput'); if (inp) inp.value = addr;
+    body.innerHTML = '<div class="spinner" style="margin:30px auto"></div>';
+    try {
+      const [acct, activ, txs, nfts] = await Promise.all([
+        Data.account(addr),
+        this._activatedBy(addr),
+        this._history(addr),
+        this._nftList(addr)
+      ]);
+      if (this.cur !== addr) return;          // a newer scan superseded this one
+      this.data = { addr, acct, activ, txs, nfts };
+      this.renderDossier();
+    } catch (e) {
+      DBG.warn('WalletScan(' + short(addr) + ') failed: ' + (e && e.message));
+      if (this.cur === addr && $('wsBody')) $('wsBody').innerHTML = '<p class="note" style="text-align:center;margin:20px 0">Scan failed — the node may be rate-limited. Try again.</p>';
+    }
+  },
+  async _nftList(addr) {
+    const raw = [];
+    try {
+      let marker, guard = 0;
+      do {
+        const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker });
+        const arr = (r.result && r.result.account_nfts) || [];
+        raw.push(...arr); marker = r.result && r.result.marker; guard++;
+      } while (marker && guard < 30);   // follow the marker to the END — public nodes cap each page well below 400
+    } catch (e) { DBG.warn('WalletScan _nftList(' + short(addr) + '): ' + (e && e.message)); }
+    if (!raw.length) { try { (await NFT._fetchNfts(addr) || []).forEach(n => raw.push(n)); } catch {} }   // cross-origin fallback only if the node gave nothing
+    return raw.map(n => ({ id: n.NFTokenID, taxon: n.NFTokenTaxon, issuer: n.Issuer || '', serial: n.nft_serial || 0, uri: NFT._hex(n.URI || '') }));
+  },
+  // The wallet that ACTIVATED (first funded) this account = sender of its oldest transaction.
+  async _activatedBy(addr) {
+    try {
+      const r = await XRPL.req({ command: 'account_tx', account: addr, limit: 1, ledger_index_min: -1, ledger_index_max: -1, forward: true });
+      const e = (r.result && r.result.transactions || [])[0];
+      const tx = e && (e.tx || e.tx_json || e);
+      if (!tx) return null;
+      return { by: (tx.Account && tx.Account !== addr) ? tx.Account : null, ts: (tx.date != null) ? (tx.date + 946684800) * 1000 : null };
+    } catch { return null; }
+  },
+  // Generic (token-agnostic) recent history + counterparty frequency for the connections graph.
+  async _history(addr) {
+    let list = [];
+    try {
+      const r = await XRPL.req({ command: 'account_tx', account: addr, limit: 60, ledger_index_min: -1, ledger_index_max: -1 });
+      list = (r.result && r.result.transactions) || [];
+    } catch { return { events: [], peers: [] }; }
+    const events = [], peerMap = {};
+    for (const e of list) {
+      const tx = e.tx || e.tx_json || e; const meta = e.meta;
+      if (!tx || !tx.TransactionType) continue;
+      const ts = (tx.date != null) ? (tx.date + 946684800) * 1000 : null;
+      const out = tx.Account === addr;
+      const peer = out ? tx.Destination : tx.Account;
+      if (peer && peer !== addr && this._valid(peer)) peerMap[peer] = (peerMap[peer] || 0) + 1;
+      events.push({ ts, type: tx.TransactionType, out, peer, amount: this._amt(tx, meta) });
+    }
+    const peers = Object.entries(peerMap).map(([a, n]) => ({ addr: a, n })).sort((x, y) => y.n - x.n).slice(0, 8);
+    return { events: events.slice(0, 14), peers };
+  },
+  _amt(tx, meta) {
+    const f = a => !a ? '' : (typeof a === 'string' ? fmt(Number(a) / 1e6, 4) + ' XRP' : fmt(Number(a.value), 4) + ' ' + curDisplay(a.currency));
+    const dm = meta && (meta.delivered_amount || meta.DeliveredAmount);
+    if (dm && dm !== 'unavailable') return f(dm);
+    if (tx.Amount) return f(tx.Amount);
+    return '';
+  },
+  renderDossier() {
+    const body = $('wsBody'); if (!body) return;
+    const d = this.data, acct = d.acct, info = acct.info || {};
+    const back = this.stack.length ? `<button class="ws-back" onclick="WalletScan.back()">‹ back</button>` : '';
+    const head = `<div class="ws-head">${back}<div class="ws-addr">${short(d.addr)}
+      <button class="iconbtn ws-mini" title="Copy address" onclick="navigator.clipboard.writeText('${d.addr}');toast('Address copied','ok')">⧉</button>
+      <button class="iconbtn ws-mini" title="Open in explorer" onclick="window.open('https://livenet.xrpl.org/accounts/${d.addr}','_blank')">↗</button>
+    </div></div>`;
+    if (acct.unfunded) { body.innerHTML = head + `<p class="note" style="text-align:center;margin:16px 0">This account is <b>unfunded / not found</b> on mainnet — no balance, tokens, or history.</p>`; return; }
+
+    const xrp = info.Balance != null ? Number(info.Balance) / 1e6 : 0;
+    const usd = Chart._xrpUsd ? xrp * Chart._xrpUsd : null;
+    const reserve = 1 + Number(info.OwnerCount || 0) * 0.2;     // mainnet base + owner reserve
+    const lines = acct.lines || [];
+    const toks = lines.filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency)).sort((a, b) => Number(b.balance) - Number(a.balance));
+    const lps = lines.filter(l => isLPCurrency(l.currency) && Number(l.balance) > 0);
+    const ev = (d.txs && d.txs.events) || [];
+    const peers = (d.txs && d.txs.peers) || [];
+
+    let html = head + `<div class="ws-grid">
+      <div class="ws-card"><div class="ws-k">XRP Balance</div><div class="ws-v">${fmt(xrp, 4)}</div><div class="ws-s">${usd != null ? '$' + fmt(usd, 2) : ''}</div></div>
+      <div class="ws-card"><div class="ws-k">Tokens</div><div class="ws-v">${toks.length}</div><div class="ws-s">${lps.length ? lps.length + ' LP position' + (lps.length > 1 ? 's' : '') : ''}</div></div>
+      <div class="ws-card"><div class="ws-k">NFTs</div><div class="ws-v">${(d.nfts || []).length}</div><div class="ws-s"></div></div>
+      <div class="ws-card"><div class="ws-k">Reserve</div><div class="ws-v">${fmt(reserve, 1)}</div><div class="ws-s">spendable ${fmt(Math.max(0, xrp - reserve), 2)}</div></div>
+    </div>`;
+
+    const av = d.activ;
+    if (av && av.by) html += `<div class="ws-row" onclick="WalletScan.navTo('${av.by}')"><span class="ws-row-k">Activated by</span><span class="ws-row-v">${short(av.by)}${av.ts ? ' · ' + new Date(av.ts).toLocaleDateString(undefined, { year: '2-digit', month: 'short', day: 'numeric' }) : ''} 🕵️</span></div>`;
+
+    if (toks.length) html += `<div class="disco-h">Token Holdings <span class="ws-graphhint">tap to open chart</span></div>` + toks.slice(0, 40).map(l => `<div class="tokrow tap" onclick="WalletScan.loadToken('${l.account}','${l.currency}')">
+      ${Registry.iconHtml(l.account, l.currency, 'ic')}
+      <div class="nm"><div class="t">${curDisplay(l.currency)}</div><div class="s">${short(l.account)}</div></div>
+      <div class="amt"><div class="t">${fmt(Number(l.balance), 4)}</div><div class="s">↗</div></div>
+    </div>`).join('');
+
+    html += `<div class="disco-h">NFTs (${(d.nfts || []).length})</div><div id="wsNftCtl" class="ws-nftctl"></div><div id="wsNftWrap" class="ws-nftwrap"><div id="wsNftGrid" class="ws-nftgrid"></div><div id="wsNftMore" class="ws-nftmore"></div></div>`;
+
+    html += `<div class="disco-h">Recent Activity</div><div id="wsActList" class="ws-actlist"></div><div id="wsActPager" class="ws-pager"></div>`;
+
+    html += `<div class="disco-h">Connections 🕸 <span class="ws-graphhint">tap a node to expand · drag to move · pinch / scroll to zoom</span></div>`;
+    html += `<div class="ws-graphwrap"><div id="wsGraphHost"></div>
+      <div class="ws-zoom"><button title="Zoom in" onclick="WalletScan.zoom(1.4)">＋</button><button title="Zoom out" onclick="WalletScan.zoom(0.7)">－</button><button title="Fit to view" onclick="WalletScan.fit()">⤢</button></div></div>`;
+    body.innerHTML = html;
+    this._renderNftGrid();
+    this._loadActivity(this.cur, 0);
+    this._mountGraph();
+  },
+  // ── paginated on-ledger activity: 50 per page, marker-based ‹ back / next › navigation ──
+  async _loadActivity(addr, dir) {
+    if (!this._act || this._act.addr !== addr || dir === 0) this._act = { addr, markers: [null], idx: 0, hasNext: false };
+    else if (dir === 1) this._act.idx++;
+    else if (dir === -1) this._act.idx = Math.max(0, this._act.idx - 1);
+    const a = this._act, list = $('wsActList'); if (!list) return;
+    list.innerHTML = '<div class="spinner" style="margin:18px auto"></div>';
+    const pg = $('wsActPager'); if (pg) pg.innerHTML = '';
+    let txs = [], nextMarker = null;
+    try {
+      const req = { command: 'account_tx', account: addr, limit: 50, ledger_index_min: -1, ledger_index_max: -1 };
+      if (a.markers[a.idx]) req.marker = a.markers[a.idx];
+      const r = await XRPL.req(req);
+      txs = (r.result && r.result.transactions) || [];
+      nextMarker = (r.result && r.result.marker) || null;
+    } catch { if (this.cur === addr && $('wsActList')) $('wsActList').innerHTML = '<p class="note" style="padding:10px">Couldn’t load activity — try again.</p>'; return; }
+    if (this.cur !== addr || !$('wsActList')) return;
+    if (nextMarker) a.markers[a.idx + 1] = nextMarker;
+    a.hasNext = !!nextMarker;
+    this._renderActivity(addr, txs);
+  },
+  _renderActivity(addr, txs) {
+    const list = $('wsActList'); if (!list) return;
+    const rows = txs.map(e => {
+      const tx = e.tx || e.tx_json || e; const meta = e.meta;
+      if (!tx || !tx.TransactionType) return '';
+      const ts = (tx.date != null) ? (tx.date + 946684800) * 1000 : null;
+      const out = tx.Account === addr, peer = out ? tx.Destination : tx.Account;
+      const when = ts ? new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+      const peerHtml = (peer && peer !== addr && this._valid(peer)) ? `<span class="ws-ev-peer" onclick="WalletScan.navTo('${peer}')">${(out ? 'to ' : 'from ') + short(peer)}</span>` : '';
+      return `<div class="ws-ev"><span class="ws-ev-t">${out ? '↑' : '↓'} ${tx.TransactionType}</span><span class="ws-ev-p">${[this._e(this._amt(tx, meta)), peerHtml].filter(Boolean).join(' · ')}</span><span class="ws-ev-d">${when}</span></div>`;
+    }).filter(Boolean).join('');
+    list.innerHTML = rows || '<p class="note" style="padding:10px">No transactions on this page.</p>';
+    const a = this._act, pg = $('wsActPager');
+    if (pg) pg.innerHTML = `<button class="ws-pg" ${a.idx <= 0 ? 'disabled' : ''} onclick="WalletScan._loadActivity('${addr}',-1)">‹ Back</button>`
+      + `<span class="ws-pg-n">Page ${a.idx + 1}</span>`
+      + `<button class="ws-pg" ${a.hasNext ? '' : 'disabled'} onclick="WalletScan._loadActivity('${addr}',1)">Next ›</button>`;
+  },
+  // ── all NFTs held: a fixed-height scroll window with INFINITE SCROLL (handles thousands), newest/oldest
+  //    sort, and a "by collection" view that groups by taxon. Tiles render in batches as you scroll and
+  //    thumbnails resolve progressively, so a 3,000-NFT wallet never builds 3,000 nodes up front. ──
+  NFT_BATCH: 60,
+  nftSort(s) { if (this._nft) this._nft.sort = s; this._renderNftGrid(); },
+  nftGroup() { if (this._nft) this._nft.group = !this._nft.group; this._renderNftGrid(); },
+  _renderNftGrid() {
+    const host = $('wsNftGrid'); if (!host) return;
+    const ctl = $('wsNftCtl');
+    const all = (this.data && this.data.nfts) || [];
+    if (!all.length) { host.innerHTML = '<p class="note" style="padding:6px 2px">No NFTs held.</p>'; if (ctl) ctl.innerHTML = ''; return; }
+    const st = this._nft = this._nft || { sort: 'new', group: false };
+    const cmp = (a, b) => st.sort === 'new' ? b.serial - a.serial : a.serial - b.serial;
+    this._nftItems = all.slice().sort(st.group ? (a, b) => (a.issuer + ':' + a.taxon).localeCompare(b.issuer + ':' + b.taxon) || cmp(a, b) : cmp);
+    if (ctl) ctl.innerHTML =
+      `<button class="ws-pg ${st.sort === 'new' ? 'on' : ''}" onclick="WalletScan.nftSort('new')">Newest</button>`
+      + `<button class="ws-pg ${st.sort === 'old' ? 'on' : ''}" onclick="WalletScan.nftSort('old')">Oldest</button>`
+      + `<button class="ws-pg ${st.group ? 'on' : ''}" onclick="WalletScan.nftGroup()">By collection</button>`;
+    host.innerHTML = '';
+    this._nftShown = 0; this._nftLastColl = null;
+    this._nftGen = (this._nftGen || 0) + 1;     // new generation invalidates older batches' in-flight resolves
+    this._nftAppend();
+    this._observeMore();
+  },
+  _nftAppend() {
+    const host = $('wsNftGrid'); if (!host) return;
+    const items = this._nftItems || [], st = this._nft;
+    const start = this._nftShown, end = Math.min(start + this.NFT_BATCH, items.length);
+    if (start >= end) return;
+    let h = '';
+    for (let i = start; i < end; i++) {
+      const it = items[i];
+      if (st.group) { const ck = it.issuer + ':' + it.taxon; if (ck !== this._nftLastColl) { this._nftLastColl = ck; const n = items.filter(x => x.issuer === it.issuer && x.taxon === it.taxon).length; h += `<div class="ws-nft-coll">Taxon ${it.taxon} · ${n}</div>`; } }
+      h += `<div class="ws-nft" id="wsnft${i}" title="${this._e(it.id)}"><div class="ws-nft-ph">◊</div></div>`;
+    }
+    host.insertAdjacentHTML('beforeend', h);
+    this._nftShown = end;
+    const more = $('wsNftMore'); if (more) more.style.display = end < items.length ? 'block' : 'none';
+    this._resolveThumbs(this.cur, items.slice(start, end), start, this._nftGen);
+  },
+  _observeMore() {
+    try { if (this._nftObs) this._nftObs.disconnect(); } catch {}
+    const more = $('wsNftMore'), wrap = $('wsNftWrap');
+    if (!more || !wrap || typeof IntersectionObserver === 'undefined') return;
+    this._nftObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) this._nftAppend(); }, { root: wrap, rootMargin: '150px' });
+    this._nftObs.observe(more);
+  },
+  async _resolveThumbs(addr, items, startIdx, gen) {
+    let i = 0;
+    const worker = async () => {
+      while (i < items.length) {
+        if (this.cur !== addr || this._nftGen !== gen) return;
+        const k = i++, it = items[k];
+        let img = ''; try { img = await this._nftThumb(it); } catch {}
+        if (this.cur !== addr || this._nftGen !== gen) return;
+        const tile = $('wsnft' + (startIdx + k));
+        if (tile && img) tile.innerHTML = `<img class="ws-nft-img" src="${img}" loading="lazy" onerror="this.parentNode.innerHTML='<div class=\\'ws-nft-ph\\'>?</div>'">`;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, items.length) }, worker));
+  },
+  async _nftThumb(it) {
+    const raw = it.uri; if (!raw) return '';
+    if (NFT._detectType(raw) === 'image') return NFT._resolve(raw);
+    try {
+      const path = NFT._ipfsPath(raw);
+      const resp = path ? await NFT._raceFetch(path) : await fetch(NFT._resolve(raw), { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(8000) : undefined });
+      if (!resp || !resp.ok) return '';
+      if ((resp.headers.get('content-type') || '').indexOf('image/') === 0) return resp.url || NFT._resolve(raw);
+      const j = await resp.json();
+      return NFT._resolve(j.image || j.image_url || j.imageUrl || j.thumbnail || (j.properties && j.properties.image) || '');
+    } catch { return ''; }
+  },
+  // ── interactive connections web: force-directed, zoom/pan/drag, tap a node to expand ITS connections
+  //    into the web (recursive on-ledger forensics, ShadowWatch-style). force-graph is lazy-loaded the
+  //    first time the graph is shown so it never weighs on initial page load. ──
+  _loadLib() {
+    if (typeof ForceGraph !== 'undefined') return Promise.resolve(true);
+    if (this._libP) return this._libP;
+    this._libP = new Promise(res => {
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com/force-graph@1';
+      s.onload = () => res(true); s.onerror = () => res(false);
+      document.head.appendChild(s);
+    });
+    return this._libP;
+  },
+  _ensureGraph() {
+    if (!this._g || this._g.root !== this.cur) {
+      this._g = { root: this.cur, nodes: new Map(), links: new Set() };
+      this._addPeers(this.cur, (this.data.txs && this.data.txs.peers) || [], true);
+    }
+  },
+  _addPeers(addr, peers, center) {
+    const nm = this._g.nodes;
+    if (!nm.has(addr)) nm.set(addr, { id: addr, label: short(addr), center: !!center, expanded: false, deg: peers.length });
+    if (center) nm.get(addr).center = true;
+    for (const p of peers) {
+      if (!nm.has(p.addr)) nm.set(p.addr, { id: p.addr, label: short(p.addr), center: false, expanded: false, deg: p.n });
+      else nm.get(p.addr).deg = Math.max(nm.get(p.addr).deg || 0, p.n);
+      this._g.links.add(addr < p.addr ? addr + '|' + p.addr : p.addr + '|' + addr);
+    }
+  },
+  _gData() {
+    return {
+      nodes: [...this._g.nodes.values()],
+      links: [...this._g.links].map(k => { const i = k.indexOf('|'); return { source: k.slice(0, i), target: k.slice(i + 1) }; })
+    };
+  },
+  async _mountGraph() {
+    const host = $('wsGraphHost'); if (!host) return;
+    const ok = await this._loadLib();
+    if (!$('wsGraphHost')) return;   // page was closed/re-rendered while the lib loaded
+    if (!ok || typeof ForceGraph === 'undefined') {
+      const n = (this.data.txs && this.data.txs.peers || []).length;
+      host.outerHTML = `<p class="note" style="text-align:center;padding:24px">Couldn’t load the graph engine (offline?). ${n} direct connection${n === 1 ? '' : 's'} found — reconnect and reopen to view the web.</p>`;
+      return;
+    }
+    this._ensureGraph();
+    const nodeR = n => n.center ? 7 : 4 + Math.min(n.deg || 1, 8) * 0.5;
+    this._fg = ForceGraph()(host)
+      .width(host.clientWidth || 320).height(host.clientHeight || 360)
+      .backgroundColor('rgba(0,0,0,0)')
+      .nodeRelSize(4).nodeVal(n => n.center ? 4 : 1.5)
+      .cooldownTicks(140)
+      .linkColor(() => 'rgba(255,204,0,0.22)').linkWidth(1)
+      .nodePointerAreaPaint((n, color, ctx) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, nodeR(n) + 2, 0, 2 * Math.PI); ctx.fill(); })
+      .nodeCanvasObject((n, ctx, scale) => {
+        const r = nodeR(n);
+        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
+        ctx.fillStyle = n.center ? '#ffcc00' : (n.expanded ? '#7a6500' : '#241d00');
+        ctx.fill(); ctx.lineWidth = 1 / scale; ctx.strokeStyle = '#ffcc00'; ctx.stroke();
+        if (n.center || scale > 2) {
+          ctx.font = (9 / scale) + "px 'Share Tech Mono', monospace";
+          ctx.fillStyle = n.center ? '#ffcc00' : '#9a8a4a';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+          ctx.fillText(n.label, n.x, n.y + r + 1 / scale);
+        }
+      })
+      .onNodeClick(n => this._expand(n))
+      .graphData(this._gData());
+    setTimeout(() => { try { this._fg.zoomToFit(500, 26); } catch {} }, 450);
+  },
+  async _expand(node) {
+    const nm = this._g && this._g.nodes.get(node.id);
+    if (!nm || nm.expanded) { try { this._fg.centerAt(node.x, node.y, 400); this._fg.zoom(Math.max(this._fg.zoom(), 3), 400); } catch {} return; }
+    nm.expanded = true;
+    let peers = [];
+    try { const h = await this._history(node.id); peers = h.peers || []; } catch {}
+    this._addPeers(node.id, peers, false);
+    if (this._fg) { this._fg.graphData(this._gData()); try { this._fg.d3ReheatSimulation(); } catch {} }
+    toast(peers.length ? ('+' + peers.length + ' connection' + (peers.length === 1 ? '' : 's')) : 'No further connections', peers.length ? 'ok' : 'work', 1800);
+  },
+  zoom(f) { if (this._fg) try { this._fg.zoom(this._fg.zoom() * f, 300); } catch {} },
+  fit() { if (this._fg) try { this._fg.zoomToFit(450, 26); } catch {} }
 };
 
 // ── Limit Order popup: roomy, scrollable sheet for placing one OR a ladder of resting DEX offers,
@@ -4975,7 +5458,7 @@ const Tx = {
     const emoji = side === 'buy' ? '🟢' : '🔴';
     return `<div class="txrow" onclick="window.open('${CONFIG.explorerBase}/transactions/${t.hash}','_blank')">
       <div class="side ${side}"></div>
-      <div><div>${emoji} ${fmt(t.priceXRP, 8)} XRP</div><div class="age">${this.ageStr(t.ts)} ago · <span class="maker">${short(t.maker)}</span></div></div>
+      <div><div>${emoji} ${fmt(t.priceXRP, 8)} XRP</div><div class="age">${this.ageStr(t.ts)} ago · <span class="maker" onclick="event.stopPropagation();WalletScan.open('${t.maker}')">${short(t.maker)} 🕵️</span></div></div>
       <div class="amt"><div>${fmt(t.amountTok, 2)}</div><div class="age">${fmt(t.amountXRP, 4)} XRP</div></div>
     </div>`;
   },
@@ -4997,7 +5480,7 @@ const Tx = {
         const holders = (r.result.lines || []).filter(l => l.currency === code && Number(l.balance) !== 0 && this._mf(l.account))
           .map(l => ({ addr: l.account, bal: Math.abs(Number(l.balance)) })).sort((a, b) => b.bal - a.bal);
         el.innerHTML = holders.length ? holders.slice(0, 100).map((h, i) =>
-          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="window.open('${CONFIG.explorerBase}/accounts/${h.addr}','_blank')">${short(h.addr)}</div><div class="amt">${fmt(h.bal, 2)}</div></div>`
+          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${h.addr}')">${short(h.addr)} 🕵️</div><div class="amt">${fmt(h.bal, 2)}</div></div>`
         ).join('') : '<p class="note">No holders found.</p>';
       } else if (this.sub === 'traders') {
         const r = await XRPL.req({ command: 'account_tx', account: TK().issuer, limit: 80, ledger_index_min: -1, ledger_index_max: -1 });
@@ -5005,7 +5488,7 @@ const Tx = {
         const agg = {}; trades.forEach(t => { agg[t.maker] = (agg[t.maker] || 0) + t.amountXRP; });
         const list = Object.entries(agg).filter(([a]) => this._mf(a)).sort((a, b) => b[1] - a[1]);
         el.innerHTML = list.length ? list.slice(0, 50).map(([a, v], i) =>
-          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="window.open('${CONFIG.explorerBase}/accounts/${a}','_blank')">${short(a)}</div><div class="amt">${fmt(v, 2)} XRP</div></div>`
+          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${a}')">${short(a)} 🕵️</div><div class="amt">${fmt(v, 2)} XRP</div></div>`
         ).join('') : '<p class="note">No traders found.</p>';
       } else if (this.sub === 'limit') {
         if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your limit orders.</p>'; return; }
@@ -5405,6 +5888,58 @@ const Alerts = {
       toast('🔔 ' + msg, 'ok', 5000);
       this.save(null);
     }
+  }
+};
+
+// ── Portfolio value (in XRP) — the headline traders actually want: XRP + every token valued at
+//    its XRP price + AMM LP positions. Fully additive & defensive: any piece that can't be priced
+//    contributes 0 and the rest still shows. Never throws into the balance refresh path. ──
+const Portfolio = {
+  _busy: false,
+  fmtXRP(v) { return (v >= 1000 ? fmt(v, 2) : fmt(v, 4)) + ' XRP'; },
+  reset() { const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
+
+  async update(lines) {
+    if (this._busy) return; this._busy = true;
+    const el = $('portfolioTotal');
+    try {
+      const xrp = Number(Wallet._xrpBal) || 0;
+      const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
+
+      const valued = await Promise.all(held.map(async l => {
+        let price = null;
+        try { price = await MarketData.tokenPriceXRP(l.currency, l.account); } catch {}
+        return { currency: l.currency, issuer: l.account, ticker: curDisplay(l.currency),
+                 balance: Number(l.balance), price, value: price ? price * Number(l.balance) : null };
+      }));
+      const tokenVal = valued.reduce((s, t) => s + (t.value || 0), 0);
+
+      let lpVal = 0;
+      const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
+      for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+
+      const hl = $('holdingsList');
+      if (hl && valued.length) {
+        hl.innerHTML = valued
+          .sort((a, b) => (b.value || 0) - (a.value || 0) || b.balance - a.balance)
+          .map(t => UI.tokenRow(t, { balance: t.balance })).join('');
+      }
+
+      if (el) el.textContent = this.fmtXRP(xrp + tokenVal + lpVal);
+    } catch (e) {
+      DBG.warn('Portfolio.update failed: ' + (e && e.message));
+    } finally { this._busy = false; }
+  },
+
+  async _lpValue(lpLine) {
+    const r = await XRPL.req({ command: 'amm_info', amm_account: lpLine.account });
+    const amm = r && r.result && r.result.amm; if (!amm) return 0;
+    const supply = Number(amm.lp_token && amm.lp_token.value) || 0;
+    if (!supply) return 0;
+    const xrpSide = [amm.amount, amm.amount2].find(a => typeof a === 'string');  // a drops string = XRP side
+    if (!xrpSide) return 0;
+    const share = Number(lpLine.balance) / supply;
+    return share * (Number(xrpSide) / 1e6) * 2;
   }
 };
 
@@ -5947,7 +6482,7 @@ const UI = {
     v = (v || '').trim(); const el = $('searchResults'); if (!el) return;
     if (!v) { this.loadDiscover(); return; }
     if (/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(v)) {
-      el.innerHTML = `<button class="btn btn-neon wbtn" style="margin-top:10px" onclick="UI.gotoWallet('${v}')">👁 View wallet ${short(v)} — see its tokens</button>`;
+      el.innerHTML = `<button class="btn btn-neon wbtn" style="margin-top:10px" onclick="WalletScan.open('${v}')">🕵️ Scan wallet ${short(v)} — holdings, NFTs &amp; connections</button>`;
       return;
     }
     if (v.length < 2) { el.innerHTML = '<p class="note">Type at least 2 characters…</p>'; return; }
