@@ -385,7 +385,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .menu-foot{margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;align-items:center}
 .menu-ver{font-size:.62em;color:var(--text-dim);letter-spacing:.5px}
 .menu-dbg{background:transparent;border:1px solid var(--border-light);color:var(--text-dim);font-size:.64em;padding:6px 12px;border-radius:8px;cursor:pointer;font-family:inherit}
-.menu-dbg.err{border-color:var(--red);color:var(--red);animation:errpulse 1.6s infinite}
+.menu-dbg.err{border-color:var(--red);color:#ff9a9a;background:rgba(255,51,51,.12);font-weight:700;box-shadow:0 0 10px rgba(255,51,51,.35);animation:errpulse 1s infinite}
 #dbgPanel{position:fixed;inset:0;z-index:1600;background:rgba(2,4,2,.97);display:flex;flex-direction:column;padding:10px;padding-top:max(10px,env(safe-area-inset-top))}
 .dbg-head{display:flex;justify-content:space-between;align-items:center;font-family:'Orbitron',sans-serif;font-size:.72em;color:var(--neon);letter-spacing:1px;margin-bottom:8px}
 .dbg-head button{background:var(--bg3);border:1px solid var(--border-light);color:var(--text);border-radius:6px;padding:6px 10px;font-size:.92em;margin-left:5px}
@@ -1164,6 +1164,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="dbg-head">
     <span>DEBUG LOG · <span id="dbgVer"></span></span>
     <div>
+      <button onclick="DBG.email()" style="border-color:var(--neon);color:var(--neon)">✉️ Email error to builder</button>
       <button onclick="DBG.copy()">Copy</button>
       <button onclick="DBG.clear()">Clear</button>
       <button onclick="DBG.close()">✕ Close</button>
@@ -1223,7 +1224,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.0-xrpman-terminal2-buyfix-autoupdate';
+const APP_VERSION = 'v2.4.1-xrpman-terminal2-popup-bugreport';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1482,6 +1483,19 @@ const DBG = {
   },
   text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\n\n' + this.buf.map(e => e.line).join('\n'); },
   copy() { navigator.clipboard.writeText(this.text()).then(() => toast('Debug log copied — paste it to share', 'ok', 3000)).catch(() => toast('Copy failed — long-press to select', 'err')); },
+  // One-tap bug report: open the user's email to the builder with the log pre-filled. mailto bodies are
+  // length-limited, so we send the header + most-recent lines and copy the FULL log to the clipboard too.
+  email() {
+    const header = 'XRPMan Terminal ' + APP_VERSION + '\nDevice: ' + navigator.userAgent + '\nPage: ' + location.href
+      + (typeof Wallet !== 'undefined' && Wallet.addr ? '\nWallet: ' + short(Wallet.addr) + ' · ' + (Wallet.walletType || '') : '');
+    const lines = this.buf.map(e => e.line).join('\n');
+    const full = header + '\n\n' + lines;
+    try { navigator.clipboard.writeText(full); } catch {}
+    const max = 1400, tail = lines.length > max ? '…(older lines trimmed — full log copied to your clipboard, paste it below)\n' + lines.slice(-max) : lines;
+    const body = 'What were you doing when it broke? (a few words helps a lot)\n\n\n— — — error log, please keep below — — —\n' + header + '\n\n' + tail;
+    location.href = 'mailto:redcandlekiller@gmail.com?subject=' + encodeURIComponent('XRPMan Terminal — error report · ' + APP_VERSION) + '&body=' + encodeURIComponent(body);
+    try { toast('Opening your email — full log also copied to clipboard', 'ok', 4000); } catch {}
+  },
   clear() { this.buf = []; this.render(); },
   open() { $('dbgPanel').classList.remove('hidden'); this.render(); },
   close() { $('dbgPanel').classList.add('hidden'); },
@@ -5752,6 +5766,7 @@ const Lock = {
     const s = this.state(); s.locked = false; this.saveState(s); this.locked = false; this.applyLocked(false);
     toast('Unlocked', 'ok');
     try { Onboard.maybeTutorial(); } catch {}   // locked users see the tutorial after they unlock
+    try { WhatsNew.maybeShow(); } catch {}      // …and the What's New walkthrough once they're in
   },
   // Offered once after a wallet connects (if no lock is set). Not naggy: a "Not now" is remembered,
   // and the passive pinNudge banner on the Wallet tab still reminds them afterwards.
@@ -5845,7 +5860,6 @@ const Onboard = {
     if (!lsGet('onboarded', false)) { this.firstRun(); return; }
     if (!Lock.state().enabled) { Lock.requireSetup(); return; }
     this.maybeTutorial();
-    try { WhatsNew.maybeShow(); } catch {}
   },
   // Auto-play the interactive tutorial ONCE for already-onboarded users whenever it's new/updated
   // (gated by Coach.VERSION → 'tutorialSeen'). Runs only when the app is actually usable.
@@ -5874,6 +5888,7 @@ const WHATS_NEW = {
     { tab: 'wallet', sel: '.scan-chip', title: '🕵️ Wallet Scan', body: 'Tap here to <b>inspect any wallet</b> — its holdings, NFTs and activity — fully read-only.' },
     { tab: 'trades', sel: '#tfSeg', title: '📈 The chart is live now', body: 'Candles update in <b>real time</b>. Tap <b>1m</b> and watch the latest candle tick up and down.' },
     { tab: 'trades', sel: '.tokenbar', title: 'Token info, right here', body: 'The token’s name and live price now sit on the <b>Chart</b> tab — so every other screen has more room.' },
+    { tab: 'wallet', sel: '#menuBtn', title: '🐞 Hit a bug? Send it to me', body: 'You’re helping test — thank you! If anything breaks, tap <b>☰</b> here → <b>Debug / Error log</b> → <b>✉️ Email error to builder</b>. That log tells me exactly what went wrong — far more useful than “it went red”.' },
     { tab: 'wallet', center: true, title: 'Smoother & always current', body: 'Under the hood: buying <b>big-supply meme tokens</b> is fixed, and the app now <b>updates itself</b> automatically. You’re all set!' }
   ]
 };
@@ -5882,17 +5897,17 @@ const WHATS_NEW = {
 // always returning to the Wallet start screen. A ✨ badge sits on the ☰ button until it's been seen.
 const WhatsNew = {
   unseen() { return lsGet('whatsNewSeen', '') !== WHATS_NEW.version; },
-  maybeShow() {
-    if (!lsGet('onboarded', false)) return;                       // brand-new users get the full tour instead
-    if (typeof Lock !== 'undefined' && Lock.locked) return;
+  // Pop the walkthrough once the app is actually usable. We RETRY on a light timer because at launch the
+  // user may still be on the lock screen, in PIN setup, or mid first-run tour — wait those out instead of
+  // giving up (that gap is why beta testers only saw the ☰ badge and no popup).
+  maybeShow(attempt) {
+    attempt = attempt || 0;
+    const again = () => { if (attempt < 40) setTimeout(() => this.maybeShow(attempt + 1), 1500); };
     if (!this.unseen()) return;                                   // already saw this release
-    if (typeof Coach !== 'undefined' && Coach._active) return;    // tutorial playing → catch it next launch
-    setTimeout(() => {
-      if (typeof Lock !== 'undefined' && Lock.locked) return;
-      if (typeof Coach !== 'undefined' && Coach._active) return;
-      const root = $('overlayRoot'); if (root && root.innerHTML.trim()) return;   // don't interrupt an open sheet
-      this.run();
-    }, 900);
+    if (!lsGet('onboarded', false)) return again();              // brand-new user → finishing the tour marks it seen
+    const sheetOpen = (($('overlayRoot') || {}).innerHTML || '').trim();
+    if ((typeof Lock !== 'undefined' && Lock.locked) || (typeof Coach !== 'undefined' && Coach._active) || sheetOpen) return again();
+    this.run();
   },
   // Run the highlighted walkthrough of this release's changes (reuses the tutorial engine).
   run() {
@@ -6776,6 +6791,9 @@ async function bootInner() {
   // Deferred a beat so the UI is painted behind the modal. Skipped while the lock screen is up
   // (returning user is already protected and being asked to unlock).
   setTimeout(() => { try { if (!Lock.locked) Onboard.maybeFirstRun(); } catch (e) { DBG.warn('onboard skipped: ' + e.message); } }, 600);
+  // What's New walkthrough: self-retries until the app is usable (past the lock screen / PIN setup / tour),
+  // so an updated user reliably gets the popup — not just the ☰ badge.
+  setTimeout(() => { try { WhatsNew.maybeShow(); } catch {} }, 1300);
 
   setInterval(() => { if (App.tab === 'trades') { App.refreshHeaderPrice(); App.refreshHeaderChange(); try { Cockpit.render(); } catch {} } }, 30000);
   setInterval(() => App.refreshXrpUsd(), 60000);   // keep the XRP/USD chip fresh on every tab
