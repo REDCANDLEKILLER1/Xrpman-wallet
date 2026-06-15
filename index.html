@@ -379,6 +379,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 /* the debug log now lives at the bottom of the ☰ menu; the header ☰ shows a red dot only when there are errors */
 #menuBtn{position:relative}
 #menuBtn.haserr::after{content:'';position:absolute;top:1px;right:1px;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 6px var(--red);animation:errpulse 1.6s infinite}
+/* ✨ "new update" badge — shows on the ☰ button until the What's New walkthrough has been seen */
+#menuBtn.hasnew::before{content:'✨';position:absolute;top:-5px;left:-5px;font-size:11px;line-height:1;filter:drop-shadow(0 0 4px var(--neon));animation:errpulse 1.8s infinite;pointer-events:none}
 @keyframes errpulse{0%,100%{opacity:1}50%{opacity:.35}}
 .menu-foot{margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;align-items:center}
 .menu-ver{font-size:.62em;color:var(--text-dim);letter-spacing:.5px}
@@ -1221,7 +1223,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.3.0-xrpman-terminal2-topnav-livechart';
+const APP_VERSION = 'v2.4.0-xrpman-terminal2-buyfix-autoupdate';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1319,7 +1321,28 @@ function curDisplay(c) {
   return c;
 }
 
-function tokPrec(v) { return Number(v).toPrecision(15).replace(/\.?0+$/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''); }
+// Format a token amount as a valid XRPL IOU value string: <=15 significant digits, NEVER exponential,
+// trimming only insignificant FRACTIONAL zeros (never integer zeros). The old one-liner emitted
+// exponential notation for large/small amounts (1e15 -> "1.00000000000000e+15"), corrupted the
+// exponent (5e20 -> "5...e+2"), and even turned "999000000000000" into "999" — each of which makes a
+// real buy/sell send a malformed or wildly wrong amount (the meme-token "red screen" buy failures).
+function tokPrec(v) {
+  let n = Number(v);
+  if (!isFinite(n) || n === 0) return '0';
+  let s = n.toPrecision(15);                 // cap at 15 significant figures (XRPL IOU limit)
+  if (/[eE]/.test(s)) {                       // expand any exponential form to plain decimal
+    const m = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(s);
+    if (m) {
+      const sign = m[1], digits = m[2] + (m[3] || ''), exp = parseInt(m[4], 10);
+      const point = m[2].length + exp;
+      if (point <= 0) s = sign + '0.' + '0'.repeat(-point) + digits;
+      else if (point >= digits.length) s = sign + digits + '0'.repeat(point - digits.length);
+      else s = sign + digits.slice(0, point) + '.' + digits.slice(point);
+    }
+  }
+  if (s.indexOf('.') !== -1) s = s.replace(/0+$/, '').replace(/\.$/, '');   // trim FRACTIONAL zeros only
+  return s;
+}
 
 function isLPCurrency(c) { return typeof c === 'string' && c.length === 40 && /^03/i.test(c); }
 
@@ -5822,6 +5845,7 @@ const Onboard = {
     if (!lsGet('onboarded', false)) { this.firstRun(); return; }
     if (!Lock.state().enabled) { Lock.requireSetup(); return; }
     this.maybeTutorial();
+    try { WhatsNew.maybeShow(); } catch {}
   },
   // Auto-play the interactive tutorial ONCE for already-onboarded users whenever it's new/updated
   // (gated by Coach.VERSION → 'tutorialSeen'). Runs only when the app is actually usable.
@@ -5835,6 +5859,52 @@ const Onboard = {
   }
 };
 
+// ── "What's New" — the single update message everyone sees once per release. ALWAYS keyed to
+//    APP_VERSION, so it shows once after an update and the next release simply REPLACES it (we never
+//    stack a backlog of messages). Edit WHATS_NEW on every release. Also openable from the ☰ menu. ──
+const WHATS_NEW = {
+  version: APP_VERSION,
+  start: 'wallet',     // the update tour always BEGINS and ENDS on the start screen (Wallet)
+  // Spotlight steps — REPLACE these every release (CURRENT update only, never a backlog). Same shape as
+  // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
+  // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
+  steps: [
+    { tab: 'wallet', center: true, title: 'We just updated ✨', body: 'Here’s a 20-second look at what’s new — I’ll point to each change on the screen. Tap <b>Next</b>.' },
+    { tab: 'wallet', sel: '#nav', title: 'Your tabs moved up here', body: 'Wallet, NFTs, Discover, Chart, Pools and Orders now live across the <b>top</b> of the screen.' },
+    { tab: 'wallet', sel: '.scan-chip', title: '🕵️ Wallet Scan', body: 'Tap here to <b>inspect any wallet</b> — its holdings, NFTs and activity — fully read-only.' },
+    { tab: 'trades', sel: '#tfSeg', title: '📈 The chart is live now', body: 'Candles update in <b>real time</b>. Tap <b>1m</b> and watch the latest candle tick up and down.' },
+    { tab: 'trades', sel: '.tokenbar', title: 'Token info, right here', body: 'The token’s name and live price now sit on the <b>Chart</b> tab — so every other screen has more room.' },
+    { tab: 'wallet', center: true, title: 'Smoother & always current', body: 'Under the hood: buying <b>big-supply meme tokens</b> is fixed, and the app now <b>updates itself</b> automatically. You’re all set!' }
+  ]
+};
+// "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
+// version and replayable from ☰. It reuses the tutorial engine, spotlighting each changed element and
+// always returning to the Wallet start screen. A ✨ badge sits on the ☰ button until it's been seen.
+const WhatsNew = {
+  unseen() { return lsGet('whatsNewSeen', '') !== WHATS_NEW.version; },
+  maybeShow() {
+    if (!lsGet('onboarded', false)) return;                       // brand-new users get the full tour instead
+    if (typeof Lock !== 'undefined' && Lock.locked) return;
+    if (!this.unseen()) return;                                   // already saw this release
+    if (typeof Coach !== 'undefined' && Coach._active) return;    // tutorial playing → catch it next launch
+    setTimeout(() => {
+      if (typeof Lock !== 'undefined' && Lock.locked) return;
+      if (typeof Coach !== 'undefined' && Coach._active) return;
+      const root = $('overlayRoot'); if (root && root.innerHTML.trim()) return;   // don't interrupt an open sheet
+      this.run();
+    }, 900);
+  },
+  // Run the highlighted walkthrough of this release's changes (reuses the tutorial engine).
+  run() {
+    try { Confirm.close(); } catch {}                              // close the menu if it was open
+    if (typeof Coach === 'undefined' || !(WHATS_NEW.steps && WHATS_NEW.steps.length)) { this._mark(); return; }
+    Coach.start({ steps: WHATS_NEW.steps, onEnd: () => { try { App.go(WHATS_NEW.start || 'wallet'); } catch {} this._mark(); } });
+  },
+  show() { this.run(); },                                          // ☰ menu entry
+  _mark() { try { lsSet('whatsNewSeen', WHATS_NEW.version); } catch {} this.refreshBadge(); },
+  refreshBadge() { try { const b = $('menuBtn'); if (b) b.classList.toggle('hasnew', this.unseen()); } catch {} }
+};
+
 // Coach — a real interactive walkthrough. It navigates to each tab, dims the screen, spotlights the
 // actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
 const Coach = {
@@ -5842,7 +5912,7 @@ const Coach = {
   i: 0, _firstRun: false, _active: false,
   steps: [
     { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
-    { tab: 'wallet', sel: '#nav', title: 'Your control deck', body: 'These six tabs are how you move around: <b>Wallet</b>, <b>NFTs</b>, <b>Discover</b>, <b>Chart</b>, <b>Pools</b> and <b>Orders</b>. We’ll visit each one.' },
+    { tab: 'wallet', sel: '#nav', title: 'Your control deck', body: 'These six tabs along the <b>top</b> are how you move around: <b>Wallet</b>, <b>NFTs</b>, <b>Discover</b>, <b>Chart</b>, <b>Pools</b> and <b>Orders</b>. We’ll visit each one.' },
     { tab: 'wallet', sel: '#walletConnectCard', title: '1 · Connect your wallet', body: 'Start here. Tap <b>Connect Xaman</b> (recommended — your keys stay in your wallet), bring your own seed, or watch any address read-only. Nothing signs without your approval in Xaman.' },
     { tab: 'wallet', sel: '[data-tour="balances"]', title: 'Balances & trustlines', body: 'Your XRP, token balance, LP tokens and <b>trustline</b> status. A trustline is what lets your wallet hold a token — buying one sets it for you automatically.' },
     { tab: 'wallet', sel: '#holdingsCard', title: 'Your tokens', body: 'Every token your wallet holds. <b>Tap any one</b> to jump straight to its live chart and trade it.' },
@@ -5859,9 +5929,12 @@ const Coach = {
     { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
     { center: true, title: 'You’re ready 🚀', body: 'That’s the deck — including <b>limit orders</b> and the <b>⊞ grid bot</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and read the <b>📖 Owner’s Manual</b> for the deep dive. Now go make some moves, Commander.' }
   ],
-  start(opts) { this._firstRun = !!(opts && opts.firstRun); this._active = true; this.i = 0; this._run(); },
+  // opts.steps → run a custom highlighted walkthrough (e.g. the What's New update tour) instead of the
+  // main tutorial; opts.onEnd → called when that custom tour finishes/skips.
+  start(opts) { opts = opts || {}; this._firstRun = !!opts.firstRun; this._list = opts.steps || null; this._onEnd = opts.onEnd || null; this._active = true; this.i = 0; this._run(); },
+  _steps() { return this._list || this.steps; },
   async _run() {
-    const s = this.steps[this.i];
+    const s = this._steps()[this.i];
     try { if (s.tab && App.tab !== s.tab) App.go(s.tab); } catch {}
     await new Promise(r => setTimeout(r, s.tab && App.tab !== s.tab ? 60 : 30));
     await new Promise(r => setTimeout(r, s.tab ? 380 : 40));   // let the pane render/layout
@@ -5871,8 +5944,9 @@ const Coach = {
     const root = $('coachRoot'), hole = $('coachHole'), tip = $('coachTip');
     if (!root) return;
     root.classList.remove('hidden');
-    const last = this.i === this.steps.length - 1;
-    $('coachStep').textContent = 'STEP ' + (this.i + 1) + ' / ' + this.steps.length;
+    const steps = this._steps();
+    const last = this.i === steps.length - 1;
+    $('coachStep').textContent = (this._list ? 'NEW ' : 'STEP ') + (this.i + 1) + ' / ' + steps.length;
     $('coachTitle').textContent = s.title;
     $('coachBody').innerHTML = s.body;
     $('coachBack').style.visibility = this.i > 0 ? 'visible' : 'hidden';
@@ -5904,12 +5978,16 @@ const Coach = {
     left = Math.max(12, Math.min(left, window.innerWidth - tw - 12));
     tip.style.left = left + 'px'; tip.style.top = top + 'px';
   },
-  next() { if (this.i < this.steps.length - 1) { this.i++; this._run(); } else this.end(); },
+  next() { if (this.i < this._steps().length - 1) { this.i++; this._run(); } else this.end(); },
   prev() { if (this.i > 0) { this.i--; this._run(); } },
   end() {
     const root = $('coachRoot'); if (root) { root.classList.add('hidden'); root.classList.remove('coach-dim'); }
     this._active = false;
+    const onEnd = this._onEnd, custom = !!this._list;
+    this._list = null; this._onEnd = null;
+    if (custom) { if (onEnd) { try { onEnd(); } catch {} } return; }   // What's New tour: caller handles "seen"
     try { lsSet('tutorialSeen', this.VERSION); } catch {}   // mark this version watched (skip + finish both count)
+    try { WhatsNew._mark(); } catch {}                      // finishing the full tour also clears the update badge
     if (this._firstRun) { this._firstRun = false; try { Lock.requireSetup(); } catch {} }
   }
 };
@@ -6055,9 +6133,46 @@ const PWA = {
 
   register() {
     if (!('serviceWorker' in navigator)) return;
+    // When a freshly-installed SW takes control, the page is running the OLD build → reload once onto
+    // the new one. Only arm this if a controller already exists, so a first-ever install doesn't reload.
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    }
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(e => DBG.warn('SW register failed: ' + (e && e.message)));
+      navigator.serviceWorker.register('/sw.js').then(reg => {
+        this._reg = reg;
+        try { reg.update(); } catch {}                       // check for a new sw.js right away
+      }).catch(e => DBG.warn('SW register failed: ' + (e && e.message)));
     });
+  },
+
+  // Fetch the deployed index.html (cache-bypassed) and compare its APP_VERSION to ours. The service
+  // worker only auto-updates when sw.js itself changes bytes — but we ship index.html changes far more
+  // often, and a warm PWA resume never re-navigates — so installed users were stranded on a stale build.
+  // This is the reliable catch-all: one source of truth (APP_VERSION), force-reload when it moves.
+  async _checkVersion(force) {
+    if (this._vBusy || !navigator.onLine) return;
+    const t = Date.now();
+    if (!force && t - (this._lastCheck || 0) < 60000) return;     // throttle to at most once a minute
+    this._lastCheck = t; this._vBusy = true;
+    try {
+      try { const reg = this._reg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); if (reg) reg.update(); } catch {}
+      const r = await fetch('/index.html?_=' + t, { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = (await r.text()).match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
+      const latest = m && m[1];
+      if (latest && latest !== APP_VERSION) {
+        if (sessionStorage.getItem('vReloadTo') === latest) return;   // already tried this target → don't loop
+        sessionStorage.setItem('vReloadTo', latest);
+        DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — reloading');
+        try { toast('Updating to the latest version…', 'work', 1800); } catch {}
+        setTimeout(() => location.reload(), 700);
+      } else {
+        DBG.info('Version check: up to date (' + APP_VERSION + ')');
+      }
+    } catch (e) { DBG.warn('update check: ' + (e && e.message)); }
+    finally { this._vBusy = false; }
   },
 
   init() {
@@ -6065,6 +6180,13 @@ const PWA = {
     window.addEventListener('pwa-installed', () => { this.dismiss(true); toast('Installed ✓ — open XRPMan from your home screen', 'ok', 3500); });
     this.register();
     this.refreshUI();
+    // Force-update plumbing: look for a newer build shortly after boot, every time the app is resumed
+    // (the main fix — warm-starting an installed PWA never re-navigates on its own), and periodically.
+    this._lastCheck = 0;
+    setTimeout(() => this._checkVersion(true), 4000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this._checkVersion(); });
+    window.addEventListener('focus', () => this._checkVersion());
+    setInterval(() => this._checkVersion(), 10 * 60 * 1000);
   },
 
   refreshUI() {
@@ -6142,6 +6264,7 @@ const UI = {
       ${PWA.isStandalone()
         ? `<div class="menu-item" style="opacity:.7;cursor:default"><span class="mi-ic">✅</span><span class="mi-tx"><b>App installed</b><small>Running from your home screen</small></span></div>`
         : item('PWA.install()', '⬇️', 'Install App', 'Add to your home screen — fullscreen & faster')}
+      ${item('WhatsNew.show()', '✨', "What's New", 'See what changed in the latest update')}
       ${item('UI.userGuide()', '📖', "Owner's Manual", 'Full manual — wallets, trading, limits, grid bot & charts')}
       ${item('Onboard.tour()', '🧭', 'Interactive Tutorial', 'Guided, highlighted walkthrough of every feature')}
       ${item('UI.chartHelp()', '📈', 'Chart Guide', 'Every chart control & indicator explained')}
@@ -6211,7 +6334,7 @@ const UI = {
         </p>
 
         <h4 id="og1">1 · Quick start (the 60-second version)</h4>
-        <p><b>1.</b> Open the <b>Wallet</b> tab (bottom-left) and connect a wallet.<br>
+        <p><b>1.</b> Open the <b>Wallet</b> tab (top-left) and connect a wallet.<br>
         <b>2.</b> Set a <b>PIN</b> when asked — it locks the app and can remember your wallet so you do not have to load it again.<br>
         <b>3.</b> Open the <b>Discover</b> tab, find a token, and tap it to open its <b>Chart</b>.<br>
         <b>4.</b> On the Chart, type an amount under <b>YOU PAY</b>, check <b>YOU GET</b>, and press the big <b>TRADE</b> button.<br>
@@ -6259,7 +6382,7 @@ const UI = {
         <p>The <b>Discover</b> tab has two modes. <b>Search</b> — type a ticker, a name, or an r-address to find a specific token; $XRPMAN is always featured. <b>Browse</b> — scroll the wider list and sort by volume, newest, market cap, gainers and more, with a Verified filter. Tap any token to open its live chart and trade panel.</p>
 
         <h4 id="og8">8 · Reading the chart</h4>
-        <p>The <b>Chart</b> tab is mission control: a live price chart on top, your buy/sell panel below. You can switch <b>timeframes</b> (1m up to 7d), toggle <b>Candle/Line</b>, add <b>indicators</b> with the gear, tap <b>🧠</b> to run an AI scan that pins key moments on the chart, pop the chart into a movable window, and switch the price between XRP, USD and market-cap views. For a full breakdown of every chart control, open the <b>📈 Chart Guide</b> from this menu or the <b>❔</b> button on the chart.</p>
+        <p>The <b>Chart</b> tab is mission control: a live price chart on top, your buy/sell panel below. The chart now <b>updates in real time</b> — the latest candle ticks up and down with the live price, fastest on the <b>1-minute</b> timeframe. You can switch <b>timeframes</b> (1m up to 7d), toggle <b>Candle/Line</b>, add <b>indicators</b> with the gear, tap <b>🧠</b> to run an AI scan that pins key moments on the chart, pop the chart into a movable window, and switch the price between XRP, USD and market-cap views. For a full breakdown of every chart control, open the <b>📈 Chart Guide</b> from this menu or the <b>❔</b> button on the chart.</p>
 
         <h4 id="og9">9 · Buying a token (market order)</h4>
         <p>A <b>market order</b> buys right now at the current price. On the Chart tab:</p>
@@ -6647,6 +6770,7 @@ async function bootInner() {
   App.refreshXrpUsd();
   App.go('wallet');   // land on the Wallet tab first (sign-in) — chart renders when the user opens it
   App.refreshHeaderChange();
+  try { WhatsNew.refreshBadge(); } catch {}   // light the ✨ badge if there's an unseen update
 
   // First-run walkthrough + mandatory app-lock (and lock enforcement for anyone without one).
   // Deferred a beat so the UI is painted behind the modal. Skipped while the lock screen is up
