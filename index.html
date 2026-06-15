@@ -1226,7 +1226,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.2-xrpman-terminal2-tap-error-email';
+const APP_VERSION = 'v2.4.3-xrpman-terminal2-report-escalation';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4537,17 +4537,21 @@ const Swap = {
     return new Promise((resolve) => {
       const f = (s) => this._fmtSlip(s);
       const higher = Math.min(this.SLIP_HARD_MAX, Math.round((cap + 2) * 100) / 100);
+      try { DBG.warn('Escalation: ' + mode + ' of ' + sym + ' could not fill on the 0→' + f(cap) + ' ladder (slippage/liquidity edge)'); } catch {}
       $('overlayRoot').innerHTML = '<div class="overlay"><div class="sheet">'
         + '<h2>Couldn’t fill yet</h2>'
         + '<p class="note" style="text-align:center;margin:10px 0">Tried from <b>0%</b> up to <b>' + f(cap) + '</b> and your ' + mode + ' of ' + sym + ' wouldn’t go through right now — usually a fast-moving price or thin liquidity. What next?</p>'
         + '<button class="btn btn-buy" id="escHigher">Go higher — try up to ' + f(higher) + '</button>'
         + '<button class="btn btn-neon" id="escRetry" style="margin-top:8px">Try again (0–' + f(cap) + ')</button>'
         + '<button class="btn btn-ghost" id="escCancel" style="margin-top:8px">Cancel</button>'
+        // discreet, non-destructive report link — keeps the decision buttons clean but one tap away from reporting
+        + '<button class="btn btn-ghost" id="escReport" style="margin-top:10px;font-size:.82em;opacity:.85">✉️ Report this to the builder</button>'
         + '</div></div>';
       const done = (v) => { try { $('overlayRoot').innerHTML = ''; } catch {} resolve(v); };
       $('escHigher').onclick = () => done('higher');
       $('escRetry').onclick = () => done('retry');
       $('escCancel').onclick = () => done('cancel');
+      $('escReport').onclick = () => { try { DBG.email(); } catch {} };   // emails the log; leaves the choice up
     });
   },
   effSlip() {
