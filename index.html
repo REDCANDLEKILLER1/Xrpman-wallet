@@ -280,7 +280,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 #boot-greeter .bg-name{font-family:'Orbitron',sans-serif;font-weight:700;font-size:13px;color:#00ff00;letter-spacing:2px;text-shadow:0 0 8px #00ff00;line-height:1;margin-bottom:3px}
 #boot-greeter .bg-name span{font-family:'Share Tech Mono',monospace;font-weight:400;font-size:8px;letter-spacing:1px;color:rgba(0,255,0,.5)}
 #boot-greeter .bg-line{display:flex;align-items:flex-start}
-#boot-greeter-text{font-family:'Share Tech Mono',monospace;font-size:11.5px;line-height:1.4;color:#a8ffa8;text-shadow:0 0 4px rgba(0,255,0,.4);min-height:30px;white-space:pre-wrap;word-break:break-word}
+#boot-greeter-text{font-family:'Share Tech Mono',monospace;font-size:11.5px;line-height:1.4;color:#a8ffa8;text-shadow:0 0 4px rgba(0,255,0,.4);min-height:62px;white-space:pre-wrap;word-break:break-word}
 #boot-greeter .bg-cursor{display:inline-block;flex-shrink:0;width:7px;height:13px;margin:2px 0 0 2px;background:#00ff00;box-shadow:0 0 6px #00ff00;animation:xrp-cursor-blink .8s step-end infinite}
 #thumb-scan{display:flex;flex-direction:column;align-items:center;gap:14px;cursor:pointer;user-select:none;-webkit-user-select:none;outline:none;padding:4px}
 .ts-ring{position:relative;width:140px;height:140px;display:flex;align-items:center;justify-content:center}
@@ -533,9 +533,16 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .impact-mini{font-size:.52em;color:var(--text-dim);margin-left:auto;white-space:nowrap}
 .slbl{font-size:.52em;color:var(--text-dim);align-self:center}
 .slip-row{margin-top:7px}
+.slip-cap-note{opacity:.6;font-weight:400}
+.slip-help{font-size:.52em;color:var(--text-dim);line-height:1.5;margin-top:5px;letter-spacing:.3px}
+.slip-help b{color:var(--text)}
 .slip-eff{color:var(--neon);font-weight:700;font-size:1.15em;margin-left:4px}
-.degen-chip{margin-left:10px;background:var(--bg3);border:1px solid var(--border-light);color:var(--text-dim);border-radius:20px;padding:3px 9px;font-size:.5em;font-family:'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer;white-space:nowrap}
-.degen-chip.on{background:linear-gradient(135deg,#ff4d88,#a30033);border-color:#ff4d88;color:#fff;box-shadow:0 0 10px rgba(255,77,136,.45)}
+.degen-chip{margin-left:10px;background:var(--bg3);border:1px solid #ff9d3d;color:#ffc08a;border-radius:20px;padding:3px 10px;font-size:.55em;font-family:'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer;white-space:nowrap;font-weight:700}
+.degen-chip.on{background:linear-gradient(135deg,#ff4d88,#a30033);border-color:#ff4d88;color:#fff;animation:degenpulse 1.2s ease-in-out infinite}
+@keyframes degenpulse{0%,100%{box-shadow:0 0 9px rgba(255,77,136,.5)}50%{box-shadow:0 0 20px rgba(255,77,136,.95)}}
+/* DGN armed indicator — shows only while Degen is on, since there's no confirm sheet to remind you */
+.degen-armed-banner{margin-top:7px;text-align:center;font-family:'Orbitron',sans-serif;font-size:.52em;letter-spacing:1px;font-weight:700;color:#fff;background:linear-gradient(135deg,#ff4d88,#a30033);border:1px solid #ff4d88;border-radius:8px;padding:6px 9px;animation:degenpulse 1.2s ease-in-out infinite}
+.ckpt-exec.degen-armed{box-shadow:0 0 0 2px #ff4d88,0 0 16px rgba(255,77,136,.55);animation:degenpulse 1.2s ease-in-out infinite}
 .slip-cust{flex:1;min-width:54px;display:flex;align-items:center;gap:2px;background:var(--bg3);border:1px solid var(--border-light);border-radius:20px;padding:0 8px}
 .slip-cust input{width:100%;background:transparent;border:none;outline:none;color:var(--text-bright);font-family:inherit;font-size:.58em;text-align:center;padding:4px 0;-moz-appearance:textfield}
 .slip-cust input::-webkit-outer-spin-button,.slip-cust input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
@@ -630,16 +637,16 @@ body.cockpit .dock-body{padding:4px 12px 12px}
         <div class="bg-line"><div id="boot-greeter-text"></div><span class="bg-cursor"></span></div>
       </div>
     </div>
-    <div id="thumb-scan" role="button" tabindex="0" aria-label="Hold thumb to enter the XRPMan terminal">
+    <div id="thumb-scan" role="button" tabindex="0" aria-label="Press and hold the power core to start the XRPMan terminal">
       <div class="ts-ring">
         <svg class="ts-prog" viewBox="0 0 140 140"><circle class="ts-prog-track" cx="70" cy="70" r="64"></circle><circle class="ts-prog-bar" cx="70" cy="70" r="64"></circle></svg>
         <div class="ts-print">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"></path><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"></path><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path><path d="M8.65 22c.2-.65.36-1.32.49-2"></path><path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path><path d="M2 16h.01"></path><path d="M21.8 16c.2-2 .131-5.354 0-6"></path></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6v8.2"></path><path d="M6.7 6.1a8.4 8.4 0 1 0 10.6 0"></path></svg>
           <div class="ts-scanline"></div>
         </div>
       </div>
-      <div class="ts-label">HOLD THUMB TO ENTER</div>
-      <div class="ts-status">$XRPMAN TERMINAL • BIOMETRIC LOCK</div>
+      <div class="ts-label">HOLD TO POWER UP</div>
+      <div class="ts-status">$XRPMAN TERMINAL • POWER CORE</div>
     </div>
   </div>
 </div>
@@ -775,6 +782,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <label class="fmini">YOU GET<div class="getval" id="estOut">—</div></label>
       <button class="ckpt-exec buy" id="ckptExecBtn" onclick="Cockpit.execute()">TRADE</button>
     </div>
+    <div id="degenArmed" class="degen-armed-banner hidden">⚡ DEGEN ARMED — taps fire instantly, no confirm</div>
     <label class="fmini limitrow" id="limitPriceWrap" style="display:none">LIMIT PRICE (XRP/<span id="limitSym">XRPMAN</span>)<input id="limitPrice" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
     <div class="ckpt-formrow">
       <div class="seg sm" id="ckptOrderType"><button class="active" onclick="Swap.setOrderType('market')">Market</button><button onclick="Swap.setOrderType('limit')">Limit</button></div>
@@ -786,19 +794,20 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       </div>
     </div>
     <div class="ckpt-formrow slip-row">
-      <span class="slbl" title="This is the CEILING. Orders try 0% first and step up only as needed — they never go above this.">Max slippage <span id="slipEff" class="slip-eff">3%</span> <span style="opacity:.6">(ceiling)</span></span>
+      <span class="slbl" title="Your cap — the most the price can move against you before the order won't go through. Orders try the best price first and never fill past this.">Max slippage <span id="slipEff" class="slip-eff">0.25%</span> <span class="slip-cap-note">— your cap, won't fill past it</span></span>
       <button id="degenChip" class="degen-chip" onclick="Swap.toggleDegen()" title="Degen: skip confirmations — instant orders, just a spinner. Still respects your Max slippage.">⚡ DEGEN</button>
       <span class="impact-mini">Impact <span id="estImpact">—</span></span>
     </div>
     <div class="ckpt-formrow">
       <div class="chips sm" id="slipChips">
         <button class="chip" data-slip="auto" onclick="Swap.setSlip('auto')" title="Auto: just above the live price impact">Auto</button>
-        <button class="chip" data-slip="0" onclick="Swap.setSlip(0)" title="0% — fills only at quote or better (blocks sandwich/arbitrage)">0%</button>
+        <button class="chip active" data-slip="0.25" onclick="Swap.setSlip(0.25)" title="0.25% — a tight cap that still fills most liquid tokens">0.25%</button>
         <button class="chip" data-slip="0.5" onclick="Swap.setSlip(0.5)">0.5%</button>
-        <button class="chip active" data-slip="3" onclick="Swap.setSlip(3)">3%</button>
-        <span class="slip-cust"><input id="slipInput" type="number" min="0" max="50" step="0.1" inputmode="decimal" placeholder="–" oninput="Swap.setCustomSlip(this.value)" onfocus="this.select()"><span class="pct">%</span></span>
+        <button class="chip" data-slip="3" onclick="Swap.setSlip(3)">3%</button>
+        <span class="slip-cust"><input id="slipInput" type="number" min="0" max="50" step="0.1" inputmode="decimal" placeholder="max %" oninput="Swap.setCustomSlip(this.value)" onfocus="this.select()"><span class="pct">%</span></span>
       </div>
     </div>
+    <div class="slip-help">↑ This is your cap. Orders fill at the best price and <b>stop before they ever slip past it</b> — tap a preset, or type your own max %.</div>
     <!-- elements Swap reads/writes — kept present (hidden) so Swap.* never null-crashes -->
     <select id="swapDir" class="hidden" onchange="Swap.onDir()"><option value="buy" id="swapOptBuy">Buy</option><option value="sell" id="swapOptSell">Sell</option></select>
     <span id="amtLabel" class="hidden"></span>
@@ -1226,12 +1235,15 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.3-xrpman-terminal2-report-escalation';
+const APP_VERSION = 'v2.4.12-xrpman-terminal2-sw-update-fix';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
   version: APP_VERSION,
   brand: 'XRPMan',
+  // On-ledger attribution: every transaction the app signs is stamped with this SourceTag so XRPMan
+  // Terminal volume is identifiable on-chain (0x584D414E = "XMAN"). uint32. Set to null to disable.
+  sourceTag: 1481659214,
   header: 'XRPMan Presents',
   footer: 'Powered by XMΣMΣ',
   themeColor: '#00FF00',
@@ -1477,11 +1489,24 @@ const DBG = {
         return String(a);
       }).join(' ');
     } catch { msg = '[unprintable]'; }
+    msg = this._redact(msg);                 // never let a seed/secret reach the log buffer (it gets emailed)
     const ts = new Date().toISOString().slice(11, 23);
     this.buf.push({ level, line: '[' + ts + '] ' + level.toUpperCase() + ' ' + msg });
     if (this.buf.length > this.max) this.buf.shift();
     this.render();
     return msg;
+  },
+  // Safety net so a secret can NEVER end up in the (emailed) debug log — even from a future careless
+  // DBG call or an uncaught library error. Scrubs the loaded raw secret (any format), serialized
+  // wallet seed/privateKey fields, and bare family-seed strings. Tx hashes & r-addresses are kept.
+  _redact(s) {
+    try {
+      s = String(s);
+      try { const raw = (typeof LocalAdapter !== 'undefined') && LocalAdapter._raw; if (raw && raw.length > 8) s = s.split(raw).join('[redacted-secret]'); } catch {}
+      s = s.replace(/("(?:seed|secret|privateKey|master_seed|family_?seed|mnemonic)"\s*:\s*)"[^"]*"/gi, '$1"[redacted]"');
+      s = s.replace(/\bs[1-9A-HJ-NP-Za-km-z]{24,}\b/g, '[redacted-seed]');
+      return s;
+    } catch { return s; }
   },
   log(...a) { return this.push('log', a); },
   info(...a) { return this.push('info', a); },
@@ -2410,7 +2435,7 @@ const Chart = {
     this._liveBusy = true;
     try {
       let price = null;
-      try { await Data.getPool(true); } catch {}                 // force-refresh: getPool caches 15s, so without this the price never moves
+      try { if (Data.pool) await Data.getPool(true); } catch {}  // force-refresh the live AMM price (skip the variant-probe loop for order-book-only tokens, so rapid token-switching can't flood the socket)
       try { const sp = await Data.spotXRP(); price = sp && sp.price; } catch {}
       if (!(price > 0)) return;
       if (this._rendering || !this.series) return;               // a full re-render may have started while we awaited
@@ -2992,6 +3017,7 @@ const Cockpit = {
     if (b) b.classList.toggle('active', mode === 'buy');
     if (s) s.classList.toggle('active', mode === 'sell');
     const ex = $('ckptExecBtn'); if (ex) ex.className = 'ckpt-exec ' + mode;   // recolour TRADE by side
+    try { Swap._syncDegenUI(); } catch {}   // re-apply the Degen armed glow/label (className reset wiped it)
   },
   _favKey() { return 'fav_' + TK().issuer + '_' + curCode(TK().currency); },
   toggleFav() { const cur = !lsGet(this._favKey(), false); lsSet(this._favKey(), cur); this.applyFav(); toast(cur ? 'Added to favorites' : 'Removed from favorites', 'ok', 1500); },
@@ -3439,6 +3465,12 @@ const Wallet = {
     // walletType is the single source of truth — the signer can never drift to a wallet you didn't choose
     const a = WalletAdapters[this.walletType] || WalletAdapters.xaman;
     DBG.info('Sign via', this.walletType || 'xaman', 'adapter');
+    // stamp every real write with our on-ledger SourceTag (attribution) at the single signing choke point
+    try {
+      if (txjson && txjson.TransactionType && txjson.TransactionType !== 'SignIn' && txjson.SourceTag === undefined && CONFIG.sourceTag != null) {
+        txjson = { ...txjson, SourceTag: CONFIG.sourceTag };
+      }
+    } catch (e) { DBG.warn('sourceTag attach skipped:', e.message); }
     // stamp every real write with a detailed on-ledger memo (one choke point → guaranteed coverage, incl. future tx types)
     try {
       if (txjson && txjson.TransactionType && txjson.TransactionType !== 'SignIn' && !txjson.Memos) {
@@ -4414,7 +4446,7 @@ const LimitUI = {
 };
 
 const Swap = {
-  mode: 'buy', slip: 3, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0, degen: false, _autoProceed: false,
+  mode: 'buy', slip: 0.25, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0, degen: false, _autoProceed: false,
   setOrderType(t) {
     const seg = $('ckptOrderType');
     if (t === 'limit') {
@@ -4456,8 +4488,9 @@ const Swap = {
   },
   _syncDegenUI() {
     try { this.degen = lsGet('degen', this.degen); } catch {}
-    const c = $('degenChip'); if (c) c.classList.toggle('on', !!this.degen);
-    const tb = $('ckptExecBtn'); if (tb && !tb.classList.contains('is-busy')) tb.textContent = this.degen ? '⚡ TRADE' : 'TRADE';
+    const c = $('degenChip'); if (c) { c.classList.toggle('on', !!this.degen); c.textContent = this.degen ? '⚡ DEGEN ON' : '⚡ DEGEN'; }
+    const tb = $('ckptExecBtn'); if (tb) { tb.classList.toggle('degen-armed', !!this.degen); if (!tb.classList.contains('is-busy')) tb.textContent = this.degen ? '⚡ TRADE' : 'TRADE'; }
+    const ind = $('degenArmed'); if (ind) ind.classList.toggle('hidden', !this.degen);
   },
   // The slippage actually applied. Auto derives a tight value just above the live price impact so
   // orders fill without leaving a wide arbitrage/sandwich window; manual presets/custom win when set.
@@ -4466,16 +4499,14 @@ const Swap = {
   // 0.25% steps, up to a MAX (the user's setting, or a smart value read from the chart). If even the max
   // won't fill, we ask the user (cancel / retry / go higher) — never a silent dead-end. The XRP spent on a
   // BUY is capped by SendMax regardless of the rung, so a higher rung only lowers the min tokens accepted.
-  SLIP_STEP: 0.25, SLIP_SMART_MAX: 5, SLIP_HARD_MAX: 15, _busy: false,
+  SLIP_STEP: 0.25, SLIP_SMART_MAX: 5, SLIP_HARD_MAX: 15, MKT_MAX_ATTEMPTS: 8, _busy: false,
   _slipLadder(cap) {
     cap = Math.max(0, Number(cap) || 0);
-    if (cap === 0) return [0];
-    const maxRungs = 13;
-    const step = Math.max(this.SLIP_STEP, Math.ceil((cap / (maxRungs - 1)) * 100) / 100);
-    const rungs = [0];
-    let v = 0;
-    while (v < cap - 1e-9 && rungs.length < maxRungs) { v = Math.min(cap, Math.round((v + step) * 100) / 100); rungs.push(v); }
-    return rungs;
+    // ONE attempt at the user's cap. Slippage is only the DeliverMin FLOOR — the order already fills at the
+    // best market price within the cap — so probing 0% first (which an AMM buy can NEVER satisfy: any price
+    // impact misses exact-or-better) just burned a guaranteed-fail fee on every order. cap 0 = explicit
+    // exact-or-better. If the cap can't fill, _askEscalate offers to go higher (still capped at 8 tries).
+    return cap === 0 ? [0] : [cap];
   },
   _isSlipFail(code) { return code === 'tecPATH_DRY' || code === 'tecPATH_PARTIAL' || code === 'tecKILLED'; },
   _fmtSlip(s) { return fmt(s, s < 1 ? 2 : 1) + '%'; },
@@ -4485,6 +4516,7 @@ const Swap = {
     let cap = ctx.cap;
     try { Confirm.close(); } catch {}        // dismiss the sheet so the app stays responsive while it tries
     this._busy = true;
+    this._mktAttempts = 0;                    // hard ceiling on on-ledger tries per order (fees + sanity)
     try {
       while (true) {
         const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build });
@@ -4502,12 +4534,17 @@ const Swap = {
     const f = (s) => this._fmtSlip(s);
     for (let i = 0; i < rungs.length; i++) {
       const slip = rungs[i];
+      if (this._mktAttempts >= this.MKT_MAX_ATTEMPTS) {
+        toast('Couldn’t fill ' + sym + ' after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.', 'err', 8000);
+        return { done: true };
+      }
       try { await Data.getPool(true); } catch {}
       await this.estimate();
       const est = this._lastEst;
       if (!est) { toast('No liquidity right now — try again in a moment', 'err'); return { done: true }; }
       if (!this.degen) toast(i === 0 ? ('Placing ' + mode + ' at ' + (slip === 0 ? '0% (exact)…' : f(slip) + '…'))
                     : ('Too low at ' + f(rungs[i - 1]) + ' — nudging to ' + f(slip) + '…'), 'work', 2400);
+      this._mktAttempts++;
       const res = await Wallet.signAndSubmit(build(est, slip), { cid: Xaman.newCid(mode), label: (mode === 'buy' ? 'Buy ' : 'Sell ') + sym + (slip > 0 ? (' @' + f(slip)) : ' (exact)'), noVerify: true });
       if (!res.signed && !res.code) return { done: true };       // rejected / sign error — already messaged
       let code = res.code || null;
@@ -4783,15 +4820,15 @@ const Swap = {
       };
       const minOut0 = est.out * (1 - cap / 100);
       const slipLine = cap === 0 ? '0% — exact or better only'
-        : 'tries 0% first → up to ' + fmt(cap, cap < 1 ? 2 : 1) + '% max' + (this.slipAuto ? ' (smart, from chart)' : '');
+        : '≤ ' + fmt(cap, cap < 1 ? 2 : 1) + '% — your cap, won’t fill past it' + (this.slipAuto ? ' (Auto)' : '');
       lines = this.mode === 'buy'
         ? [ ['Action', 'BUY ' + sym], ['Pay (max)', fmt(amt, 6) + ' XRP'],
             ['Receive (est)', fmt(est.out, 4) + ' ' + sym], ['Min received', '≥ ' + fmt(minOut0, 4) + ' ' + sym],
-            ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', slipLine],
+            ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Max slippage (cap)', slipLine],
             ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—'] ]
         : [ ['Action', 'SELL ' + sym], ['Pay', fmt(amt, 4) + ' ' + sym],
             ['Receive (est)', fmt(est.out, 6) + ' XRP'], ['Min received', '≥ ' + fmt(minOut0, 6) + ' XRP'],
-            ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Slippage', slipLine],
+            ['Price impact', fmt(Math.abs(est.impact), 2) + '%'], ['Max slippage (cap)', slipLine],
             ['Issuer', short(iss)], ['Currency', sym], ['Route', est.route || '—'] ];
       try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
       if (this._autoProceed || this.degen) {
@@ -4800,19 +4837,22 @@ const Swap = {
         await Busy.run('order', $('ckptExecBtn'), this.mode === 'buy' ? 'Buying' : 'Selling', async () => { await this._runMarket({ cap, mode: this.mode, sym, build }); });
         return;
       }
+      // After you confirm: spinner + disable on the TRADE button (Busy key swallows any double-tap) until it resolves.
       Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
-        await this._runMarket({ cap, mode: this.mode, sym, build });
+        await Busy.run('order', $('ckptExecBtn'), this.mode === 'buy' ? 'Buying' : 'Selling', async () => { await this._runMarket({ cap, mode: this.mode, sym, build }); });
       });
       return;
     }
     try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
     Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
-      const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid(this.mode), label: (this.mode === 'buy' ? 'Buy' : 'Sell') + ' ' + TKSYM() });
-      if (res.signed) {
-        toast(res.txid ? 'Submitted ✔ — confirming on ledger…' : 'Submitted ✔', 'ok');
-        try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}                       // optimistic refresh now
-        setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 4000);  // and again once the ledger settles
-      }
+      await Busy.run('order', $('ckptExecBtn'), 'Placing…', async () => {
+        const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid(this.mode), label: (this.mode === 'buy' ? 'Buy' : 'Sell') + ' ' + TKSYM() });
+        if (res.signed) {
+          toast(res.txid ? 'Submitted ✔ — confirming on ledger…' : 'Submitted ✔', 'ok');
+          try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}                       // optimistic refresh now
+          setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 4000);  // and again once the ledger settles
+        }
+      });
     });
   },
   async renderOrderBook() {
@@ -6174,7 +6214,7 @@ const PWA = {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').then(reg => {
         this._reg = reg;
-        try { reg.update(); } catch {}                       // check for a new sw.js right away
+        reg.update().catch(() => {});                        // check for a new sw.js right away (ignore reject — SW update can fail on iOS/offline)
       }).catch(e => DBG.warn('SW register failed: ' + (e && e.message)));
     });
   },
@@ -6189,7 +6229,7 @@ const PWA = {
     if (!force && t - (this._lastCheck || 0) < 60000) return;     // throttle to at most once a minute
     this._lastCheck = t; this._vBusy = true;
     try {
-      try { const reg = this._reg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); if (reg) reg.update(); } catch {}
+      try { const reg = this._reg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); if (reg) reg.update().catch(() => {}); } catch {}
       const r = await fetch('/index.html?_=' + t, { cache: 'no-store' });
       if (!r.ok) return;
       const m = (await r.text()).match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
@@ -6649,7 +6689,7 @@ const UI = {
     const b = $('browseVerified'); if (b) b.classList.toggle('active', this.browseState.verified);
     this.browseRender();
   },
-  browseFilter(v) { if (!this.browseState) return; this.browseState.q = (v || '').trim().toLowerCase(); this.browseRender(); },
+  browseFilter(v) { if (!this.browseState) return; this.browseState.q = (v || '').trim().toLowerCase(); clearTimeout(this._browseFilterT); this._browseFilterT = setTimeout(() => { if (this.browseState) this.browseRender(); }, 180); },
   _browseFlipLabel() {
     const st = this.browseState, b = $('browseFlip'); if (!st || !b) return;
     b.textContent = st.dir === 'desc' ? '↓ High→Low' : '↑ Low→High';
@@ -6685,8 +6725,13 @@ const UI = {
       DBG.warn('browse fetch: ' + e.message);
       if (!st._list.length) st._done = true;      // nothing loaded → stop the spinner with an empty state
     } finally {
-      st._loading = false;
-      if (this.browseState === st && $('browseResults')) this.browseRender();   // always replaces the spinner
+      // Only the LATEST fetch owns the UI: a superseded one (user flipped sort/direction back and forth)
+      // must NOT clear the loading flag or re-render with stale/partial data — that was the glitch where
+      // the browser "messed up" and could stick on a spinner/empty state.
+      if (this.browseState === st && st._seq === seq) {
+        st._loading = false;
+        if ($('browseResults')) this.browseRender();   // always replaces the spinner
+      }
     }
   },
   browseRender() {
@@ -6853,13 +6898,13 @@ function finishBoot() {
   }
   function grant() {
     pad.classList.remove('scanning'); pad.classList.add('granted');
-    label.textContent = 'ACCESS GRANTED';
+    label.textContent = 'SYSTEMS ONLINE';
     buzz([0, 35, 45, 130]); beep(720, 0, 0.09); beep(1180, 0.12, 0.18);
     setTimeout(function () { if (typeof finishBoot === 'function') finishBoot(); }, 720);
   }
   function run() {
     if (started) return; started = true; ensureAudio();
-    pad.classList.add('scanning'); label.textContent = 'SCANNING'; buzz(18);
+    pad.classList.add('scanning'); label.textContent = 'POWERING UP'; buzz(18);
     var t0 = performance.now();
     (function step(now) {
       var p = Math.min(1, (now - t0) / SCAN_MS);
@@ -6953,11 +6998,28 @@ function finishBoot() {
   }
   function bootGreeter() {
     if (!$('boot-greeter-text')) return;
-    typeInto('boot-greeter-text', pick([
-      "Systems online, Commander. Thumb to the scanner and we're in.",
-      "Ledger lens armed, Commander. Press your print to bring the terminal up.",
-      "Standing by, Commander. Hold your thumb — the scanner's waiting."
-    ]), 30);
+    var h = new Date().getHours(), pool;
+    if (h >= 5 && h < 12) pool = [
+      "Good morning, Commander. The Ledger never slept — I tracked the order books through the dark while the city stirred. Hold the core to power up and I'll hand you the overnight flow.",
+      "Sunrise on the XRP Ledger, Commander. Fresh liquidity, fresh signals, and a market still rubbing the sleep from its eyes. Engage the core and we'll read it before the crowd wakes.",
+      "Morning, Commander. Coffee's optional — I've already mapped where the smart money moved while you were out. Power up and step into the terminal."
+    ];
+    else if (h >= 12 && h < 17) pool = [
+      "Afternoon, Commander. Volume's wide awake and the whales are moving in broad daylight. Power the core — I've flagged the pairs worth your attention.",
+      "Midday on the rails, Commander. The flow is loud and the spreads are tight. Engage the core and I'll separate the signal from the noise for you.",
+      "Back at the deck, Commander. The market stayed busy while you were gone and I logged every tick of it. Hold the core and let's get to work."
+    ];
+    else if (h >= 17 && h < 22) pool = [
+      "Evening, Commander. The rails go quiet but the anomalies get loud. Power up and I'll show you what the day's noise was hiding.",
+      "Dusk on the Ledger, Commander. Fewer eyes, sharper moves. Engage the core — this is the hour the interesting wallets show their hand.",
+      "Evening shift, Commander. Lights low, sensors high. Hold the core and let's read the Ledger together."
+    ];
+    else pool = [
+      "Late shift, Commander. This is the hour the strange wallets move and nobody's watching. Engage the core — I see everything, and I never blink.",
+      "Past midnight on the rails, Commander. The world's asleep; the Ledger isn't, and neither am I. Power up and let's hunt the quiet flow.",
+      "Quiet hours, Commander. Prime time for the trades nobody's meant to see. Hold the core — the terminal's been waiting for you."
+    ];
+    typeInto('boot-greeter-text', pick(pool), 26);
   }
   window.xrpmanReact = react; window.xrpmanNextMessage = nextMessage; window.startXrpmanAssistant = start;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootGreeter); else bootGreeter();
