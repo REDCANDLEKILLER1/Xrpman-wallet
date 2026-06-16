@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XRPMan · Flare FTSOv2 price oracle — prototype</title>
+<!-- Lazy dependency, same CDN pattern the main app already uses (xrpl.js / lightweight-charts / force-graph).
+     ethers v6, pinned. For a wallet we'd later self-host + add SRI; fine for a side-branch experiment. -->
+<style>
+  :root{--neon:#00ff66;--bg:#070a08;--bg2:#0d130f;--bg3:#121a14;--border:#1c2a20;--dim:#7e8c83;--text:#d6f5e2;--red:#ff5555;--yellow:#ffcc44}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(circle at 50% -10%,#0e1a12,#050705);color:var(--text);font-family:'Share Tech Mono',ui-monospace,monospace;padding:22px 16px 60px;max-width:680px;margin:0 auto}
+  h1{font-size:1.05rem;letter-spacing:1px;color:var(--neon);text-shadow:0 0 8px rgba(0,255,102,.4);margin:0 0 4px}
+  .sub{color:var(--dim);font-size:.78rem;margin:0 0 18px;line-height:1.5}
+  .card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}
+  .row:last-child{border-bottom:0}
+  .feed{color:var(--dim);font-size:.84rem}
+  .px{font-size:1.35rem;color:var(--neon);text-shadow:0 0 6px rgba(0,255,102,.35)}
+  .meta{font-size:.66rem;color:var(--dim)}
+  button{background:var(--bg3);border:1px solid var(--neon);color:var(--neon);border-radius:10px;padding:11px 18px;font-family:inherit;font-size:.9rem;cursor:pointer;letter-spacing:1px}
+  button:active{background:var(--neon);color:#000}
+  button:disabled{opacity:.4;cursor:default}
+  .log{background:#04060500;border:1px dashed var(--border);border-radius:10px;padding:10px 12px;font-size:.7rem;color:var(--dim);white-space:pre-wrap;line-height:1.55;margin-top:10px;min-height:2em}
+  code{color:var(--yellow)}
+  .err{color:var(--red)}
+  .ok{color:var(--neon)}
+  a{color:var(--neon)}
+</style>
+</head>
+<body>
+  <h1>⚡ Flare FTSOv2 — decentralized price oracle (prototype)</h1>
+  <p class="sub">
+    Reads live prices straight from Flare's on-chain <b>FTSOv2</b> oracle via one <code>eth_call</code> —
+    no API key, no rate limits. This is the <b>phase-2 sketch</b> for replacing the app's XRP/USD source
+    (currently xrpl.to → CoinGecko, which keeps hitting 429s). FTSO covers <b>XRP &amp; majors</b>, not
+    micro-cap XRPL tokens — so it's a hardened <b>reference price</b>, not a replacement for the AMM/DEX quotes.
+    Side-branch experiment only; <b>not on main</b>.
+  </p>
+
+  <div class="card" id="out">
+    <div class="row"><span class="feed">Tap “Fetch from Flare” to load live oracle prices…</span></div>
+  </div>
+
+  <button id="go">Fetch from Flare ⚡</button>
+  <button id="cmp" title="Compare to the price the main app shows">Compare vs app source</button>
+
+  <div class="log" id="log"></div>
+
+  <p class="sub" style="margin-top:22px">
+    Contract path: <code>ContractRegistry</code> (0xaD67…6019) → <code>getContractAddressByName('FtsoV2')</code>
+    → <code>FtsoV2.getFeedById(feedId)</code> ⇒ (value, decimals, timestamp); price = value / 10^decimals.
+    RPC: <code>flare-api.flare.network/ext/C/rpc</code>. See <code>FLARE-FTSO-SKETCH.md</code> for how this drops
+    into <code>App.refreshXrpUsd()</code> / <code>Chart._xrpUsd</code> and the broader roadmap.
+  </p>
+
+<script>
+const RPC = 'https://flare-api.flare.network/ext/C/rpc';
+const REGISTRY = '0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019';  // Flare ContractRegistry (same address on all Flare networks)
+
+// FTSOv2 feed IDs are bytes21: 1 byte category (01 = crypto) + ASCII name, right-padded with zeros to 21 bytes.
+// e.g. FLR/USD = 0x01464c522f55534400000000000000000000000000 (from Flare docs). This helper builds any feed.
+function feedId(name, category = 1) {
+  let hex = '';
+  for (const ch of name) hex += ch.charCodeAt(0).toString(16).padStart(2, '0');
+  return '0x' + category.toString(16).padStart(2, '0') + hex.padEnd(40, '0');
+}
+const FEEDS = [
+  { sym: 'XRP/USD', id: feedId('XRP/USD') },
+  { sym: 'BTC/USD', id: feedId('BTC/USD') },
+  { sym: 'ETH/USD', id: feedId('ETH/USD') },
+  { sym: 'FLR/USD', id: feedId('FLR/USD') }
+];
+
+const $ = id => document.getElementById(id);
+function log(msg, cls) { const el = $('log'); el.innerHTML += (cls ? `<span class="${cls}">${msg}</span>` : msg) + '\n'; }
+function clearLog() { $('log').innerHTML = ''; }
+
+let _ethersP = null;
+function loadEthers() {
+  if (window.ethers) return Promise.resolve(window.ethers);
+  if (_ethersP) return _ethersP;
+  _ethersP = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js';   // pinned
+    s.onload = () => res(window.ethers); s.onerror = () => rej(new Error('ethers CDN blocked'));
+    document.head.appendChild(s);
+  });
+  return _ethersP;
+}
+
+let _ftso = null;
+async function getFtso() {
+  if (_ftso) return _ftso;
+  const ethers = await loadEthers();
+  const provider = new ethers.JsonRpcProvider(RPC);
+  log('· resolving FtsoV2 address via ContractRegistry…', '');
+  const registry = new ethers.Contract(REGISTRY,
+    ['function getContractAddressByName(string) view returns (address)'], provider);
+  const addr = await registry.getContractAddressByName('FtsoV2');
+  log('· FtsoV2 = ' + addr, 'ok');
+  _ftso = new ethers.Contract(addr,
+    ['function getFeedById(bytes21) view returns (uint256 value, int8 decimals, uint64 timestamp)'], provider);
+  return _ftso;
+}
+
+async function fetchFlare() {
+  $('go').disabled = true; clearLog();
+  log('Connecting to Flare mainnet RPC…');
+  try {
+    const ftso = await getFtso();
+    const rows = [];
+    for (const f of FEEDS) {
+      try {
+        const [value, decimals, ts] = await ftso.getFeedById(f.id);
+        const price = Number(value) / 10 ** Number(decimals);
+        const age = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+        rows.push(`<div class="row"><span class="feed">${f.sym}</span>
+          <span style="text-align:right"><div class="px">$${price < 1 ? price.toPrecision(4) : price.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
+          <div class="meta">updated ${age}s ago · on-chain</div></span></div>`);
+        if (f.sym === 'XRP/USD') window.__flareXrpUsd = price;
+        log('· ' + f.sym + ' = $' + price, 'ok');
+      } catch (e) { rows.push(`<div class="row"><span class="feed">${f.sym}</span><span class="err">feed error</span></div>`); log('· ' + f.sym + ' failed: ' + e.message, 'err'); }
+    }
+    $('out').innerHTML = rows.join('');
+    log('Done — these came straight off Flare, no API key, no rate limit. ✓', 'ok');
+  } catch (e) {
+    log('Failed: ' + e.message, 'err');
+    log('(If you see "blocked"/network errors, this sandbox/preview may not have outbound access — run it from the deployed page or a normal browser.)');
+  } finally { $('go').disabled = false; }
+}
+
+// Show how it'd reconcile with the app's existing XRP/USD source (xrpl.to status → CoinGecko).
+async function compare() {
+  $('cmp').disabled = true;
+  log('\nComparing Flare XRP/USD vs the app\'s current source (CoinGecko public)…');
+  try {
+    if (window.__flareXrpUsd == null) await fetchFlare();
+    let cg = null;
+    try {
+      const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', { cache: 'no-store' });
+      const j = await r.json(); cg = j && j.ripple && j.ripple.usd;
+    } catch (e) { log('· CoinGecko fetch failed (' + e.message + ')', 'err'); }
+    const fl = window.__flareXrpUsd;
+    if (fl != null && cg != null) {
+      const diff = Math.abs(fl - cg) / cg * 100;
+      log('· Flare FTSO : $' + fl, 'ok');
+      log('· CoinGecko  : $' + cg);
+      log('· difference : ' + diff.toFixed(3) + '%  → ' + (diff < 1 ? 'in agreement ✓ (use Flare as primary, CG as fallback)' : 'check feed staleness'), diff < 1 ? 'ok' : 'err');
+    } else log('· couldn\'t compare (one source unavailable here).');
+  } finally { $('cmp').disabled = false; }
+}
+
+$('go').onclick = fetchFlare;
+$('cmp').onclick = compare;
+</script>
+</body>
+</html>
