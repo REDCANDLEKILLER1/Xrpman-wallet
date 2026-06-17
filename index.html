@@ -1162,6 +1162,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="fingerprint" onclick="Lock.unlock()">🔒</div>
   <div class="orb" style="color:var(--neon);letter-spacing:2px;font-size:.9em">XRPMAN TERMINAL LOCKED</div>
   <p class="note" style="max-width:300px">Enter your PIN to unlock the app — and to restore a seed wallet you've saved on this device (encrypted). The lock never signs anything on its own.</p>
+  <button id="bioUnlockBtn" class="btn btn-neon hidden" style="width:100%;max-width:260px;margin-bottom:10px" onclick="Lock.bioUnlock()">👤 Unlock with Face ID</button>
   <div id="pinWrap" class="hidden" style="width:100%;max-width:260px">
     <input id="pinInput" type="password" inputmode="numeric" placeholder="Enter PIN" maxlength="12" onkeydown="if(event.key==='Enter')Lock.tryPin()">
     <button class="btn btn-neon" style="margin-top:8px" onclick="Lock.tryPin()">Unlock</button>
@@ -1235,7 +1236,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.12-xrpman-terminal2-sw-update-fix';
+const APP_VERSION = 'v2.4.13-xrpman-terminal2-faceid-unlock';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -5749,7 +5750,9 @@ const Lock = {
     if (a !== b) { toast("PINs don't match — try again", 'err'); const i = $('setPin2'); if (i) { i.value = ''; i.focus(); } return; }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const verifier = await this.pbkdf2(a, salt);
+    const hadBio = this.bioEnabled();
     this.saveState({ enabled: true, locked: false, method: 'pin', salt: btoa(String.fromCharCode(...salt)), verifier });
+    if (hadBio) { this.disableBio(); toast('PIN changed — re-enable Face ID in App Lock', 'work', 4500); }   // old PIN no longer matches the saved Face ID blob
     this._lockBtnOn(true); toast('PIN lock enabled ✔', 'ok');
     // If a seed wallet is loaded, keep it (encrypted under this PIN) so it survives reloads.
     if (typeof Wallet !== 'undefined' && Wallet.walletType === 'local' && LocalAdapter._raw) {
@@ -5767,6 +5770,7 @@ const Lock = {
       <p class="note" style="text-align:center">A PIN guards the app and unlocks any seed wallet you've saved on this device (encrypted with your PIN).</p>
       <div class="row" style="margin-top:6px"><span class="k">Status</span><span class="v">${s.enabled ? '✔ PIN set' : 'Not set'}</span></div>
       <button class="btn btn-neon" style="margin-top:14px" onclick="Lock.setupPin(false)">🔢 ${s.enabled ? 'Change PIN' : 'Set a PIN'}</button>
+      ${s.enabled && window.PublicKeyCredential ? `<button class="btn btn-neon" style="margin-top:8px" onclick="Lock.toggleBioSetup()">👤 ${this.bioEnabled() ? 'Remove Face ID unlock' : 'Set up Face ID / fingerprint'}</button>` : ''}
       ${s.enabled ? '<button class="btn btn-buy" style="margin-top:8px" onclick="Confirm.close();Lock.lockNow()">🔒 Lock now</button>' : ''}
     </div></div>`;
   },
@@ -5787,6 +5791,7 @@ const Lock = {
     const b = $('lockBtn'); if (b) b.textContent = on ? '🔒' : '🔓';
     // PIN-only: the entry field is always shown on the lock screen while locked.
     $('pinWrap').classList.toggle('hidden', !on);
+    const bb = $('bioUnlockBtn'); if (bb) bb.classList.toggle('hidden', !(on && this.bioEnabled()));   // Face ID button only if enrolled
     document.querySelectorAll('.lockable').forEach(e => e.classList.toggle('locked-blur', on));
   },
   // Lock screen is PIN-only now — just surface the PIN field and focus it.
@@ -5803,20 +5808,14 @@ const Lock = {
     if (!pin) { toast('Enter your PIN', 'work'); return; }
     let v; try { v = await this.pbkdf2(pin, Uint8Array.from(atob(s.salt), c => c.charCodeAt(0))); }
     catch (e) { DBG.error('tryPin pbkdf2 failed: ' + (e && e.message)); toast('Unlock failed — tap “Reset lock” to set a new PIN', 'err', 5000); this._showEscape(); return; }
-    if (v === s.verifier) {
-      $('pinInput').value = ''; this._doUnlock();
-      // Restore a remembered seed wallet (decrypts with the same PIN) so you're signed straight back in.
-      if (this.hasRemembered() && (typeof Wallet === 'undefined' || Wallet.walletType !== 'local')) {
-        this.restoreWallet(pin).then(ok => { if (ok) toast('Wallet restored ✓ · ' + short(Wallet.addr), 'ok', 3500); });
-      }
-    }
+    if (v === s.verifier) { await this._unlockWithPin(pin); }   // shared with the Face ID path
     else toast('Incorrect PIN', 'err');
   },
   _showEscape() { const e = $('lockEscape'); if (e) { e.style.color = 'var(--neon)'; e.style.fontSize = '.95em'; e.style.fontWeight = '700'; } },
   resetPin() {
     if (!confirm('Reset PIN/lock? This disables the app lock and forgets any wallet saved on this device. Your seed/keys held elsewhere are untouched.')) return;
     this.saveState({ enabled: false, locked: false }); this.locked = false; this.applyLocked(false);
-    this.forgetWallet();
+    this.forgetWallet(); this.disableBio();
     this._lockBtnOn(false); toast('Lock disabled', 'ok');
   },
   _doUnlock() {
@@ -5879,6 +5878,102 @@ const Lock = {
     try { await Wallet.connectLocalRestored(raw); return true; }
     catch (e) { try { DBG.error('restoreWallet: ' + (e && e.message)); } catch {} return false; }
   },
+  // Shared unlock used by BOTH the PIN and Face ID paths: drop the lock, then restore a saved seed wallet.
+  async _unlockWithPin(pin) {
+    const pi = $('pinInput'); if (pi) pi.value = '';
+    this._doUnlock();
+    if (this.hasRemembered() && (typeof Wallet === 'undefined' || Wallet.walletType !== 'local')) {
+      const ok = await this.restoreWallet(pin); if (ok) toast('Wallet restored ✓ · ' + short(Wallet.addr), 'ok', 3500);
+    }
+  },
+  // ── Optional Face ID / fingerprint unlock (WebAuthn). ADDITIVE on top of the PIN — never instead of it.
+  //    A PIN must already exist; we store that PIN encrypted under a key only your biometric can reproduce
+  //    (WebAuthn PRF), so a face/touch scan recovers the PIN and runs the SAME unlock+restore as typing it.
+  //    If anything is unsupported, missing, or fails, the PIN still works — biometrics can NEVER lock you out.
+  _b64(u) { return btoa(String.fromCharCode.apply(null, new Uint8Array(u))); },
+  _unb64(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+  bioEnabled() { return !!lsGet('bioCred', null); },
+  async bioSupported() {
+    try { return !!(window.PublicKeyCredential && navigator.credentials) && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
+    catch { return false; }
+  },
+  async _bioKey(prf) {
+    const base = await crypto.subtle.importKey('raw', prf, 'HKDF', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('xrpman-bio-unlock') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  // Enroll: `pin` is the user's already-verified plaintext PIN. Two prompts (create + read PRF) once.
+  async enableBio(pin) {
+    if (!await this.bioSupported()) { toast('This device can’t do Face ID / fingerprint unlock', 'err', 4000); return false; }
+    try {
+      const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+      const cred = await navigator.credentials.create({ publicKey: {
+        challenge: rnd(32), rp: { name: (CONFIG.header || 'Terminal'), id: location.hostname },
+        user: { id: rnd(16), name: 'wallet@' + location.hostname, displayName: 'Wallet unlock' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required' },
+        timeout: 60000, extensions: { prf: {} }
+      } });
+      if (!cred) throw new Error('no credential');
+      const salt = rnd(32);
+      const asrt = await navigator.credentials.get({ publicKey: {
+        challenge: rnd(32), allowCredentials: [{ id: cred.rawId, type: 'public-key' }],
+        userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } }
+      } });
+      const prf = asrt && asrt.getClientExtensionResults && asrt.getClientExtensionResults().prf;
+      const secret = prf && prf.results && prf.results.first;
+      if (!secret) { toast('Face ID unlock isn’t supported by this browser yet — keep using your PIN', 'work', 5500); return false; }
+      const key = await this._bioKey(new Uint8Array(secret)), iv = rnd(12);
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(pin)));
+      lsSet('bioPin', { iv: this._b64(iv), ct: this._b64(ct) });
+      lsSet('bioCred', { id: this._b64(cred.rawId), salt: this._b64(salt) });
+      toast('Face ID unlock enabled ✔', 'ok', 3500);
+      return true;
+    } catch (e) { DBG.warn('enableBio: ' + (e && e.message)); toast('Face ID setup cancelled or unavailable — your PIN still works', 'work', 4500); return false; }
+  },
+  disableBio() { try { lsSet('bioCred', null); lsSet('bioPin', null); } catch {} },
+  async bioUnlock() {
+    const cred = lsGet('bioCred', null), blob = lsGet('bioPin', null);
+    if (!cred || !blob) { this.unlock(); return; }
+    const btn = $('bioUnlockBtn');
+    try {
+      if (btn) { btn.disabled = true; btn.textContent = '👤 Scanning…'; }
+      const asrt = await navigator.credentials.get({ publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        allowCredentials: [{ id: this._unb64(cred.id), type: 'public-key' }],
+        userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: this._unb64(cred.salt) } } }
+      } });
+      const prf = asrt && asrt.getClientExtensionResults && asrt.getClientExtensionResults().prf;
+      const secret = prf && prf.results && prf.results.first;
+      if (!secret) throw new Error('no prf');
+      const key = await this._bioKey(new Uint8Array(secret));
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(blob.iv) }, key, this._unb64(blob.ct));
+      const pin = new TextDecoder().decode(pt), s = this.state();
+      const v = await this.pbkdf2(pin, this._unb64(s.salt));   // defensive: recovered PIN must still match the verifier
+      if (v !== s.verifier) throw new Error('pin mismatch');
+      await this._unlockWithPin(pin);
+    } catch (e) { DBG.warn('bioUnlock: ' + (e && e.message)); toast('Face ID didn’t work — enter your PIN', 'work', 3500); this.unlock(); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = '👤 Unlock with Face ID'; } }
+  },
+  // From Lock settings: link the PIN to Face ID (we need the PIN once to bind it).
+  setupBio() {
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>👤 SET UP FACE ID</h2>
+      <p class="note" style="text-align:center">Enter your PIN once to link it to Face ID / fingerprint. After this, a face or touch scan unlocks the app and restores your wallet — and your PIN always still works as backup.</p>
+      <input id="bioSetupPin" class="pin-field" type="password" inputmode="numeric" maxlength="12" placeholder="Your PIN" autocomplete="off" onkeydown="if(event.key==='Enter')Lock.confirmSetupBio()">
+      <button class="btn btn-buy" style="margin-top:14px" onclick="Lock.confirmSetupBio()">Enable Face ID unlock</button>
+    </div></div>`;
+    setTimeout(() => { const i = $('bioSetupPin'); if (i) i.focus(); }, 80);
+  },
+  async confirmSetupBio() {
+    const pin = (($('bioSetupPin') || {}).value || '').trim(), s = this.state();
+    if (!s.enabled || s.method !== 'pin' || !s.salt || !s.verifier) { toast('Set a PIN first', 'work'); return; }
+    let v; try { v = await this.pbkdf2(pin, this._unb64(s.salt)); } catch { v = null; }
+    if (v !== s.verifier) { toast('Incorrect PIN', 'err'); const i = $('bioSetupPin'); if (i) { i.value = ''; i.focus(); } return; }
+    const ok = await this.enableBio(pin);
+    if (ok) { try { Confirm.close(); } catch {} const bb = $('bioUnlockBtn'); if (bb && this.locked) bb.classList.remove('hidden'); }
+  },
+  toggleBioSetup() { if (this.bioEnabled()) { this.disableBio(); toast('Face ID unlock removed', 'ok'); this.settings(); } else { this.setupBio(); } },
   // One-tap offer (when a PIN already exists) to save the just-loaded wallet under that PIN.
   offerRemember() {
     if (!this.state().enabled || this.hasRemembered()) return;
@@ -5940,13 +6035,11 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', center: true, title: 'We just updated ✨', body: 'Here’s a 20-second look at what’s new — I’ll point to each change on the screen. Tap <b>Next</b>.' },
-    { tab: 'wallet', sel: '#nav', title: 'Your tabs moved up here', body: 'Wallet, NFTs, Discover, Chart, Pools and Orders now live across the <b>top</b> of the screen.' },
-    { tab: 'wallet', sel: '.scan-chip', title: '🕵️ Wallet Scan', body: 'Tap here to <b>inspect any wallet</b> — its holdings, NFTs and activity — fully read-only.' },
-    { tab: 'trades', sel: '#tfSeg', title: '📈 The chart is live now', body: 'Candles update in <b>real time</b>. Tap <b>1m</b> and watch the latest candle tick up and down.' },
-    { tab: 'trades', sel: '.tokenbar', title: 'Token info, right here', body: 'The token’s name and live price now sit on the <b>Chart</b> tab — so every other screen has more room.' },
-    { tab: 'wallet', sel: '#menuBtn', title: '🐞 Hit a bug? Send it to me', body: 'You’re helping test — thank you! If anything breaks, tap <b>☰</b> here → <b>Debug / Error log</b> → <b>✉️ Email error to builder</b>. That log tells me exactly what went wrong — far more useful than “it went red”.' },
-    { tab: 'wallet', center: true, title: 'Smoother & always current', body: 'Under the hood: buying <b>big-supply meme tokens</b> is fixed, and the app now <b>updates itself</b> automatically. You’re all set!' }
+    { tab: 'wallet', center: true, title: 'We just updated ✨', body: 'A few new things — I’ll point to each on the screen. Tap <b>Next</b>.' },
+    { tab: 'wallet', sel: '#menuBtn', title: '🔒 Face ID unlock (new)', body: 'Tired of typing your PIN? Open <b>☰ → App Lock</b> and turn on <b>Face ID / fingerprint</b>. A scan opens the app and loads your wallet — your PIN still works as backup.' },
+    { tab: 'trades', sel: '#slipChips', title: 'Clearer slippage cap', body: 'This row is your <b>cap</b> — the most the price can move against you. It now starts tight at <b>0.25%</b>; tap a preset or type your own. Orders never fill past it.' },
+    { tab: 'trades', sel: '#degenChip', title: '⚡ Degen, now obvious', body: 'With <b>Degen</b> on, orders fire instantly with no confirm — so it now glows and shows a clear <b>“DEGEN ARMED”</b> banner, and you can’t miss when it’s live.' },
+    { tab: 'wallet', center: true, title: 'Smoother all around', body: 'Buys are cleaner now — one tap, one transaction — and if anything breaks, just tap the red error to email me the log. You’re all set!' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
@@ -5998,7 +6091,7 @@ const Coach = {
     { tab: 'trades', sel: '#slipChips', title: 'Max slippage + ⚡ Degen', body: 'Set your <b>Max slippage</b> here — it is a <b>ceiling</b>: orders try 0% first and step up only as far as needed, never above it. Flip <b>⚡ DEGEN</b> to fire orders instantly with no confirmations (just a spinner) — still capped by that ceiling.' },
     { tab: 'trades', sel: '.ind-chip.scan', title: 'AI Scan', body: 'Tap <b>🧠</b> to run an AI scan of the chart — it pins key events and levels so you catch the story behind the price.' },
     { tab: 'amm', sel: '#poolsSeg', title: '5 · Liquidity Pools', body: 'See <b>your LP positions</b>, let the app <b>find pools</b> for tokens you hold, and deposit / withdraw / fee-vote — all signed by you.' },
-    { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock & PIN</b>, and <b>Contact Support</b> to reach a human.' },
+    { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock</b> (set a PIN and optionally <b>Face ID / fingerprint</b> unlock), and <b>Contact Support</b> to reach a human.' },
     { center: true, title: 'You’re ready 🚀', body: 'That’s the deck — including <b>limit orders</b> and the <b>⊞ grid bot</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and read the <b>📖 Owner’s Manual</b> for the deep dive. Now go make some moves, Commander.' }
   ],
   // opts.steps → run a custom highlighted walkthrough (e.g. the What's New update tour) instead of the
@@ -6432,6 +6525,7 @@ const UI = {
         <p><b>Setting a PIN.</b> You are offered one after you connect, or set it any time from the menu (the <b>☰</b> button) under App Lock. Choose 4–12 digits. A <b>longer PIN is stronger</b> — please use more than four digits.</p>
         <p><b>Saving your wallet.</b> When you load a seed wallet with a PIN set, the app offers to keep it. If you say yes, your wallet is stored on this device <b>encrypted with your PIN</b> — scrambled so it is useless to anyone without your exact PIN. Nothing leaves your device.</p>
         <p><b>Coming back later.</b> Next time you open the app it shows the lock screen. Type your PIN — the app unlocks <b>and</b> your wallet loads automatically. No re-importing. A wrong PIN cannot unlock it.</p>
+        <p><b>Face ID / fingerprint unlock (optional).</b> If you'd rather not type your PIN every time, set a PIN first, then open <b>☰ → App Lock → Set up Face ID / fingerprint</b> and enter your PIN once to link it. After that, a face or touch scan opens the app and loads your wallet just like the PIN. It only appears on phones that support it. <b>Your PIN always still works as a backup</b> — biometrics are an extra convenience, never the only way in, so you can never get locked out. If you change your PIN you'll re-link Face ID once. (Signing transactions is unchanged — Xaman still asks for its own approval; Face ID is only for opening the app.)</p>
         <p><b>Forgetting it.</b> The saved wallet is removed automatically if you disconnect, switch to a different wallet, or reset the lock. You can also just disconnect any time.</p>
         <p><b>Honest note:</b> a very short PIN is easier to guess if your unlocked device is fully in someone else's hands. A longer PIN is far safer. Treat your PIN like a password.</p>
 
