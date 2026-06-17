@@ -1,0 +1,14 @@
+{
+  "_comment": "App catalog for the XRPMan Apps launcher. Add an app = add an entry + drop its folder under /apps/. Folders group the icons on the launcher screen. Same-origin apps share the wallet via wallet-bridge.js; external apps (http…) use the identical bridge API once allow-listed.",
+  "folders": [
+    { "id": "data", "name": "DeFi & Data", "apps": ["flare"] },
+    { "id": "trade", "name": "Trading", "apps": ["grid", "limit"] },
+    { "id": "tools", "name": "Tools", "apps": ["scanner"] }
+  ],
+  "apps": {
+    "flare": { "name": "Flare Oracle", "icon": "⚡", "url": "apps/flare/index.html", "desc": "Live on-chain XRP/USD & majors (FTSOv2)", "status": "live" },
+    "grid":  { "name": "Grid Bot",     "icon": "⊞", "url": "", "desc": "Stack a ladder of limit orders", "status": "soon" },
+    "limit": { "name": "Limit Desk",   "icon": "🎯", "url": "", "desc": "Resting orders on the XRPL DEX", "status": "soon" },
+    "scanner": { "name": "Wallet Scan","icon": "🕵️", "url": "", "desc": "Read-only wallet forensics", "status": "soon" }
+  }
+}

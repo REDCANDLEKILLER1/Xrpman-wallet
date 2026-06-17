@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XRPMan · Apps launcher (host prototype)</title>
+<!-- HOST prototype. Stands in for the real index.html: a connected wallet + an "Apps" launcher screen.
+     It implements the HOST half of wallet-bridge.js — hands mini-apps the address and BROKERS signing
+     (shows its own confirm; the seed never leaves the host). In the real app this becomes an `Apps`
+     object + a `wallet:*` message handler, ~120 lines, dropped into the single-file index.html. -->
+<style>
+  :root{--neon:#00ff66;--bg:#070a08;--bg2:#0d130f;--bg3:#121a14;--border:#1c2a20;--dim:#7e8c83;--text:#d6f5e2;--red:#ff5555;--yellow:#ffcc44}
+  *{box-sizing:border-box} html,body{height:100%}
+  body{margin:0;background:radial-gradient(circle at 50% -10%,#0e1a12,#050705);color:var(--text);font-family:'Share Tech Mono',ui-monospace,monospace;max-width:560px;margin:0 auto;display:flex;flex-direction:column;min-height:100vh}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);background:rgba(6,10,8,.96)}
+  .brand{font-size:.86rem;letter-spacing:1px;color:var(--neon);text-shadow:0 0 8px rgba(0,255,102,.4)}
+  .pill{font-size:.66rem;color:var(--neon);border:1px solid var(--neon);border-radius:20px;padding:4px 10px;cursor:pointer}
+  .pill.off{color:var(--dim);border-color:var(--border)}
+  .nav{display:flex;border-bottom:1px solid var(--border)}
+  .nav button{flex:1;background:none;border:none;color:var(--dim);padding:10px 2px;font-family:inherit;font-size:.6rem;letter-spacing:1px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+  .nav button .ic{font-size:1.3rem}
+  .nav button.active{color:var(--neon)}
+  .screen{flex:1;overflow-y:auto;padding:16px 14px 40px}
+  h2{font-size:.78rem;letter-spacing:1px;color:var(--neon);margin:0 0 4px}
+  .sub{color:var(--dim);font-size:.7rem;margin:0 0 16px;line-height:1.5}
+  .folder{margin-bottom:18px}
+  .folder h3{font-size:.6rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);margin:0 0 9px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 8px}
+  .app{display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;text-align:center}
+  .app .tile{width:54px;height:54px;border-radius:15px;background:linear-gradient(160deg,var(--bg3),#0a0f0c);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:1.7rem;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+  .app.live .tile{border-color:var(--neon);box-shadow:0 0 12px rgba(0,255,102,.25)}
+  .app .nm{font-size:.6rem;color:var(--text)}
+  .app .soon{font-size:.52rem;color:var(--yellow);opacity:.8}
+  .app.soon{opacity:.55;cursor:default}
+  /* full-screen app view (iframe) — wallet stays connected behind it */
+  .appview{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;flex-direction:column;max-width:560px;margin:0 auto}
+  .appview.open{display:flex}
+  .appview .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border);background:var(--bg2)}
+  .appview .bar b{color:var(--neon);font-size:.8rem;letter-spacing:1px}
+  .appview .bar .who{font-size:.6rem;color:var(--dim)}
+  .appview iframe{flex:1;border:0;width:100%;background:var(--bg)}
+  .x{background:none;border:1px solid var(--border);color:var(--dim);border-radius:8px;padding:5px 10px;font-family:inherit;cursor:pointer;font-size:.7rem}
+  /* broker confirm sheet */
+  .overlay{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center}
+  .overlay.open{display:flex}
+  .sheet{width:100%;max-width:560px;background:var(--bg2);border-top:2px solid var(--neon);border-radius:16px 16px 0 0;padding:18px 16px 26px;animation:up .25s ease}
+  @keyframes up{from{transform:translateY(100%)}to{transform:none}}
+  .sheet h3{color:var(--neon);font-size:.9rem;margin:0 0 4px}
+  .sheet .note{color:var(--dim);font-size:.7rem;margin:0 0 12px;line-height:1.5}
+  .sheet pre{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:.62rem;color:var(--text);overflow:auto;max-height:160px}
+  .btn{display:block;width:100%;border:0;border-radius:10px;padding:13px;font-family:inherit;font-size:.86rem;letter-spacing:1px;cursor:pointer;margin-top:9px}
+  .btn-go{background:var(--neon);color:#000} .btn-no{background:var(--bg3);color:var(--dim);border:1px solid var(--border)}
+  .seed-note{font-size:.62rem;color:var(--yellow);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <span class="brand">⬢ XRPMAN TERMINAL</span>
+    <span class="pill" id="walletPill" onclick="toggleWallet()">● rXRPm…D8Hw</span>
+  </div>
+  <div class="nav">
+    <button><span class="ic">👛</span>Wallet</button>
+    <button><span class="ic">📈</span>Chart</button>
+    <button class="active"><span class="ic">🧩</span>Apps</button>
+    <button><span class="ic">⇄</span>Orders</button>
+  </div>
+
+  <div class="screen">
+    <h2>🧩 Apps</h2>
+    <p class="sub">Your wallet stays connected — open an app and it signs you in automatically. Apps can read your address and <b>ask</b> for signatures; they never see your seed. <span style="color:var(--yellow)">Prototype</span> — same-origin apps from <code>/apps</code>.</p>
+    <div id="catalog"></div>
+  </div>
+
+  <!-- launched app -->
+  <div class="appview" id="appview">
+    <div class="bar">
+      <b id="avName">App</b>
+      <span class="who" id="avWho"></span>
+      <button class="x" onclick="closeApp()">✕ Close</button>
+    </div>
+    <iframe id="avFrame" title="mini-app" allow="clipboard-write"></iframe>
+  </div>
+
+  <!-- broker confirm -->
+  <div class="overlay" id="confirm">
+    <div class="sheet">
+      <h3 id="cTitle">Approve in your wallet</h3>
+      <p class="note" id="cNote"></p>
+      <pre id="cTx"></pre>
+      <button class="btn btn-go" onclick="resolveSign(true)">✓ Approve &amp; sign</button>
+      <button class="btn btn-no" onclick="resolveSign(false)">Reject</button>
+      <div class="seed-note">🔒 The app requested this — your seed never left this wallet.</div>
+    </div>
+  </div>
+
+<script>
+// ── stand-in wallet (in the real app this is Wallet.addr + the real signer) ──
+let WALLET = 'rDg6Q7mTBsVo35cNf6vUSx8uEsDD8Hw7B2';
+function toggleWallet(){ WALLET = WALLET ? null : 'rDg6Q7mTBsVo35cNf6vUSx8uEsDD8Hw7B2'; paintWallet(); broadcastSession(); }
+function paintWallet(){ const p=document.getElementById('walletPill'); if(WALLET){p.textContent='● '+WALLET.slice(0,5)+'…'+WALLET.slice(-4);p.classList.remove('off');} else {p.textContent='○ Connect';p.classList.add('off');} const w=document.getElementById('avWho'); if(w)w.textContent=WALLET?('signed in · '+WALLET.slice(0,6)+'…'):'no wallet'; }
+
+// where the apps live, RELATIVE TO THIS HOST PAGE. In the real index.html (served at /) this is '' .
+const APP_BASE = '../../';
+
+const FALLBACK_REGISTRY = {
+  folders:[{id:'data',name:'DeFi & Data',apps:['flare']},{id:'trade',name:'Trading',apps:['grid','limit']},{id:'tools',name:'Tools',apps:['scanner']}],
+  apps:{flare:{name:'Flare Oracle',icon:'⚡',url:'apps/flare/index.html',desc:'',status:'live'},grid:{name:'Grid Bot',icon:'⊞',url:'',status:'soon'},limit:{name:'Limit Desk',icon:'🎯',url:'',status:'soon'},scanner:{name:'Wallet Scan',icon:'🕵️',url:'',status:'soon'}}
+};
+
+async function loadRegistry(){
+  try{ const r = await fetch(APP_BASE+'apps/registry.json',{cache:'no-store'}); if(r.ok) return await r.json(); }catch(e){}
+  return FALLBACK_REGISTRY;   // file:// or offline → use the baked-in copy so the demo still runs
+}
+
+async function renderCatalog(){
+  const reg = await loadRegistry();
+  const el = document.getElementById('catalog'); let html='';
+  for(const f of reg.folders){
+    html += '<div class="folder"><h3>'+f.name+'</h3><div class="grid">';
+    for(const id of f.apps){
+      const a = reg.apps[id]; if(!a) continue;
+      const live = a.status==='live' && a.url;
+      html += '<div class="app '+(live?'live':'soon')+'" '+(live?('onclick="openApp(\''+id+'\',\''+APP_BASE+a.url+'\',\''+a.name+'\')"'):'')+'>'
+            + '<div class="tile">'+a.icon+'</div><div class="nm">'+a.name+'</div>'+(live?'':'<div class="soon">soon</div>')+'</div>';
+    }
+    html += '</div></div>';
+  }
+  el.innerHTML = html;
+}
+
+// ── launch an app (same-origin iframe). The bridge handshake re-connects the wallet automatically. ──
+function openApp(id,url,name){
+  document.getElementById('avName').textContent=name;
+  document.getElementById('avFrame').src=url;
+  document.getElementById('appview').classList.add('open');
+  paintWallet();
+}
+function closeApp(){ document.getElementById('appview').classList.remove('open'); document.getElementById('avFrame').src='about:blank'; }
+
+// ── HOST half of the wallet bridge ──
+function broadcastSession(){ const f=document.getElementById('avFrame'); if(f&&f.contentWindow) sendSession(f.contentWindow); }
+function sendSession(win){ try{ win.postMessage({type:'wallet:session',address:WALLET,network:'mainnet'},'*'); }catch(e){} }
+
+let _pendingSign=null;
+window.addEventListener('message', async (ev)=>{
+  const m=ev.data; if(!m||typeof m!=='object'||String(m.type||'').indexOf('wallet:')!==0) return;
+  const win=ev.source;
+  if(m.type==='wallet:hello'){ sendSession(win); return; }          // app asking for the session
+  if(m.type==='wallet:request'){
+    if(m.action==='sign'){
+      const ok = await confirmSign(m.payload);                       // host shows ITS OWN confirm
+      win.postMessage({type:'wallet:result',id:m.id,result: ok ? {signed:true,txid:'DEMOTX'+Date.now().toString(16)} : {signed:false}}, '*');
+    } else if(m.action==='ledger'){
+      win.postMessage({type:'wallet:result',id:m.id,result:{note:'(demo) ledgerQuery would be brokered by the host'}}, '*');
+    } else {
+      win.postMessage({type:'wallet:error',id:m.id,error:'unknown action'}, '*');
+    }
+  }
+});
+
+function confirmSign(payload){
+  return new Promise(res=>{
+    if(!WALLET){ res(false); return; }
+    _pendingSign=res;
+    document.getElementById('cNote').textContent='An app ("'+ (payload.label||'app') +'") is asking your wallet to sign this. Review it — you can reject.';
+    document.getElementById('cTx').textContent=JSON.stringify(payload.txjson||payload,null,2);
+    document.getElementById('confirm').classList.add('open');
+  });
+}
+function resolveSign(ok){ document.getElementById('confirm').classList.remove('open'); const r=_pendingSign; _pendingSign=null; if(r) r(ok); }
+
+paintWallet(); renderCatalog();
+</script>
+</body>
+</html>

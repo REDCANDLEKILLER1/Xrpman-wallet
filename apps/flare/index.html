@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flare Oracle · XRPMan mini-app</title>
+<!-- This is a MINI-APP. It runs inside the XRPMan host (in an iframe) and talks to the wallet
+     ONLY through wallet-bridge.js — it can read the connected address and REQUEST a signature,
+     but it never sees the seed. Open it via experiments/apps-launcher/host.html. -->
+<script src="../wallet-bridge.js"></script>
+<style>
+  :root{--neon:#00ff66;--bg:#070a08;--bg2:#0d130f;--bg3:#121a14;--border:#1c2a20;--dim:#7e8c83;--text:#d6f5e2;--red:#ff5555;--yellow:#ffcc44}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(circle at 50% -10%,#0e1a12,#050705);color:var(--text);font-family:'Share Tech Mono',ui-monospace,monospace;padding:16px;min-height:100vh}
+  h1{font-size:.98rem;letter-spacing:1px;color:var(--neon);text-shadow:0 0 8px rgba(0,255,102,.4);margin:0 0 2px}
+  .who{font-size:.72rem;color:var(--dim);margin:0 0 14px}
+  .who b{color:var(--neon)}
+  .card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}
+  .row:last-child{border-bottom:0}
+  .feed{color:var(--dim);font-size:.82rem}
+  .px{font-size:1.25rem;color:var(--neon);text-shadow:0 0 6px rgba(0,255,102,.35)}
+  .meta{font-size:.62rem;color:var(--dim)}
+  button{background:var(--bg3);border:1px solid var(--neon);color:var(--neon);border-radius:10px;padding:10px 16px;font-family:inherit;font-size:.86rem;cursor:pointer;letter-spacing:1px}
+  button:active{background:var(--neon);color:#000}
+  button:disabled{opacity:.4}
+  .ghost{border-color:var(--border);color:var(--dim)}
+  .log{border:1px dashed var(--border);border-radius:10px;padding:9px 11px;font-size:.68rem;color:var(--dim);white-space:pre-wrap;line-height:1.5;margin-top:10px;min-height:1.5em}
+  .ok{color:var(--neon)} .err{color:var(--red)} code{color:var(--yellow)}
+</style>
+</head>
+<body>
+  <h1>⚡ Flare Oracle</h1>
+  <p class="who" id="who">Connecting to wallet host…</p>
+
+  <div class="card" id="out"><div class="row"><span class="feed">Loading live oracle prices…</span></div></div>
+
+  <button id="go">Refresh ⚡</button>
+  <button id="sign" class="ghost" title="Demo: ask the HOST wallet to sign — proves the broker; the host shows its own confirm, this app never sees your seed">✍️ Demo: request a signature</button>
+
+  <div class="log" id="log"></div>
+
+<script>
+const RPC = 'https://flare-api.flare.network/ext/C/rpc';
+const REGISTRY = '0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019';
+function feedId(name, c = 1){let h='';for(const ch of name)h+=ch.charCodeAt(0).toString(16).padStart(2,'0');return '0x'+c.toString(16).padStart(2,'0')+h.padEnd(40,'0');}
+const FEEDS = [['XRP/USD'],['BTC/USD'],['ETH/USD'],['FLR/USD']].map(([s])=>({sym:s,id:feedId(s)}));
+const $ = id => document.getElementById(id);
+function log(m,c){const e=$('log');e.innerHTML+=(c?`<span class="${c}">${m}</span>`:m)+'\n';}
+
+let _ftso=null,_libP=null;
+function loadEthers(){if(window.ethers)return Promise.resolve(window.ethers);if(_libP)return _libP;_libP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js';s.onload=()=>res(window.ethers);s.onerror=()=>rej(new Error('ethers CDN blocked'));document.head.appendChild(s);});return _libP;}
+async function getFtso(){if(_ftso)return _ftso;const e=await loadEthers();const p=new e.JsonRpcProvider(RPC);const reg=new e.Contract(REGISTRY,['function getContractAddressByName(string) view returns (address)'],p);const a=await reg.getContractAddressByName('FtsoV2');_ftso=new e.Contract(a,['function getFeedById(bytes21) view returns (uint256 value, int8 decimals, uint64 timestamp)'],p);return _ftso;}
+
+async function refresh(){
+  $('go').disabled=true;
+  try{
+    const ftso=await getFtso(), rows=[];
+    for(const f of FEEDS){
+      try{const [v,d,ts]=await ftso.getFeedById(f.id);const price=Number(v)/10**Number(d);const age=Math.max(0,Math.floor(Date.now()/1e3)-Number(ts));
+        rows.push(`<div class="row"><span class="feed">${f.sym}</span><span style="text-align:right"><div class="px">$${price<1?price.toPrecision(4):price.toLocaleString(undefined,{maximumFractionDigits:2})}</div><div class="meta">${age}s ago · on-chain</div></span></div>`);
+      }catch(e){rows.push(`<div class="row"><span class="feed">${f.sym}</span><span class="err">feed error</span></div>`);}
+    }
+    $('out').innerHTML=rows.join('');
+  }catch(e){log('Oracle fetch failed: '+e.message,'err');log('(Needs internet to reach Flare — run from a real browser.)');}
+  finally{$('go').disabled=false;}
+}
+
+// ── the whole point: get the address + broker a signature THROUGH the host, never holding the seed ──
+async function init(){
+  try{
+    const s = await XRPManWallet.ready();   // host hands us the connected session (may prompt the user)
+    $('who').innerHTML = s.address ? ('Connected as <b>'+s.address.slice(0,6)+'…'+s.address.slice(-4)+'</b> · '+(s.network||'mainnet')+' — via host wallet, no seed shared')
+                                   : 'No wallet connected in the host.';
+  }catch(e){ $('who').textContent='Standalone (no host) — wallet features disabled.'; }
+  refresh();
+}
+XRPManWallet.onChange(s => { $('who').innerHTML = s.address ? ('Connected as <b>'+s.address.slice(0,6)+'…'+s.address.slice(-4)+'</b>') : 'Wallet disconnected.'; });
+
+$('go').onclick = refresh;
+$('sign').onclick = async () => {
+  if(!XRPManWallet.isConnected()){log('Connect a wallet in the host first.','err');return;}
+  log('Asking the host to sign a tiny demo memo… (the host shows its OWN confirm)');
+  try{
+    const res = await XRPManWallet.requestSign(
+      { TransactionType:'Payment', Account: XRPManWallet.address, Destination: XRPManWallet.address, Amount:'1', Memos:[{Memo:{MemoData:'58524d414e'}}] },
+      'Flare Oracle demo memo');
+    log(res && res.signed ? ('Host signed ✓ '+(res.txid||'')) : 'You rejected it in the host (as expected — the app can\'t force a sign).', res&&res.signed?'ok':'');
+  }catch(e){log('Sign request failed: '+e.message,'err');}
+};
+init();
+</script>
+</body>
+</html>
