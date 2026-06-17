@@ -1236,7 +1236,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.13-xrpman-terminal2-faceid-unlock';
+const APP_VERSION = 'v2.4.14-xrpman-faceid-device-bound';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -5906,21 +5906,25 @@ const Lock = {
     if (!await this.bioSupported()) { toast('This device can’t do Face ID / fingerprint unlock', 'err', 4000); return false; }
     try {
       const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+      const salt = rnd(32);
       const cred = await navigator.credentials.create({ publicKey: {
         challenge: rnd(32), rp: { name: (CONFIG.header || 'Terminal'), id: location.hostname },
         user: { id: rnd(16), name: 'wallet@' + location.hostname, displayName: 'Wallet unlock' },
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required' },
-        timeout: 60000, extensions: { prf: {} }
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+        timeout: 60000, extensions: { prf: { eval: { first: salt } } }
       } });
       if (!cred) throw new Error('no credential');
-      const salt = rnd(32);
-      const asrt = await navigator.credentials.get({ publicKey: {
-        challenge: rnd(32), allowCredentials: [{ id: cred.rawId, type: 'public-key' }],
-        userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } }
-      } });
-      const prf = asrt && asrt.getClientExtensionResults && asrt.getClientExtensionResults().prf;
-      const secret = prf && prf.results && prf.results.first;
+      let secret = null;
+      try { const r = cred.getClientExtensionResults && cred.getClientExtensionResults().prf; secret = r && r.results && r.results.first; } catch {}
+      if (!secret) {   // PRF not returned during create → read it with one assertion
+        const asrt = await navigator.credentials.get({ publicKey: {
+          challenge: rnd(32), allowCredentials: [{ id: cred.rawId, type: 'public-key' }],
+          userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } }
+        } });
+        const r = asrt && asrt.getClientExtensionResults && asrt.getClientExtensionResults().prf;
+        secret = r && r.results && r.results.first;
+      }
       if (!secret) { toast('Face ID unlock isn’t supported by this browser yet — keep using your PIN', 'work', 5500); return false; }
       const key = await this._bioKey(new Uint8Array(secret)), iv = rnd(12);
       const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(pin)));
