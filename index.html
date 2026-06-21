@@ -24,6 +24,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/xrpl@2.14.0/build/xrpl-latest-min.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
 :root{
   --bg:#060608;--bg2:#0c0c10;--bg3:#12121a;--card:#0e0e14;
@@ -74,6 +75,7 @@ button{font-family:inherit;cursor:pointer}
 @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+.inbox-badge{display:inline-block;min-width:18px;text-align:center;background:var(--neon);color:#000;border-radius:10px;font-size:.62em;padding:1px 6px;margin-left:6px;font-weight:700;vertical-align:middle}
 .card h3{font-family:'Orbitron',sans-serif;font-size:.7em;letter-spacing:2px;color:var(--neon);margin-bottom:10px;text-transform:uppercase}
 .row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:.8em}
 .row:last-child{border-bottom:none}
@@ -980,8 +982,21 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="row"><span class="k" id="bal_token_lbl">$XRPMAN</span><span class="v" id="bal_token">—</span></div>
     <div class="row"><span class="k">LP Tokens</span><span class="v" id="bal_lp">—</span></div>
     <div class="row"><span class="k">Trustline</span><span class="v" id="w_trustline">—</span></div>
-    <button class="btn btn-neon" id="walletAddTrust" style="display:none;margin-top:10px" onclick="Wallet.addTrustline()">＋ Add Trustline</button>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn btn-buy" id="sendBtn" style="flex:1" onclick="Send.open()">💸 Send</button>
+      <button class="btn btn-neon" id="receiveBtn" style="flex:1" onclick="Receive.open()">📲 Receive</button>
+    </div>
+    <button class="btn btn-neon" id="walletAddTrust" style="display:none;margin-top:8px" onclick="Wallet.addTrustline()">＋ Add Trustline</button>
     <p class="note" style="margin-top:8px">A <b>trustline</b> lets your wallet hold a token. Buying one sets it automatically — or set it here anytime with the button above (also on a token's <b>Info</b> screen). Needs a little spare XRP for the reserve.</p>
+  </div>
+
+  <div class="card lockable" id="inboxCard" style="display:none">
+    <div class="row" style="border:0;padding:0;align-items:center">
+      <h3 style="margin:0">📥 Inbox <span id="inboxBadge" class="inbox-badge hidden">0</span></h3>
+      <button class="btn btn-neon" style="width:auto;padding:7px 16px" onclick="Inbox.open()">Open ›</button>
+    </div>
+    <p class="note" id="inboxSummary" style="margin-top:6px">—</p>
+    <p class="note" style="margin-top:2px;opacity:.75">Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet. Nothing moves without your approval.</p>
   </div>
 
   <div class="card lockable" id="holdingsCard">
@@ -1236,7 +1251,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.14-xrpman-faceid-device-bound';
+const APP_VERSION = 'v2.4.18-xrpman-receive-escrow-checks';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3573,6 +3588,7 @@ const Wallet = {
       this.refresh();
     }
     this.renderPending();
+    try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
   },
   async refresh(_attempt) {
     if (!this.addr) return;
@@ -4969,6 +4985,239 @@ const Pools = {
 // NFT Vault — loads the wallet's NFTs (account_nfts marker pagination + concurrent IPFS metadata with
 // a 7-day cache + 5-gateway racing, ported from the XRPMAN deck), groups them into collections by
 // taxon, separates music/video/image, sorts newest-first, paginates 100/page, and can transfer.
+// ── Inbox / Claim center: incoming things addressed to YOUR wallet that need a tap to accept —
+//    NFT transfers (NFTokenAcceptOffer) and Checks (CheckCash / CheckCancel). Discovery is read-only;
+//    every claim runs through the normal confirm + signing path. (Escrows + sending checks come next.)
+const Inbox = {
+  items: [], _scanning: false, _lastScan: 0,
+  count() { return this.items.filter(i => i.incoming && (i.kind !== 'escrow' || (i.ready && !i.conditional))).length; },
+  refreshCard() {
+    const card = $('inboxCard'); if (!card) return;
+    if (!Wallet.addr) { card.style.display = 'none'; this.items = []; return; }
+    card.style.display = '';
+    const n = this.count();
+    const sum = $('inboxSummary'); if (sum) sum.innerHTML = n > 0 ? `<b style="color:var(--neon)">${n}</b> waiting to claim` : 'Nothing waiting right now';
+    const b = $('inboxBadge'); if (b) { b.textContent = n; b.classList.toggle('hidden', n === 0); }
+  },
+  async scanQuiet() {
+    if (!Wallet.addr || this._scanning) return;
+    if (now() - this._lastScan < 45000) { this.refreshCard(); return; }   // throttle background scans
+    try { await this._doScan(); } catch {} this.refreshCard();
+  },
+  async open() {
+    if (!Wallet.addr) { toast('Connect a wallet first', 'work'); App.go('wallet'); return; }
+    Confirm.close();
+    $('overlayRoot').innerHTML = `<div class="ws-overlay">
+      <div class="ws-topbar">
+        <div class="ws-tb-l"><button class="ws-tb-btn" title="Refresh" onclick="Inbox.scan()">⟳</button></div>
+        <h2>📥 INBOX</h2>
+        <button class="closex" title="Close" onclick="Confirm.close()">✕</button>
+      </div>
+      <div class="ws-page">
+        <p class="note" style="text-align:center;margin-bottom:12px">Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b>. Read-only until you approve each claim.</p>
+        <div id="inboxBody"><div class="spinner"></div></div>
+      </div>
+    </div>`;
+    this.scan();
+  },
+  async scan() {
+    const body = $('inboxBody'); if (body && !this.items.length) body.innerHTML = '<div class="spinner"></div>';
+    try { await this._doScan(); } catch (e) { DBG.warn('inbox scan: ' + (e && e.message)); }
+    this.render(); this.refreshCard();
+  },
+  async _doScan() {
+    if (this._scanning) return; this._scanning = true;
+    const addr = Wallet.addr, found = [];
+    try {
+      // Checks — direct query. Incoming = I'm the Destination; also surface ones I sent (can cancel).
+      try {
+        const r = await XRPL.req({ command: 'account_objects', account: addr, type: 'check', ledger_index: 'validated', limit: 200 });
+        for (const c of ((r.result && r.result.account_objects) || [])) {
+          found.push({ kind: 'check', incoming: c.Destination === addr, id: c.index, from: c.Account, to: c.Destination, sendMax: c.SendMax });
+        }
+      } catch (e) { DBG.warn('inbox checks: ' + (e && e.message)); }
+      // NFT transfers + Escrows sent to me — one scan of recent activity, each verified still on-ledger.
+      try {
+        const r = await XRPL.req({ command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false });
+        const seen = {};
+        for (const t of ((r.result && r.result.transactions) || [])) {
+          const tx = t.tx || t.tx_json || {}, meta = t.meta || {};
+          if (tx.Destination !== addr || tx.Account === addr) continue;
+          if (tx.TransactionType === 'NFTokenCreateOffer') {
+            if (!((tx.Flags || 0) & 1)) continue;   // tfSellNFToken — a transfer/sale directed at me
+            const offerId = this._createdOfferId(meta);
+            if (!offerId || seen[offerId]) continue; seen[offerId] = 1;
+            if (await this._exists(offerId)) found.push({ kind: 'nft', incoming: true, id: offerId, from: tx.Account, nft: tx.NFTokenID, amount: tx.Amount });
+          } else if (tx.TransactionType === 'EscrowCreate') {
+            const key = 'esc:' + tx.Account + ':' + tx.Sequence; if (seen[key]) continue; seen[key] = 1;
+            if (await this._escrowLive(tx.Account, tx.Sequence)) {
+              const ready = !tx.FinishAfter || (this._rippleUnix(tx.FinishAfter) <= Date.now());
+              found.push({ kind: 'escrow', incoming: true, id: key, owner: tx.Account, seq: tx.Sequence, from: tx.Account, amount: tx.Amount, finishAfter: tx.FinishAfter, conditional: !!tx.Condition, ready });
+            }
+          }
+        }
+      } catch (e) { DBG.warn('inbox tx scan: ' + (e && e.message)); }
+      this.items = found; this._lastScan = now();
+    } finally { this._scanning = false; }
+  },
+  _createdOfferId(meta) { try { for (const n of (meta.AffectedNodes || [])) { const c = n.CreatedNode; if (c && c.LedgerEntryType === 'NFTokenOffer') return c.LedgerIndex; } } catch {} return null; },
+  async _exists(id) { try { const r = await XRPL.req({ command: 'ledger_entry', index: id, ledger_index: 'validated' }); return !!(r.result && (r.result.node || r.result.index)); } catch { return false; } },
+  _rippleUnix(rt) { return (Number(rt) + 946684800) * 1000; },
+  async _escrowLive(owner, seq) { try { const r = await XRPL.req({ command: 'ledger_entry', escrow: { owner, seq }, ledger_index: 'validated' }); return !!(r.result && (r.result.node || r.result.index)); } catch { return false; } },
+  _amt(a) { if (a == null) return ''; if (typeof a === 'string') return fmt(Number(a) / 1e6, 6) + ' XRP'; return fmt(Number(a.value), 6) + ' ' + curDisplay(a.currency); },
+  render() {
+    const el = $('inboxBody'); if (!el) return;
+    if (!this.items.length) { el.innerHTML = '<p class="note" style="text-align:center">📭 Nothing to claim right now.<br>NFT transfers and Checks people send you will show up here.</p>'; return; }
+    const inc = this.items.filter(i => i.incoming), out = this.items.filter(i => !i.incoming);
+    let h = '';
+    if (inc.length) h += '<div class="disco-h">To claim</div>' + inc.map(i => this._row(i)).join('');
+    if (out.length) h += '<div class="disco-h" style="margin-top:14px">Sent by you</div>' + out.map(i => this._row(i)).join('');
+    el.innerHTML = h;
+  },
+  _row(i) {
+    if (i.kind === 'nft') {
+      const price = (i.amount && i.amount !== '0') ? (' · costs ' + this._amt(i.amount)) : ' · free gift';
+      return `<div class="tokrow"><div class="nm"><div class="t">🖼 NFT transfer</div><div class="s">from ${short(i.from)} · ${short(i.nft)}${price}</div></div>
+        <div class="amt"><button class="btn btn-buy" style="width:auto;padding:7px 14px" onclick="Inbox.acceptNFT('${i.id}')">Accept</button></div></div>`;
+    }
+    if (i.kind === 'escrow') {
+      if (i.conditional) return `<div class="tokrow"><div class="nm"><div class="t">⏳ Escrow · ${this._amt(i.amount)}</div><div class="s">from ${short(i.from)} · needs the sender’s secret to release</div></div><div class="amt"><span class="note" style="font-size:.78em">Locked</span></div></div>`;
+      if (!i.ready) { const when = i.finishAfter ? new Date(this._rippleUnix(i.finishAfter)).toLocaleString() : ''; return `<div class="tokrow"><div class="nm"><div class="t">⏳ Escrow · ${this._amt(i.amount)}</div><div class="s">from ${short(i.from)} · unlocks ${when}</div></div><div class="amt"><span class="note" style="font-size:.78em">Not yet</span></div></div>`; }
+      return `<div class="tokrow"><div class="nm"><div class="t">⏳ Escrow · ${this._amt(i.amount)}</div><div class="s">from ${short(i.from)} · ready to claim</div></div><div class="amt"><button class="btn btn-buy" style="width:auto;padding:7px 14px" onclick="Inbox.finishEscrow('${i.id}')">Claim</button></div></div>`;
+    }
+    if (i.incoming) return `<div class="tokrow"><div class="nm"><div class="t">🧾 Check · ${this._amt(i.sendMax)}</div><div class="s">from ${short(i.from)}</div></div>
+      <div class="amt" style="display:flex;gap:6px"><button class="btn btn-buy" style="width:auto;padding:7px 12px" onclick="Inbox.cashCheck('${i.id}')">Cash</button><button class="btn btn-ghost" style="width:auto;padding:7px 10px" onclick="Inbox.cancelCheck('${i.id}')">Decline</button></div></div>`;
+    return `<div class="tokrow"><div class="nm"><div class="t">🧾 Check you sent · ${this._amt(i.sendMax)}</div><div class="s">to ${short(i.to)}</div></div>
+      <div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 12px" onclick="Inbox.cancelCheck('${i.id}')">Cancel</button></div></div>`;
+  },
+  _find(id) { return this.items.find(x => x.id === id); },
+  _cid(k) { try { return Xaman.newCid(k); } catch { return undefined; } },
+  async acceptNFT(id) {
+    const i = this._find(id); if (!i) return;
+    const tx = { TransactionType: 'NFTokenAcceptOffer', Account: Wallet.addr, NFTokenSellOffer: id };
+    Confirm.show('Accept NFT transfer', [['Action', 'Accept NFT'], ['NFT', short(i.nft)], ['From', short(i.from)], (i.amount && i.amount !== '0') ? ['You pay', this._amt(i.amount)] : ['Cost', 'Free']],
+      async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Accept NFT' }); if (r && r.signed) { toast('NFT accepted ✔ — see the NFTs tab', 'ok', 4000); this._after(); } });
+  },
+  async cashCheck(id) {
+    const i = this._find(id); if (!i) return;
+    const iou = typeof i.sendMax === 'object';
+    const tx = { TransactionType: 'CheckCash', Account: Wallet.addr, CheckID: id, Amount: i.sendMax };
+    const lines = [['Action', 'Cash check'], ['Amount', this._amt(i.sendMax)], ['From', short(i.from)]];
+    if (iou) lines.push(['Note', 'Needs a trustline to ' + curDisplay(i.sendMax.currency)]);
+    Confirm.show('Cash check', lines, async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cash check' }); if (r && r.signed) { toast('Check cashed ✔', 'ok', 4000); this._after(); } });
+  },
+  async cancelCheck(id) {
+    const i = this._find(id); if (!i) return;
+    const tx = { TransactionType: 'CheckCancel', Account: Wallet.addr, CheckID: id };
+    Confirm.show(i.incoming ? 'Decline check' : 'Cancel check', [['Action', i.incoming ? 'Decline incoming check' : 'Cancel your check'], ['Amount', this._amt(i.sendMax)]],
+      async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cancel check' }); if (r && r.signed) { toast('Check ' + (i.incoming ? 'declined' : 'cancelled') + ' ✔', 'ok', 3500); this._after(); } });
+  },
+  async finishEscrow(id) {
+    const i = this._find(id); if (!i) return;
+    const tx = { TransactionType: 'EscrowFinish', Account: Wallet.addr, Owner: i.owner, OfferSequence: i.seq };
+    Confirm.show('Claim escrow', [['Action', 'Claim escrow'], ['Amount', this._amt(i.amount)], ['From', short(i.from)]],
+      async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Claim escrow' }); if (r && r.signed) { toast('Escrow claimed ✔', 'ok', 4000); this._after(); } });
+  },
+  _after() { try { Wallet.refresh(); } catch {} setTimeout(() => { try { this.scan(); } catch {} }, 3500); }
+};
+
+// ── Send: a plain Payment of XRP or any held token to another r-address, with an optional
+//    destination tag (exchanges require it). Validates, previews the full address, then signs.
+const Send = {
+  asset: 'XRP', _tokens: [],
+  _cid(k) { try { return Xaman.newCid(k); } catch { return undefined; } },
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  async open() {
+    if (!Wallet.addr) { toast('Connect a wallet first', 'work'); App.go('wallet'); return; }
+    if (Wallet.walletType === 'watch') { toast('Watch-only — connect Xaman or load a seed to send', 'work'); return; }
+    Confirm.close();
+    this.asset = 'XRP';
+    try { this._tokens = (await UI.myTokens()) || []; } catch { this._tokens = []; }
+    const opts = ['<option value="XRP">XRP</option>'].concat(this._tokens.map(t =>
+      `<option value="${this._e(t.issuer + '|' + curCode(t.currency))}">${this._e((t.ticker || curDisplay(t.currency)).replace(/^\$+/, ''))} (${fmt(Number(t.balance), 4)})</option>`)).join('');
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>💸 SEND</h2>
+      <label class="fl">Asset</label>
+      <select id="sendAsset" class="pin-field" onchange="Send.onAsset()" style="text-align:left">${opts}</select>
+      <div class="row" style="margin-top:6px"><span class="k">You can send</span><span class="v" id="sendBal">—</span></div>
+      <label class="fl" style="margin-top:8px">To — recipient r-address</label>
+      <input id="sendTo" class="pin-field" placeholder="rXXXXXXXX…" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left">
+      <label class="fl" style="margin-top:8px">Amount</label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="sendAmt" class="pin-field" type="number" inputmode="decimal" placeholder="0.0" style="flex:1;text-align:left">
+        <button class="btn btn-ghost" style="width:auto;padding:9px 14px" onclick="Send.max()">Max</button>
+      </div>
+      <label class="fl" style="margin-top:8px">Destination tag <span style="opacity:.6">(optional — most exchanges require it)</span></label>
+      <input id="sendTag" class="pin-field" type="number" inputmode="numeric" placeholder="e.g. 12345" style="text-align:left">
+      <label class="fl" style="margin-top:8px">Memo <span style="opacity:.6">(optional — public &amp; permanent on-ledger)</span></label>
+      <input id="sendMemo" class="pin-field" maxlength="200" placeholder="e.g. gm / invoice #42" style="text-align:left">
+      <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:.82em;cursor:pointer;line-height:1.4"><input type="checkbox" id="sendAsCheck" style="width:auto;margin-top:2px"><span>Send as a <b>Check</b> — it waits on-ledger until the recipient claims it from their Inbox (you can cancel it until they do).</span></label>
+      <button class="btn btn-buy btn-flash" style="margin-top:14px" onclick="Send.review()">Review →</button>
+      <p class="note" style="margin-top:8px">⚠ Double-check the address — XRPL transfers <b>cannot be reversed</b>. Sending a token needs the recipient to already hold its trustline. Exchange deposits usually need a <b>destination tag</b>.</p>
+    </div></div>`;
+    this.onAsset();
+  },
+  _tok() { return this._tokens.find(x => (x.issuer + '|' + curCode(x.currency)) === this.asset); },
+  _bal() { if (this.asset === 'XRP') return Wallet.spendableXRP(); const t = this._tok(); return t ? Number(t.balance) : 0; },
+  _sym() { if (this.asset === 'XRP') return 'XRP'; const t = this._tok(); return t ? (t.ticker || curDisplay(t.currency)).replace(/^\$+/, '') : ''; },
+  onAsset() { const sel = $('sendAsset'); if (sel) this.asset = sel.value; const b = $('sendBal'); if (b) b.textContent = fmt(this._bal(), this.asset === 'XRP' ? 6 : 4) + ' ' + this._sym(); },
+  max() { const a = $('sendAmt'); if (a) a.value = this._bal() > 0 ? (Math.floor(this._bal() * 1e6) / 1e6) : ''; },
+  review() {
+    const to = (($('sendTo') || {}).value || '').trim();
+    const amt = Number(($('sendAmt') || {}).value);
+    const tagRaw = (($('sendTag') || {}).value || '').trim();
+    const memo = (($('sendMemo') || {}).value || '').trim();
+    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(to)) { toast('Enter a valid r-address', 'err'); return; }
+    if (to === Wallet.addr) { toast('That’s your own address', 'err'); return; }
+    if (!(amt > 0)) { toast('Enter an amount', 'err'); return; }
+    if (amt > this._bal() + 1e-6) { toast('More than you can send (' + fmt(this._bal(), 6) + ' ' + this._sym() + ')', 'err', 4000); return; }
+    const asCheck = !!(($('sendAsCheck') || {}).checked);
+    let amount, line;
+    if (this.asset === 'XRP') {
+      amount = xrpl.xrpToDrops(String(Math.floor(amt * 1e6) / 1e6));
+      line = fmt(amt, 6) + ' XRP';
+    } else {
+      const t = this._tok(); if (!t) { toast('Pick an asset', 'err'); return; }
+      amount = { currency: curCode(t.currency), issuer: t.issuer, value: tokPrec(amt) };
+      line = fmt(amt, 6) + ' ' + (t.ticker || curDisplay(t.currency)).replace(/^\$+/, '');
+    }
+    const tx = asCheck
+      ? { TransactionType: 'CheckCreate', Account: Wallet.addr, Destination: to, SendMax: amount }
+      : { TransactionType: 'Payment', Account: Wallet.addr, Destination: to, Amount: amount };
+    if (tagRaw !== '') { const n = Number(tagRaw); if (!Number.isInteger(n) || n < 0 || n > 4294967295) { toast('Destination tag must be a whole number', 'err'); return; } tx.DestinationTag = n; }
+    if (memo) { try { const mm = xrplMemos(memo, 'note'); if (mm) tx.Memos = mm; } catch {} }
+    const lines = [['Action', asCheck ? 'SEND CHECK' : 'SEND'], [asCheck ? 'Up to' : 'Amount', line], ['To', to], ['Network', 'mainnet']];
+    if (tx.DestinationTag != null) lines.push(['Destination tag', String(tx.DestinationTag)]);
+    if (memo) lines.push(['Memo', memo]);
+    if (asCheck) lines.push(['Note', 'Waits until the recipient cashes it; you can cancel it from your Inbox until then']);
+    else if (this.asset !== 'XRP') lines.push(['Note', 'Recipient must already hold this token’s trustline']);
+    Confirm.show(asCheck ? 'Confirm check' : 'Confirm send', lines, async () => {
+      const r = await Wallet.signAndSubmit(tx, { cid: this._cid(asCheck ? 'check' : 'send'), label: (asCheck ? 'Check ' : 'Send ') + line });
+      if (r && r.signed) { toast((asCheck ? 'Check sent ✔ ' : 'Sent ✔ ') + line + ' → ' + short(to), 'ok', 5000); try { Wallet.refresh(); } catch {} try { Inbox.scanQuiet && (Inbox._lastScan = 0, Inbox.scanQuiet()); } catch {} }
+    });
+  }
+};
+
+// ── Receive: show your address + a QR to scan, for any incoming XRP / token / NFT / Check.
+const Receive = {
+  open() {
+    if (!Wallet.addr) { toast('Connect a wallet first', 'work'); App.go('wallet'); return; }
+    Confirm.close();
+    const addr = Wallet.addr; let qr = '';
+    try { if (typeof qrcode !== 'undefined') { const q = qrcode(0, 'M'); q.addData(addr); q.make(); qr = q.createImgTag(5, 8); } } catch (e) { DBG.warn('qr: ' + (e && e.message)); }
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>📲 RECEIVE</h2>
+      <p class="note" style="text-align:center">Share this address (or QR) to get XRP, tokens, NFTs or Checks. To receive a token, you must already hold its trustline.</p>
+      ${qr ? `<div style="display:flex;justify-content:center;margin:12px 0"><div style="background:#fff;padding:10px;border-radius:12px;line-height:0">${qr}</div></div>` : ''}
+      <div style="background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:11px;word-break:break-all;text-align:center;font-family:'Share Tech Mono',monospace;font-size:.88em;color:var(--text-bright)">${addr}</div>
+      <button class="btn btn-buy" style="margin-top:12px" onclick="Wallet.copyAddr()">⧉ Copy address</button>
+      ${qr ? '' : '<p class="note" style="margin-top:8px;text-align:center;opacity:.7">(QR unavailable on this connection — copy the address instead.)</p>'}
+    </div></div>`;
+  }
+};
+
 const NFT = {
   GATEWAYS: ['https://dweb.link/ipfs/', 'https://cloudflare-ipfs.com/ipfs/', 'https://ipfs.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://nftstorage.link/ipfs/'],
   CACHE_KEY: 'xrpman_nft_meta_v4', TTL: 6048e5,
@@ -6040,10 +6289,10 @@ const WHATS_NEW = {
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
     { tab: 'wallet', center: true, title: 'We just updated ✨', body: 'A few new things — I’ll point to each on the screen. Tap <b>Next</b>.' },
+    { tab: 'wallet', sel: '#sendBtn', title: '💸 Send (new)', body: 'You can now <b>send XRP and your tokens</b> to any wallet — tap here, pick the asset, paste the address, done. Exchanges need a destination tag; there’s a field for it.' },
+    { tab: 'wallet', sel: '#inboxCard', title: '📥 Inbox (new)', body: 'And when someone sends <b>you</b> an <b>NFT</b> or a <b>Check</b>, it lands here to claim in one tap.' },
     { tab: 'wallet', sel: '#menuBtn', title: '🔒 Face ID unlock (new)', body: 'Tired of typing your PIN? Open <b>☰ → App Lock</b> and turn on <b>Face ID / fingerprint</b>. A scan opens the app and loads your wallet — your PIN still works as backup.' },
-    { tab: 'trades', sel: '#slipChips', title: 'Clearer slippage cap', body: 'This row is your <b>cap</b> — the most the price can move against you. It now starts tight at <b>0.25%</b>; tap a preset or type your own. Orders never fill past it.' },
-    { tab: 'trades', sel: '#degenChip', title: '⚡ Degen, now obvious', body: 'With <b>Degen</b> on, orders fire instantly with no confirm — so it now glows and shows a clear <b>“DEGEN ARMED”</b> banner, and you can’t miss when it’s live.' },
-    { tab: 'wallet', center: true, title: 'Smoother all around', body: 'Buys are cleaner now — one tap, one transaction — and if anything breaks, just tap the red error to email me the log. You’re all set!' }
+    { tab: 'wallet', center: true, title: 'You’re all set', body: 'Sending, claiming, Face ID — all new. And if anything breaks, just tap the red error to email me the log. Enjoy!' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
