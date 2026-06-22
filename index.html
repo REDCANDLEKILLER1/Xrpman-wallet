@@ -1281,7 +1281,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.29-xrpman-splash-tutorial-overlap-fix';
+const APP_VERSION = 'v2.4.31-xrpman-rate-limit-hardening';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1840,35 +1840,38 @@ const MarketData = {
     return out;
   },
 
-  async tokenDetail() {
-    const slug = TK().issuer + '_' + curCode(TK().currency);
-    for (const u of [this.base() + '/token/' + slug, this.base() + '/tokens/' + slug]) {
-      try {
-        const j = await this._get(u, 2);
-        if (!j) continue;
-        return j.token || j.data || j;
-      } catch (e) { DBG.warn('tokenDetail failed:', e.message); }
+  // xrpl.to exposes TWO detail path forms ('/token/…' and '/tokens/…'); one 404s. Remember the form that
+  // actually returns data (persisted) and try it FIRST, so the expected 404 happens at most once ever
+  // instead of on every single token lookup (that was the recurring 404 noise in the log).
+  _detailForm: null,
+  _detailUrls(slug) {
+    const pref = this._detailForm || lsGet('xrplto_detail_form', null);
+    const forms = pref === 'tokens' ? ['tokens', 'token'] : ['token', 'tokens'];
+    return forms.map(f => ({ form: f, url: this.base() + '/' + f + '/' + slug }));
+  },
+  async _getDetail(slug, retries) {
+    for (const { form, url } of this._detailUrls(slug)) {
+      const j = await this._get(url, retries == null ? 2 : retries);
+      if (j) { if (this._detailForm !== form) { this._detailForm = form; try { lsSet('xrplto_detail_form', form); } catch {} } return j; }
     }
     return null;
   },
-  // XRP spot price for ANY token (used to value wallet holdings), cached ~60s. Same xrpl.to detail
-  // endpoint as the active token; `exch` is the price already expressed in XRP.
+  async tokenDetail() {
+    const j = await this._getDetail(TK().issuer + '_' + curCode(TK().currency));
+    return j ? (j.token || j.data || j) : null;
+  },
+  // XRP spot price for ANY token (used to value wallet holdings), cached ~60s. `exch` is already in XRP.
   _priceCache: {},
   async tokenPriceXRP(currency, issuer) {
     if (!currency || !issuer) return null;
     const slug = issuer + '_' + curCode(currency);
     const c = this._priceCache[slug];
     if (c && now() - c.ts < 60000) return c.p;
-    for (const u of [this.base() + '/token/' + slug, this.base() + '/tokens/' + slug]) {
-      try {
-        const j = await this._get(u, 2);
-        const d = j && (j.token || j.data || j);
-        const p = d ? Number(d.exch || d.price || d.priceXRP || 0) : 0;
-        if (p > 0) { this._priceCache[slug] = { p, ts: now() }; return p; }
-      } catch {}
-    }
-    this._priceCache[slug] = { p: null, ts: now() };
-    return null;
+    const j = await this._getDetail(slug);
+    const d = j && (j.token || j.data || j);
+    const p = d ? Number(d.exch || d.price || d.priceXRP || 0) : 0;
+    this._priceCache[slug] = { p: p > 0 ? p : null, ts: now() };
+    return p > 0 ? p : null;
   }
 };
 
@@ -2456,6 +2459,31 @@ const Chart = {
     }
     return out;
   },
+  // Kill single-bar "phantom" wicks: one bad trade/tick reconstructs as an absurd high/low that auto-scale
+  // then blows up to fill the pane (the smoothed FirstLedger/TradingView chart never shows it). We trim a
+  // wick ONLY when it pokes far beyond the band formed by the bar's OWN body AND its neighbors — so real
+  // body moves and sustained trends (the next bar confirms the level) are untouched; lone spikes get
+  // clamped back to that band. Bodies (open/close) are never altered.
+  _despike(rows) {
+    if (!rows || rows.length < 6) return rows;
+    const px = c => (c.close != null ? c.close : c.value);
+    const out = rows.map(c => ({ ...c }));
+    const K = 3;
+    for (let i = 0; i < out.length; i++) {
+      const c = out[i]; if (c.high == null || c.low == null) continue;
+      const o = (c.open != null ? c.open : px(c)), cl = (c.close != null ? c.close : px(c));
+      const refs = [o, cl]; const a = out[i - 1], b = out[i + 1];
+      if (a) refs.push(px(a)); if (b) refs.push(px(b));
+      const f = refs.filter(v => v > 0); if (!f.length) continue;
+      const hiRef = Math.max(...f), loRef = Math.min(...f);
+      const spike = Math.max(hiRef - loRef, hiRef * 0.0025) * K;
+      if (c.high > hiRef + spike) c.high = hiRef;
+      if (c.low < loRef - spike) c.low = loRef;
+      const bh = Math.max(o, cl), bl = Math.min(o, cl);
+      if (c.high < bh) c.high = bh; if (c.low > bl) c.low = bl;   // keep OHLC self-consistent
+    }
+    return out;
+  },
   async render() {
     const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
     this._rendering = true;
@@ -2500,6 +2528,12 @@ const Chart = {
       const bt = Math.floor(Math.floor(now() / 1000) / sec) * sec;
       const rows = this._rows, lastRow = rows[rows.length - 1];
       if (!lastRow) return;
+      // reject a transient bad spot read (stale/wrong pool variant) so it can't poison the forming candle
+      // into a phantom spike — an established token won't legitimately move >15% between 2-second polls;
+      // anything bigger is picked up cleanly by the slower authoritative re-fetch instead.
+      { const cl = rows.slice(-12).map(r => (r.close != null ? r.close : r.value)).filter(v => v > 0).sort((x, y) => x - y);
+        const med = cl.length ? cl[cl.length >> 1] : p;
+        if (med > 0 && (p > med * 1.15 || p < med * 0.85)) { DBG.warn('Chart: ignored outlier live tick ' + p + ' (~' + med + ')'); return; } }
       if (bt <= lastRow.time) {
         // same forming bar → open holds, high/low extend, close = live price
         const o = lastRow.open != null ? lastRow.open : (lastRow.value != null ? lastRow.value : p);
@@ -2559,6 +2593,7 @@ const Chart = {
     if (!data || !data.length) { DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
     // make sparse/low-liquidity tokens render continuously instead of as a few stranded candles
     if (this._candleSource !== 'demo') data = this._gapFill(data, this._tfSec(this.tf));
+    if (this._candleSource !== 'demo') data = this._despike(data);   // trim phantom single-bar wick spikes
 
     let view = data;
     const xrpUsd = this._xrpUsd || 0;
@@ -7010,6 +7045,16 @@ const Alerts = {
 const Portfolio = {
   _busy: false,
   fmtXRP(v) { return (v >= 1000 ? fmt(v, 2) : fmt(v, 4)) + ' XRP'; },
+  // Run async work with a small concurrency cap (instead of one big Promise.all burst) so valuing a wallet
+  // with many tokens doesn't hammer the price API all at once and trip its rate limit (429).
+  async _mapLimit(arr, limit, fn) {
+    const out = new Array(arr.length); let i = 0;
+    const workers = new Array(Math.min(limit, arr.length || 0)).fill(0).map(async () => {
+      while (i < arr.length) { const idx = i++; out[idx] = await fn(arr[idx], idx); }
+    });
+    await Promise.all(workers);
+    return out;
+  },
   reset() { const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
 
   async update(lines) {
@@ -7019,12 +7064,12 @@ const Portfolio = {
       const xrp = Number(Wallet._xrpBal) || 0;
       const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
 
-      const valued = await Promise.all(held.map(async l => {
+      const valued = await this._mapLimit(held, 4, async l => {
         let price = null;
         try { price = await MarketData.tokenPriceXRP(l.currency, l.account); } catch {}
         return { currency: l.currency, issuer: l.account, ticker: curDisplay(l.currency),
                  balance: Number(l.balance), price, value: price ? price * Number(l.balance) : null };
-      }));
+      });
       const tokenVal = valued.reduce((s, t) => s + (t.value || 0), 0);
 
       let lpVal = 0;
