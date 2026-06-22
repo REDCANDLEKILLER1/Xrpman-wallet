@@ -81,6 +81,7 @@ button{font-family:inherit;cursor:pointer}
 .row:last-child{border-bottom:none}
 .row .k{color:var(--text-dim)}
 .row .v{color:var(--text-bright);text-align:right;word-break:break-all}
+#w_type{word-break:normal;overflow-wrap:break-word}   /* wallet-type label is words, not a hex blob — wrap between words, never mid-word */
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .metric{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px}
@@ -193,7 +194,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .btn.is-busy,button.is-busy{opacity:.8;cursor:progress}
 .btn:disabled,button:disabled{opacity:.55;cursor:not-allowed}
 
-#lockscreen{position:fixed;inset:0;z-index:1500;background:rgba(6,6,8,.98);backdrop-filter:blur(6px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+#lockscreen{position:fixed;inset:0;z-index:1500;background:rgba(6,6,8,.42);backdrop-filter:blur(2px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
 .fingerprint{width:96px;height:96px;border-radius:50%;border:2px solid var(--neon);display:flex;align-items:center;justify-content:center;font-size:3em;color:var(--neon);box-shadow:0 0 24px var(--neon-glow);animation:pulse 2.4s ease-in-out infinite;cursor:pointer;transition:transform .1s,box-shadow .1s}
 .fingerprint:active{transform:scale(.92);box-shadow:0 0 38px var(--neon-glow)}
 @keyframes pulse{0%,100%{box-shadow:0 0 18px var(--neon-glow)}50%{box-shadow:0 0 38px rgba(0,255,0,.45)}}
@@ -205,8 +206,8 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .ob-dot.on{background:var(--neon);box-shadow:0 0 6px var(--neon-glow)}
 .coach{position:fixed;inset:0;z-index:3000}
 .coach.hidden{display:none}
-.coach.coach-dim{background:rgba(0,0,0,.84)}
-.coach-hole{position:absolute;border:2px solid var(--neon);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.82),0 0 22px var(--neon-glow);pointer-events:none;transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease}
+.coach.coach-dim{background:rgba(0,0,0,.6)}
+.coach-hole{position:absolute;border:2px solid var(--neon);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.5),0 0 26px var(--neon-glow);pointer-events:none;transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease}
 .coach-tip{position:absolute;width:min(320px,calc(100vw - 24px));background:var(--bg2);border:1px solid var(--neon);border-radius:14px;padding:13px 15px;box-shadow:0 10px 34px rgba(0,0,0,.65);pointer-events:auto}
 .coach-tip h3{margin:3px 0 6px;font-size:1em;color:var(--neon);font-family:'Orbitron',sans-serif;letter-spacing:.5px}
 .coach-tip p{font-size:.82em;color:var(--text);line-height:1.5;margin:0}
@@ -271,9 +272,17 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .social-row{display:flex;gap:8px;margin-top:10px}
 .social-row a{flex:1;text-align:center;background:var(--bg3);border:1px solid var(--border-light);border-radius:var(--radius-sm);padding:9px;font-size:.72em;color:var(--text)}
 
-#splash-screen{position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column;justify-content:center;align-items:center;transition:opacity 1s ease-out}
+#splash-screen{position:fixed;inset:0;z-index:9999;background:transparent;display:flex;flex-direction:column;justify-content:center;align-items:center;transition:opacity 1s ease-out}
 #splash-screen.fade-out{opacity:0;pointer-events:none}
 #boot-container{z-index:10000;display:flex;flex-direction:column;gap:20px;align-items:center}
+/* ── Background video (splash + lock only; gone once you're in the wallet) ── */
+#cornVideo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;z-index:1400;background:#000;pointer-events:none}
+#cornScrim{position:fixed;inset:0;z-index:1400;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.18) 0%,rgba(0,0,0,.5) 100%)}
+body.cornbg-off #cornVideo,body.cornbg-off #cornScrim{display:none}
+html.sign-return #cornVideo,html.sign-return #cornScrim{display:none!important}
+/* While the (now-transparent) splash is still up, keep the lock screen behind it hidden so the two
+   don't overlap/bleed through — the lock reveals itself once the splash is marked done. */
+#splash-screen:not([data-done="1"]) ~ #lockscreen,#splash-screen:not([data-done="1"]) ~ #coachRoot{display:none!important}
 #boot-greeter{width:min(380px,90vw);margin:0 auto;padding:11px 13px;border-radius:12px;background:linear-gradient(135deg,rgba(0,20,0,.95) 0%,rgba(0,40,10,.82) 50%,rgba(0,20,0,.95) 100%);border:1px solid rgba(0,255,0,.4);box-shadow:0 0 22px rgba(0,255,0,.18),inset 0 0 14px rgba(0,255,0,.05);display:flex;gap:11px;align-items:center}
 #boot-greeter .bg-avatar{position:relative;flex-shrink:0;width:44px;height:44px;border-radius:50%;border:2px solid #00ff00;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(0,120,0,.8) 0%,rgba(0,20,0,.95) 100%);box-shadow:0 0 16px rgba(0,255,0,.5)}
 #boot-greeter .bg-avatar svg{width:24px;height:24px;filter:drop-shadow(0 0 5px #00ff00)}
@@ -338,6 +347,21 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .ws-ev-p{flex:1;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-ev-d{color:var(--text-dim);white-space:nowrap;font-size:.92em}
 .ws-graphhint{font-size:.8em;color:var(--text-dim);letter-spacing:0;text-transform:none;font-family:'Share Tech Mono',monospace}
+/* ── Futuristic HUD card (wallet manager + risk scan) ── */
+.hud-card{position:relative;background:linear-gradient(160deg,rgba(255,255,255,.03),rgba(0,0,0,.25)),var(--bg2);border:1px solid var(--hud,var(--border-light));border-radius:12px;padding:13px 14px;overflow:hidden;box-shadow:0 0 18px -8px var(--hud,transparent) inset}
+.hud-card::before,.hud-card::after{content:'';position:absolute;width:14px;height:14px;border:2px solid var(--hud,var(--neon));opacity:.85;pointer-events:none}
+.hud-card::before{top:6px;left:6px;border-right:0;border-bottom:0}
+.hud-card::after{bottom:6px;right:6px;border-left:0;border-top:0}
+.hud-card .hud-scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0,transparent 3px,rgba(255,255,255,.018) 3px,rgba(255,255,255,.018) 4px)}
+.hud-meter{position:relative;height:10px;border-radius:6px;background:var(--bg3);border:1px solid var(--border);overflow:hidden;margin:8px 0}
+.hud-meter>span{position:absolute;left:0;top:0;bottom:0;border-radius:6px;box-shadow:0 0 10px -1px currentColor}
+.hud-stat{background:var(--bg3);border:1px solid var(--border);border-radius:9px;padding:7px 9px;text-align:center}
+.hud-stat b{display:block;font-family:'Orbitron',sans-serif;font-size:1.02em;color:var(--text-bright);line-height:1.1}
+.hud-stat small{display:block;font-size:.56em;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim);margin-top:3px}
+.hud-stat.hud-click{cursor:pointer;transition:border-color .15s,background .15s}
+.hud-stat.hud-click:active{border-color:var(--neon);background:var(--bg2)}
+.hud-stat.hud-click small{color:var(--neon)}
+.hud-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}
 .ws-graphwrap{position:relative;height:62vh;min-height:320px;margin-top:6px;background:radial-gradient(circle at 50% 40%,#111 0,#070707 100%);border:1px solid var(--border);border-radius:14px;overflow:hidden;touch-action:none}
 #wsGraphHost{width:100%;height:100%}
 .ws-zoom{position:absolute;right:9px;bottom:9px;display:flex;flex-direction:column;gap:6px;z-index:2}
@@ -622,6 +646,10 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 </style>
 </head>
 <body>
+
+<!-- Background loop behind the splash + lock screens (landscape → cover/centered: middle on phone, full on PC). -->
+<video id="cornVideo" autoplay muted loop playsinline preload="auto" aria-hidden="true" src="https://ipfs.filebase.io/ipfs/QmUTCrEJRu4ipiquW5ecwgq94FJusW6r3KiNPjA3TaCscL"></video>
+<div id="cornScrim" aria-hidden="true"></div>
 
 <canvas id="fx-canvas" aria-hidden="true"></canvas>
 <div id="fx-grid" aria-hidden="true"></div>
@@ -942,6 +970,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button class="wchip" data-w="xaman" onclick="Wallet.connectXaman()"><span class="wd"></span>Xaman</button>
       <button class="wchip" data-w="local" onclick="Wallet.importSheet()"><span class="wd"></span>🔑 Seed</button>
       <button class="wchip" data-w="watch" onclick="Wallet.connectWatch()"><span class="wd"></span>👁 Watch</button>
+      <button class="wchip" onclick="Wallets.open()"><span class="wd"></span>🗂 Wallets</button>
     </div>
     <div id="walletDisconnected">
       <p class="note">Connect <b>Xaman</b> (recommended — your keys stay in your wallet and never touch this app). Or <b>bring your own key</b> below for self-custody signing held in memory on this device only.</p>
@@ -964,6 +993,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
         <button class="btn btn-ghost" onclick="Wallet.copyAddr()">Copy Address</button>
         <button class="btn btn-ghost" onclick="Wallet.disconnect()">Disconnect</button>
       </div>
+      <button class="btn btn-neon" style="margin-top:8px" onclick="Wallets.open()">🗂 My Wallets — switch / add / remove</button>
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Wallet.importSheet()">🔑 Load a different key (seed / phrase / numbers)</button>
       <p class="note" id="pinNudge" style="margin-top:8px;display:none">🔒 This device has <b>no app lock</b>. <a href="#" onclick="Lock.setup();return false" style="color:var(--neon)">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.</p>
     </div>
@@ -986,8 +1016,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button class="btn btn-buy" id="sendBtn" style="flex:1" onclick="Send.open()">💸 Send</button>
       <button class="btn btn-neon" id="receiveBtn" style="flex:1" onclick="Receive.open()">📲 Receive</button>
     </div>
+    <button class="btn btn-ghost" id="contactsBtn" style="margin-top:8px" onclick="Contacts.open()">📇 Address Book <span class="inbox-badge" id="contactsCount" style="background:var(--border-light);color:var(--text)">0</span></button>
     <button class="btn btn-neon" id="walletAddTrust" style="display:none;margin-top:8px" onclick="Wallet.addTrustline()">＋ Add Trustline</button>
-    <p class="note" style="margin-top:8px">A <b>trustline</b> lets your wallet hold a token. Buying one sets it automatically — or set it here anytime with the button above (also on a token's <b>Info</b> screen). Needs a little spare XRP for the reserve.</p>
   </div>
 
   <div class="card lockable" id="inboxCard" style="display:none">
@@ -1251,7 +1281,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.4.18-xrpman-receive-escrow-checks';
+const APP_VERSION = 'v2.4.29-xrpman-splash-tutorial-overlap-fix';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1359,7 +1389,12 @@ function curCode(c) {
 function curDisplay(c) {
   if (!c) return c;
   if (c.length <= 3) return c;
-  if (/^[0-9A-Fa-f]{40}$/.test(c)) { let s = ''; for (let i = 0; i < 40; i += 2) { const b = parseInt(c.substr(i, 2), 16); if (b) s += String.fromCharCode(b); } return s || c; }
+  if (isLPCurrency(c)) return 'LP';                          // AMM LP token currency is a hash, not text
+  if (/^[0-9A-Fa-f]{40}$/.test(c)) {
+    let s = ''; for (let i = 0; i < 40; i += 2) { const b = parseInt(c.substr(i, 2), 16); if (b) s += String.fromCharCode(b); }
+    if (s && /^[\x20-\x7E]+$/.test(s)) return s;             // clean printable ASCII → that's the name
+    return c.toUpperCase();                                  // non-text hex → show the code, never control-char garbage
+  }
   return c;
 }
 
@@ -2533,14 +2568,17 @@ const Chart = {
       if (supply) { view = view.map(c => ({ ...c, open: c.open * supply, high: c.high * supply, low: c.low * supply, close: c.close * supply })); }
     }
 
-    // A background history-scan redraw of the SAME token+timeframe should NOT yank the user's view back to
-    // default — capture their current time window so we can restore it after the data swap.
+    // A background/live redraw of the SAME token+timeframe+type must NOT yank the user's view. When it all
+    // matches we update the EXISTING series IN PLACE — no removeSeries/addSeries, no barSpacing reset, no
+    // visible-range change — so the exact zoom & scroll the user set is preserved. (This is the live "jerk"
+    // fix: the old path rebuilt the series and re-applied barSpacing on every 30s refresh, snapping the
+    // zoom back each tick.) Only a real change (token / timeframe / pair / metric / chart type) rebuilds.
     const viewKey = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency) + '|' + this.pair + '|' + this.metric;
-    const keepView = (this._viewKey === viewKey) && this.series;
-    let prevRange = null; if (keepView) { try { prevRange = this.inst.timeScale().getVisibleRange(); } catch {} }
-    if (this.series) { this.inst.removeSeries(this.series); this.series = null; }
-    if (this.vol) { this.inst.removeSeries(this.vol); this.vol = null; }
-    this._clearOverlays();
+    const sameToken = (this._viewKey === viewKey) && !!this.series;
+    let sameType = false; try { sameType = sameToken && typeof this.series.seriesType === 'function' && this.series.seriesType() === (this.type === 'candle' ? 'Candlestick' : 'Line'); } catch {}
+    const reuse = sameToken && sameType;     // in-place live refresh — keep zoom/scroll exactly
+    const keepView = sameToken;              // same token but type toggled → rebuild yet preserve the window
+    let prevRange = null; if (keepView && !reuse) { try { prevRange = this.inst.timeScale().getVisibleRange(); } catch {} }
     // adaptive price precision so micro-cap prices show real digits on the axis (e.g. 0.00001455, not 0.00)
     // Pick axis precision from the MEDIAN of recent closes, not the last bar — one anomalous bar must not
     // flip the whole axis to 8 zeros (the "Last 0.0000000" bug). Fall back to spot, then last value.
@@ -2549,20 +2587,36 @@ const Chart = {
     let prec = 8, minMove = 0.00000001;
     if (ref >= 1) { prec = 4; minMove = 0.0001; } else if (ref >= 0.01) { prec = 6; minMove = 0.000001; }
     const pf = { type: 'price', precision: prec, minMove };
-    if (this.type === 'candle') {
-      this.series = this.inst.addCandlestickSeries({ priceFormat: pf, upColor: '#00FF00', downColor: '#ff3333', borderUpColor: '#00FF00', borderDownColor: '#ff3333', wickUpColor: '#00FF00', wickDownColor: '#ff3333' });
-      this.series.setData(view.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close })));
+    const hasVol = view.some(c => c.volume > 0);
+    const candleData = () => view.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }));
+    const lineData = () => view.map(c => ({ time: c.time, value: c.close }));
+    const volData = () => view.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? '#004400' : '#440000' }));
+    if (reuse) {
+      // in-place data swap on the existing series → chart stays exactly where the user left it
+      try { this.series.applyOptions({ priceFormat: pf }); } catch {}
+      this.series.setData(this.type === 'candle' ? candleData() : lineData());
+      if (hasVol) {
+        if (!this.vol) { this.vol = this.inst.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', color: '#005500' }); this.vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } }); }
+        this.vol.setData(volData());
+      } else if (this.vol) { try { this.inst.removeSeries(this.vol); } catch {} this.vol = null; }
     } else {
-      this.series = this.inst.addLineSeries({ priceFormat: pf, color: '#00FF00', lineWidth: 2 });
-      this.series.setData(view.map(c => ({ time: c.time, value: c.close })));
+      if (this.series) { this.inst.removeSeries(this.series); this.series = null; }
+      if (this.vol) { this.inst.removeSeries(this.vol); this.vol = null; }
+      if (this.type === 'candle') {
+        this.series = this.inst.addCandlestickSeries({ priceFormat: pf, upColor: '#00FF00', downColor: '#ff3333', borderUpColor: '#00FF00', borderDownColor: '#ff3333', wickUpColor: '#00FF00', wickDownColor: '#ff3333' });
+        this.series.setData(candleData());
+      } else {
+        this.series = this.inst.addLineSeries({ priceFormat: pf, color: '#00FF00', lineWidth: 2 });
+        this.series.setData(lineData());
+      }
+      if (hasVol) {
+        this.vol = this.inst.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', color: '#005500' });
+        this.vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+        this.vol.setData(volData());
+      }
     }
-
-    if (view.some(c => c.volume > 0)) {
-      this.vol = this.inst.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', color: '#005500' });
-      this.vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-      this.vol.setData(view.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? '#004400' : '#440000' })));
-    }
-
+    // overlays/fib/SR are redrawn for BOTH paths (data changed); they're separate series and never move the view
+    this._clearOverlays();
     const last = view[view.length - 1];
     try { if (this.lastLine && this.series) this.series.removePriceLine(this.lastLine); } catch {}
     this.lastLine = (last && this.series) ? this.series.createPriceLine({ price: last.close ?? last.value, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }) : null;
@@ -2572,23 +2626,25 @@ const Chart = {
     this._drawFib(view);
     if (this._indState().sr) this._drawSR(view);
     { const cx = $('crosshair'); if (cx) { cx.dataset.pin = ''; cx.textContent = ''; } }   // drop stale pinned OHLC on re-render
-    const ts = this.inst.timeScale();
-    ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
-    if (keepView && prevRange) {
-      // background redraw (history still loading): keep the user exactly where they were — no re-frame, no axis snap
-      try { ts.setVisibleRange(prevRange); } catch { keepView && (this._viewKey = null); }
-    } else {
-      try {
-        // Open zoomed-IN on the most recent ~70 bars on EVERY timeframe so the price axis fits the current
-        // action (not a giant launch spike that flattens everything). Pan left / ⤢ for the full lifespan.
-        // Few candles (new token / 1–2 weekly bars) → fixed window so a lone candle stays normal width.
-        const n = view.length, SHOW = 70, MIN_SLOTS = 30;
-        if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
-        else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
-      } catch { try { ts.scrollToRealTime(); } catch {} }
-      // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
-      // (no need to grab the price axis first). The ⤢ button re-fits and re-unlocks.
-      try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {}
+    if (!reuse) {
+      const ts = this.inst.timeScale();
+      ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
+      if (keepView && prevRange) {
+        // type-toggle / background redraw: keep the user exactly where they were — no re-frame, no axis snap
+        try { ts.setVisibleRange(prevRange); } catch { this._viewKey = null; }
+      } else {
+        try {
+          // Open zoomed-IN on the most recent ~70 bars on EVERY timeframe so the price axis fits the current
+          // action (not a giant launch spike that flattens everything). Pan left / ⤢ for the full lifespan.
+          // Few candles (new token / 1–2 weekly bars) → fixed window so a lone candle stays normal width.
+          const n = view.length, SHOW = 70, MIN_SLOTS = 30;
+          if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
+          else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
+        } catch { try { ts.scrollToRealTime(); } catch {} }
+        // Fit the price axis to the visible candles, then UNLOCK it so you can drag up/down right away
+        // (no need to grab the price axis first). The ⤢ button re-fits and re-unlocks.
+        try { const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true }); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); } catch {} }); } catch {}
+      }
     }
     this._viewKey = viewKey;
     if (this._indState().markers) this._applyMarkers();
@@ -3457,7 +3513,8 @@ const Wallet = {
   },
   // ── single atomic switch: makes ONE wallet live and tears down the others (true mutual exclusion) ──
   use(type, addr, persist) {
-    if (type !== 'local') { try { LocalAdapter.clear(); } catch {} try { Lock.forgetWallet(); } catch {} }      // wipe in-memory seed + saved vault
+    if (type !== 'local') { try { LocalAdapter.clear(); } catch {} }    // tear down the in-memory signer only; the encrypted vault of saved wallets stays so you can switch back
+    if (type === 'local' && addr) { try { lsSet('lastWallet', addr); } catch {} }   // remember which saved wallet is active
     this.addr = addr; this.walletType = type;
     if (persist) { lsSet('addr', addr); lsSet('walletType', type); }
     else { lsSet('addr', null); lsSet('walletType', null); }              // local/watch are session-only
@@ -3511,8 +3568,8 @@ const Wallet = {
       } catch (e) { DBG.error('Wallet.connectXaman failed:', e.message); toast(e.message, 'err', 4000); }
     }, 180000);
   },
-  connectWatch() {
-    const a = (prompt('Enter an XRPL r-address to watch (read-only, no signing):') || '').trim();
+  connectWatch(addr) {
+    const a = ((addr || prompt('Enter an XRPL r-address to watch (read-only, no signing):')) || '').trim();
     if (!a) return;
     if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a)) { toast('That does not look like an r-address', 'err'); return; }
     this._setConnected(a, 'watch'); toast('Watching ' + short(a), 'ok');
@@ -3550,10 +3607,16 @@ const Wallet = {
     this.use('local', w.classicAddress, false);   // tears down others; on-device persistence handled by the PIN vault
     try { Confirm.close(); } catch {}
     toast('Wallet loaded · ' + short(this.addr), 'ok', 4000);
-    // Persistence: with a PIN, keep the wallet encrypted on this device so you don't re-import every reload.
+    // Persistence: with a PIN set, the seed is saved encrypted on this device IMMEDIATELY (no opt-in) so a
+    // PIN unlock brings the SIGNING wallet straight back — never watch-only. Without a PIN, prompt to set one.
     try {
-      if (Lock.state().enabled) Lock.offerRemember();   // already have a PIN → one tap to save it
-      else Lock.promptSetup();                          // set a PIN first; saving the wallet follows
+      if (Lock.state().enabled) {
+        if (Lock._pin) {
+          const ok = await Lock.saveSeedToVault(Lock._pin, w.classicAddress, LocalAdapter._raw);
+          if (ok) toast('Saved & encrypted on this device 🔒✓', 'ok', 3500);
+          else Lock.offerRemember();   // couldn't auto-save (no cached PIN) → ask once
+        } else { Lock.offerRemember(); }
+      } else { Lock.promptSetup(); }   // set a PIN first; savePin then saves the loaded wallet
     } catch {}
   },
   // Silent restore from the encrypted PIN vault (called on unlock) — no prompts, no nags.
@@ -3570,7 +3633,8 @@ const Wallet = {
     // hard tear-down of the current wallet so nothing lingers
     try { const a = WalletAdapters[this.walletType]; if (a && a.disconnect) await a.disconnect(); } catch {}
     try { LocalAdapter.clear(); } catch {}
-    try { Lock.forgetWallet(); } catch {}
+    // NOTE: saved wallets in the encrypted PIN vault are KEPT here on purpose — disconnect only ends the live
+    // session. To delete a saved seed from this device, use 🗂 My Wallets → 🗑, or reset the app lock.
     this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null);
     this._tokBal = null; this._xrpBal = null; this._hasTrust = false; this._applyTrustlineUI();
     this.applyPill(); this.render(); toast('Disconnected', 'ok');
@@ -3583,12 +3647,13 @@ const Wallet = {
     if (this.addr) {
       $('w_addr').textContent = short(this.addr);
       const tEl = $('w_type');
-      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : this.walletType === 'local' ? ('Self-custody · seed' + ((typeof Lock !== 'undefined' && Lock.hasRemembered && Lock.hasRemembered()) ? ' (saved · PIN-encrypted)' : ' (this session only)')) : 'Xaman';
+      if (tEl) tEl.textContent = this.walletType === 'watch' ? 'Watch-only' : this.walletType === 'local' ? ('Self-custody · ' + ((typeof Lock !== 'undefined' && Lock.vaultHas && Lock.vaultHas(this.addr)) ? 'saved 🔒' : 'this session')) : 'Xaman';
       const nudge = $('pinNudge'); if (nudge) nudge.style.display = (typeof Lock !== 'undefined' && Lock.state && Lock.state().enabled) ? 'none' : 'block';
       this.refresh();
     }
     this.renderPending();
     try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
+    try { Contacts.refreshCard(); } catch {}
   },
   async refresh(_attempt) {
     if (!this.addr) return;
@@ -5127,7 +5192,7 @@ const Send = {
   asset: 'XRP', _tokens: [],
   _cid(k) { try { return Xaman.newCid(k); } catch { return undefined; } },
   _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
-  async open() {
+  async open(prefill) {
     if (!Wallet.addr) { toast('Connect a wallet first', 'work'); App.go('wallet'); return; }
     if (Wallet.walletType === 'watch') { toast('Watch-only — connect Xaman or load a seed to send', 'work'); return; }
     Confirm.close();
@@ -5141,8 +5206,10 @@ const Send = {
       <label class="fl">Asset</label>
       <select id="sendAsset" class="pin-field" onchange="Send.onAsset()" style="text-align:left">${opts}</select>
       <div class="row" style="margin-top:6px"><span class="k">You can send</span><span class="v" id="sendBal">—</span></div>
-      <label class="fl" style="margin-top:8px">To — recipient r-address</label>
-      <input id="sendTo" class="pin-field" placeholder="rXXXXXXXX…" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left">
+      <label class="fl" style="margin-top:8px">To — recipient r-address <span style="opacity:.6">(or pick a saved contact)</span></label>
+      <input id="sendTo" class="pin-field" list="sendContactsDL" placeholder="rXXXXXXXX… or a saved name" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left" oninput="Send.onTo()">
+      ${Contacts.datalist('sendContactsDL')}
+      <div id="sendToName" class="note" style="margin-top:3px;min-height:.9em;color:var(--neon)"></div>
       <label class="fl" style="margin-top:8px">Amount</label>
       <div style="display:flex;gap:8px;align-items:center">
         <input id="sendAmt" class="pin-field" type="number" inputmode="decimal" placeholder="0.0" style="flex:1;text-align:left">
@@ -5157,6 +5224,14 @@ const Send = {
       <p class="note" style="margin-top:8px">⚠ Double-check the address — XRPL transfers <b>cannot be reversed</b>. Sending a token needs the recipient to already hold its trustline. Exchange deposits usually need a <b>destination tag</b>.</p>
     </div></div>`;
     this.onAsset();
+    if (prefill) { const i = $('sendTo'); if (i) i.value = prefill; }
+    this.onTo();
+  },
+  onTo() {
+    const to = (($('sendTo') || {}).value || '').trim();
+    const nm = (typeof Contacts !== 'undefined') ? Contacts.name(to) : null;
+    const el = $('sendToName'); if (el) el.textContent = nm ? ('📇 ' + nm) : '';
+    if (nm) { const t = Contacts.tag(to), tg = $('sendTag'); if (t != null && tg && !tg.value) tg.value = t; }
   },
   _tok() { return this._tokens.find(x => (x.issuer + '|' + curCode(x.currency)) === this.asset); },
   _bal() { if (this.asset === 'XRP') return Wallet.spendableXRP(); const t = this._tok(); return t ? Number(t.balance) : 0; },
@@ -5187,14 +5262,15 @@ const Send = {
       : { TransactionType: 'Payment', Account: Wallet.addr, Destination: to, Amount: amount };
     if (tagRaw !== '') { const n = Number(tagRaw); if (!Number.isInteger(n) || n < 0 || n > 4294967295) { toast('Destination tag must be a whole number', 'err'); return; } tx.DestinationTag = n; }
     if (memo) { try { const mm = xrplMemos(memo, 'note'); if (mm) tx.Memos = mm; } catch {} }
-    const lines = [['Action', asCheck ? 'SEND CHECK' : 'SEND'], [asCheck ? 'Up to' : 'Amount', line], ['To', to], ['Network', 'mainnet']];
+    const nm = (typeof Contacts !== 'undefined') ? Contacts.name(to) : null;
+    const lines = [['Action', asCheck ? 'SEND CHECK' : 'SEND'], [asCheck ? 'Up to' : 'Amount', line], ['To', to + (nm ? ' (' + nm + ')' : '')], ['Network', 'mainnet']];
     if (tx.DestinationTag != null) lines.push(['Destination tag', String(tx.DestinationTag)]);
     if (memo) lines.push(['Memo', memo]);
     if (asCheck) lines.push(['Note', 'Waits until the recipient cashes it; you can cancel it from your Inbox until then']);
     else if (this.asset !== 'XRP') lines.push(['Note', 'Recipient must already hold this token’s trustline']);
     Confirm.show(asCheck ? 'Confirm check' : 'Confirm send', lines, async () => {
       const r = await Wallet.signAndSubmit(tx, { cid: this._cid(asCheck ? 'check' : 'send'), label: (asCheck ? 'Check ' : 'Send ') + line });
-      if (r && r.signed) { toast((asCheck ? 'Check sent ✔ ' : 'Sent ✔ ') + line + ' → ' + short(to), 'ok', 5000); try { Wallet.refresh(); } catch {} try { Inbox.scanQuiet && (Inbox._lastScan = 0, Inbox.scanQuiet()); } catch {} }
+      if (r && r.signed) { toast((asCheck ? 'Check sent ✔ ' : 'Sent ✔ ') + line + ' → ' + (nm || short(to)), 'ok', 5000); try { Wallet.refresh(); } catch {} try { Inbox.scanQuiet && (Inbox._lastScan = 0, Inbox.scanQuiet()); } catch {} setTimeout(() => { try { Contacts.promptSave(to); } catch {} }, 700); }
     });
   }
 };
@@ -5215,6 +5291,301 @@ const Receive = {
       <button class="btn btn-buy" style="margin-top:12px" onclick="Wallet.copyAddr()">⧉ Copy address</button>
       ${qr ? '' : '<p class="note" style="margin-top:8px;text-align:center;opacity:.7">(QR unavailable on this connection — copy the address instead.)</p>'}
     </div></div>`;
+  }
+};
+
+// ── Address Book + Forensic risk scan. Save wallets by name with a label (🏷) and notes, pick them when
+//    you Send / transfer NFTs, Watch any of them read-only, and run a heuristic on-ledger risk scan.
+const Contacts = {
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  all() { return lsGet('contacts', []) || []; },
+  _save(l) { lsSet('contacts', l); },
+  get(addr) { return this.all().find(x => x.addr === addr) || null; },
+  name(addr) { const c = this.get(addr); return c ? c.name : null; },
+  tag(addr) { const c = this.get(addr); return c ? c.tag : null; },
+  refreshCard() { const el = $('contactsCount'); if (el) el.textContent = this.all().length; },
+  upsert(c) {
+    c.addr = (c.addr || '').trim(); c.name = (c.name || '').trim();
+    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(c.addr)) { toast('Invalid r-address', 'err'); return false; }
+    if (!c.name) { toast('Give it a name', 'err'); return false; }
+    const prev = this.get(c.addr); if (prev && prev.risk && !c.risk) c.risk = prev.risk;
+    const l = this.all().filter(x => x.addr !== c.addr); l.push(c);
+    l.sort((a, b) => a.name.localeCompare(b.name)); this._save(l); this.refreshCard(); return true;
+  },
+  add(addr, name, tag) { const t = Number(tag); return this.upsert({ addr, name, tag: (String(tag).trim() !== '' && Number.isInteger(t) && t >= 0 && t <= 4294967295) ? t : undefined }); },
+  setRisk(addr, level) { const c = this.get(addr); if (c) { c.risk = { level, at: Date.now() }; this.upsert(c); } },
+  remove(addr) { this._save(this.all().filter(x => x.addr !== addr)); this.refreshCard(); },
+  datalist(id) { return `<datalist id="${id}">` + this.all().map(c => `<option value="${this._e(c.addr)}">${this._e(c.name)}</option>`).join('') + `</datalist>`; },
+  _chip(c) {
+    let h = '';
+    if (c.label) h += `<span style="background:var(--bg3);border:1px solid var(--border-light);border-radius:20px;padding:1px 8px;font-size:.78em;margin-left:5px">🏷 ${this._e(c.label)}</span>`;
+    if (c.risk && c.risk.level) { const col = c.risk.level === 'High' ? 'var(--red)' : c.risk.level === 'Medium' ? '#ffb84d' : 'var(--neon)'; h += `<span style="background:${col};color:#000;border-radius:20px;padding:1px 8px;font-size:.72em;margin-left:5px;font-weight:700">${this._e(c.risk.level)} risk</span>`; }
+    return h;
+  },
+  open() {
+    const list = this.all();
+    const rows = list.length ? list.map(c => `<div class="card" style="padding:11px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div style="min-width:0"><div style="font-weight:700;color:var(--text-bright)">${this._e(c.name)}${this._chip(c)}</div>
+        <div class="note" style="margin-top:2px;word-break:break-all">${short(c.addr)}${c.tag != null ? ' · tag ' + c.tag : ''}</div>
+        ${c.note ? `<div class="note" style="margin-top:3px;opacity:.85">${this._e(c.note)}</div>` : ''}</div>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap">
+        <button class="btn btn-buy" style="width:auto;padding:6px 12px" onclick="Contacts.sendTo('${c.addr}')">💸 Send</button>
+        <button class="btn btn-neon" style="width:auto;padding:6px 11px" onclick="Risk.show('${c.addr}')">🔎 Risk scan</button>
+        <button class="btn btn-ghost" style="width:auto;padding:6px 10px" title="Watch read-only" onclick="Confirm.close();Wallet.connectWatch('${c.addr}')">👁</button>
+        <button class="btn btn-ghost" style="width:auto;padding:6px 10px" onclick="Contacts.form('${c.addr}')">✏️</button>
+        <button class="btn btn-ghost" style="width:auto;padding:6px 10px" onclick="Contacts.del('${c.addr}')">🗑</button>
+      </div></div>`).join('') : '<p class="note" style="text-align:center">No saved contacts yet — add one below.</p>';
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet" style="max-height:92vh">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>📇 ADDRESS BOOK</h2>
+      <p class="note" style="text-align:center;margin-bottom:10px">Save wallets by name &amp; label so you know who you sent to. Pick them when you Send or transfer an NFT, Watch any read-only, and run a 🔎 risk scan on any address.</p>
+      <div style="display:flex;gap:8px">
+        <input id="cbScan" class="pin-field" placeholder="🔎 Scan any r-address…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;text-align:left">
+        <button class="btn btn-neon" style="width:auto;padding:9px 14px" onclick="Risk.show((document.getElementById('cbScan')||{}).value)">Scan</button>
+      </div>
+      <button class="btn btn-buy" style="margin-top:10px" onclick="Contacts.form()">＋ Add a contact</button>
+      <div class="disco-h" style="margin-top:14px">Saved (${list.length})</div>
+      <div id="cbList">${rows}</div>
+    </div></div>`;
+  },
+  form(addr) {
+    const c = addr ? (this.get(addr) || { addr }) : {};
+    const labels = ['Friend', 'Family', 'Exchange', 'Business', 'Vendor', 'Mine', 'Caution', 'Scam'];
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet" style="max-height:92vh">
+      <button class="closex" onclick="Contacts.open()">✕</button>
+      <h2>📇 ${c.name ? 'EDIT CONTACT' : 'ADD CONTACT'}</h2>
+      <label class="fl">Name / who it is</label>
+      <input id="cfName" class="pin-field" value="${this._e(c.name || '')}" placeholder="e.g. Mom · Bitrue deposit" style="text-align:left">
+      <label class="fl" style="margin-top:6px">Address</label>
+      <input id="cfAddr" class="pin-field" value="${this._e(c.addr || '')}" ${c.name ? 'readonly' : ''} placeholder="rXXXX…" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left">
+      <label class="fl" style="margin-top:6px">🏷 Label</label>
+      <input id="cfLabel" class="pin-field" list="cfLabels" value="${this._e(c.label || '')}" placeholder="Friend · Exchange · Caution…" style="text-align:left">
+      <datalist id="cfLabels">${labels.map(l => `<option value="${l}">`).join('')}</datalist>
+      <label class="fl" style="margin-top:6px">Notes <span style="opacity:.6">(who they are, where you met, etc.)</span></label>
+      <textarea id="cfNote" class="pin-field" rows="2" placeholder="optional" style="text-align:left;resize:vertical">${this._e(c.note || '')}</textarea>
+      <label class="fl" style="margin-top:6px">Destination tag <span style="opacity:.6">(optional)</span></label>
+      <input id="cfTag" class="pin-field" type="number" inputmode="numeric" value="${c.tag != null ? c.tag : ''}" placeholder="for exchanges" style="text-align:left">
+      <button class="btn btn-buy btn-flash" style="margin-top:12px" onclick="Contacts.saveForm()">Save contact</button>
+    </div></div>`;
+    setTimeout(() => { const i = $('cfName'); if (i && !c.name) i.focus(); }, 80);
+  },
+  saveForm() {
+    const tagRaw = (($('cfTag') || {}).value || '').trim(); const t = Number(tagRaw);
+    const c = {
+      addr: (($('cfAddr') || {}).value || ''), name: (($('cfName') || {}).value || ''),
+      label: (($('cfLabel') || {}).value || '').trim() || undefined,
+      note: (($('cfNote') || {}).value || '').trim() || undefined,
+      tag: (tagRaw !== '' && Number.isInteger(t) && t >= 0 && t <= 4294967295) ? t : undefined
+    };
+    if (this.upsert(c)) { toast('Saved ✔', 'ok'); this.open(); }
+  },
+  addFromForm() { this.form(); },
+  del(addr) { this.remove(addr); toast('Removed', 'ok'); this.open(); },
+  sendTo(addr) { Confirm.close(); Send.open(addr); },
+  quickAdd(addr) { this.form(addr); },
+  promptSave(addr) {
+    if (!addr || this.name(addr)) return;
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>📇 Save this address?</h2>
+      <p class="note" style="text-align:center">Give <b>${short(addr)}</b> a name so you'll recognise it next time.</p>
+      <input id="cbsName" class="pin-field" placeholder="e.g. Mom / Bitrue" style="text-align:left">
+      <button class="btn btn-buy" style="margin-top:12px" onclick="Contacts.confirmSave('${addr}')">Save</button>
+      <button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close()">Skip</button>
+    </div></div>`;
+    setTimeout(() => { const i = $('cbsName'); if (i) i.focus(); }, 80);
+  },
+  confirmSave(addr) { if (this.upsert({ addr, name: (($('cbsName') || {}).value || '') })) { toast('Saved ✔', 'ok'); try { Confirm.close(); } catch {} } }
+};
+
+// Heuristic forensic risk scan — reads on-ledger history and flags PATTERNS (not proof). Not advice.
+const Risk = {
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  _hex(h) { try { let s = ''; for (let i = 0; i < h.length; i += 2) { const b = parseInt(h.substr(i, 2), 16); if (b) s += String.fromCharCode(b); } return s; } catch { return ''; } },
+  async scan(addr) {
+    let info = null;
+    try { const r = await XRPL.req({ command: 'account_info', account: addr, ledger_index: 'validated' }); info = r.result && r.result.account_data; }
+    catch (e) { if (e && e.data && e.data.error === 'actNotFound') return { level: 'Caution', flags: [{ sev: 'med', label: 'Unfunded / brand-new', why: 'No XRP here yet — your first payment would create the account. Triple-check the address; scams reuse look-alike addresses.' }], stats: {} }; }
+    if (!info) return { level: 'Unknown', flags: [{ sev: 'med', label: 'Could not read account', why: 'The ledger node did not return data — try again in a moment.' }], stats: {} };
+    const F = Number(info.Flags || 0), has = b => (F & b) !== 0, flags = [], stats = {};
+    stats.balance = Number(info.Balance || 0) / 1e6; stats.domain = info.Domain ? this._hex(info.Domain) : null;
+    let gw = null; try { const g = await XRPL.req({ command: 'gateway_balances', account: addr, ledger_index: 'validated' }); gw = g.result; } catch {}
+    const isIssuer = !!(gw && gw.obligations && Object.keys(gw.obligations).length); stats.issuer = isIssuer;
+    let lines = []; try { const l = await XRPL.req({ command: 'account_lines', account: addr, limit: 400 }); lines = (l.result && l.result.lines) || []; } catch {}
+    stats.trustlines = lines.length;
+    let txs = []; try { const t = await XRPL.req({ command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false }); txs = (t.result && t.result.transactions) || []; } catch {}
+    stats.txCount = txs.length;
+    let oldest = null; try { const o = await XRPL.req({ command: 'account_tx', account: addr, limit: 1, ledger_index_min: -1, ledger_index_max: -1, forward: true }); const ot = ((o.result && o.result.transactions) || [])[0]; oldest = ot && (ot.tx || ot.tx_json || {}).date; } catch {}
+    let ageDays = null; if (oldest != null) { ageDays = (Date.now() - (oldest + 946684800) * 1000) / 86400000; stats.ageDays = Math.floor(ageDays); }
+    const others = new Map(); let inX = 0, outX = 0, payCount = 0;
+    for (const e of txs) { const tx = e.tx || e.tx_json || {}, meta = e.meta || {}; const cp = (tx.Account === addr) ? tx.Destination : tx.Account; if (cp && cp !== addr) others.set(cp, (others.get(cp) || 0) + 1); if (tx.TransactionType === 'Payment') { payCount++; const dm = meta.delivered_amount || meta.DeliveredAmount || tx.Amount; if (typeof dm === 'string') { const x = Number(dm) / 1e6; if (tx.Destination === addr) inX += x; else if (tx.Account === addr) outX += x; } } }
+    stats.counterparties = others.size;
+    if (has(0x00400000)) flags.push({ sev: 'high', label: '🚩 Global Freeze is ON', why: 'If this is a token issuer it can freeze your tokens at any time — be very cautious holding its tokens.' });
+    if (has(0x00040000)) flags.push({ sev: 'med', label: 'Requires Authorization', why: 'This issuer must approve who can hold its tokens — restrictive.' });
+    if (isIssuer) { if (has(0x00100000)) flags.push({ sev: 'low', label: '✅ Issuer, keys disabled (blackholed)', why: 'It issues a token and can no longer mint more or change settings — a good sign for a token.' }); else flags.push({ sev: 'med', label: 'Active token issuer', why: 'It issues a token and still controls the keys (can mint more / change the rules).' }); }
+    if (has(0x00200000)) flags.push({ sev: 'low', label: '✅ No-Freeze set', why: 'The issuer permanently gave up freezing — good for holders.' });
+    if (stats.domain) flags.push({ sev: 'low', label: 'Domain set', why: 'A Domain is published (' + stats.domain + ') — more likely a real service. (Not proof.)' });
+    if (ageDays != null) { if (ageDays < 7) flags.push({ sev: 'high', label: '🚩 Brand-new account (<7 days)', why: 'Created ~' + Math.max(0, Math.floor(ageDays)) + ' day(s) ago — extremely common for scams / throwaways.' }); else if (ageDays < 30) flags.push({ sev: 'med', label: 'New account (<30 days)', why: 'Only ~' + Math.floor(ageDays) + ' days old — short track record.' }); else if (ageDays > 365) flags.push({ sev: 'low', label: '✅ Established (>1 year)', why: 'Active for ' + Math.floor(ageDays / 365) + 'y+ — a longer track record.' }); }
+    if (stats.txCount >= 200) flags.push({ sev: 'low', label: 'Very high activity', why: '200+ recent transactions — likely an exchange, service, or bot, not a personal wallet.' });
+    else if (stats.txCount < 5) flags.push({ sev: 'med', label: 'Barely used', why: 'Only ' + stats.txCount + ' transaction(s) — almost no history to judge.' });
+    if (stats.counterparties > 50) flags.push({ sev: 'low', label: 'Interacts with many wallets', why: stats.counterparties + '+ counterparties — hub / exchange-like.' });
+    else if (stats.counterparties > 0 && stats.counterparties <= 2) flags.push({ sev: 'low', label: 'Few counterparties', why: 'Only deals with ' + stats.counterparties + ' other wallet(s) — looks personal.' });
+    if (stats.trustlines > 50) flags.push({ sev: 'med', label: 'Holds many tokens (' + stats.trustlines + ')', why: 'Lots of trustlines — could be an airdrop farmer, or just a heavy collector.' });
+    if (outX > 0 && inX > 0) { const ratio = outX / inX; if (ratio > 0.9 && ratio < 1.15 && stats.counterparties <= 6 && payCount >= 4) flags.push({ sev: 'high', label: '🚩 Pass-through pattern', why: 'XRP flows in and straight back out in similar amounts to a few wallets — typical of mules / mixers.' }); }
+    if (stats.balance < 1 && stats.txCount > 0) flags.push({ sev: 'med', label: 'Near-empty balance', why: 'Almost no XRP left (' + fmt(stats.balance, 4) + ') despite past activity — possibly drained.' });
+    let level = 'Low'; if (flags.some(f => f.sev === 'high')) level = 'High'; else if (flags.some(f => f.sev === 'med')) level = 'Medium';
+    // Raw detail lists for the clickable stat cells (not persisted in saved reports — transient on the result).
+    const lists = {
+      contacts: [...others.entries()].sort((a, b) => b[1] - a[1]).map(([a, n]) => ({ addr: a, count: n })),
+      tokens: lines.map(l => ({ cur: l.currency, issuer: l.account, bal: l.balance }))
+    };
+    return { level, flags, stats, lists };
+  },
+  _last: null,
+  savedReports() { return lsGet('riskReports', {}) || {}; },
+  savedAt(addr) { const r = this.savedReports()[addr]; return r ? r.at : null; },
+  // Persist the full report locally (savable details), and stamp the contact's risk level if it's saved.
+  saveReport(addr) {
+    const last = this._last;
+    if (!last || last.addr !== addr) { toast('Re-run the scan, then save', 'work'); return; }
+    const res = last.res, reports = this.savedReports();
+    reports[addr] = { at: Date.now(), level: res.level, flags: (res.flags || []).map(f => ({ sev: f.sev, label: f.label, why: f.why })), stats: res.stats || {} };
+    lsSet('riskReports', reports);
+    try { if (typeof Contacts !== 'undefined' && Contacts.name(addr)) Contacts.setRisk(addr, res.level); } catch {}
+    toast('Report saved 💾✓', 'ok');
+    const b = $('riskBody'); if (b) b.innerHTML = this.render(addr, res);
+  },
+  render(addr, res) {
+    const lvl = res.level, color = lvl === 'High' ? 'var(--red)' : lvl === 'Medium' ? '#ffb84d' : lvl === 'Low' ? 'var(--neon)' : lvl === 'Caution' ? '#ffb84d' : 'var(--text-dim)';
+    const pct = lvl === 'High' ? 92 : lvl === 'Medium' ? 60 : lvl === 'Caution' ? 45 : lvl === 'Low' ? 22 : 12;
+    const s = res.stats || {};
+    const cell = (v, k, click) => `<div class="hud-stat${click ? ' hud-click' : ''}"${click ? ` onclick="${click}" role="button" tabindex="0"` : ''}><b>${v}</b><small>${k}${click ? ' ›' : ''}</small></div>`;
+    const cells = [];
+    if (s.ageDays != null) cells.push(cell(s.ageDays > 365 ? Math.floor(s.ageDays / 365) + 'y' : s.ageDays + 'd', 'Age'));
+    if (s.txCount != null) cells.push(cell(s.txCount >= 200 ? '200+' : s.txCount, 'Txns', `Risk.openTxns('${addr}',true)`));
+    if (s.counterparties != null) cells.push(cell(s.counterparties, 'Contacts', `Risk.openList('contacts','${addr}')`));
+    if (s.balance != null) cells.push(cell(fmt(s.balance, s.balance < 1 ? 4 : 2), 'XRP'));
+    if (s.trustlines != null) cells.push(cell(s.trustlines, 'Tokens', `Risk.openList('tokens','${addr}')`));
+    cells.push(cell(s.issuer ? 'YES' : 'NO', 'Issuer'));
+    const grid = cells.length ? `<div class="hud-grid">${cells.join('')}</div>` : '';
+    const fbg = { high: 'rgba(255,70,70,.09)', med: 'rgba(255,184,77,.09)', low: 'rgba(0,230,150,.06)' };
+    const fh = res.flags.length ? res.flags.map(f => { const c = f.sev === 'high' ? 'var(--red)' : f.sev === 'med' ? '#ffb84d' : 'var(--neon)', ic = f.sev === 'high' ? '⛔' : f.sev === 'med' ? '⚠️' : '✅'; return `<div style="border-left:3px solid ${c};background:linear-gradient(90deg,${fbg[f.sev] || fbg.low},transparent);border-radius:8px;padding:9px 11px;margin-bottom:8px"><div style="font-weight:700;font-size:.84em;color:${c}">${ic} ${this._e(f.label)}</div><div class="note" style="margin-top:3px">${this._e(f.why)}</div></div>`; }).join('') : '<p class="note" style="text-align:center;margin:8px 0">No notable flags found in recent history.</p>';
+    const saved = this.savedAt(addr);
+    const saveBtn = `<button class="btn btn-neon" style="margin-top:12px;width:100%" onclick="Risk.saveReport('${addr}')">💾 ${saved ? 'Update saved report' : 'Save this report'}</button>`;
+    const bookBtn = (typeof Contacts !== 'undefined' && !Contacts.name(addr)) ? `<button class="btn btn-buy" style="margin-top:8px;width:100%" onclick="Contacts.quickAdd('${addr}')">📇 Save to address book</button>` : '';
+    return `<div class="hud-card" style="--hud:${color}"><div class="hud-scan"></div>
+        <div style="position:relative;display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <div style="font-family:'Orbitron',sans-serif;font-size:.6em;letter-spacing:2px;color:var(--text-dim)">THREAT ASSESSMENT</div>
+          <div style="background:${color};color:#000;font-family:'Orbitron',sans-serif;font-weight:700;letter-spacing:2px;padding:5px 16px;border-radius:8px;font-size:.9em">${lvl.toUpperCase()}</div>
+        </div>
+        <div class="hud-meter" style="position:relative;color:${color}"><span style="width:${pct}%;background:${color}"></span></div>
+        ${grid}
+      </div>
+      ${saved ? `<p class="note" style="text-align:center;margin:8px 0 0;font-size:.68em;opacity:.85">💾 Last saved ${new Date(saved).toLocaleString()}</p>` : ''}
+      <div class="disco-h" style="margin-top:14px">Flags (${res.flags.length})</div>
+      ${fh}${saveBtn}${bookBtn}
+      <p class="note" style="margin-top:12px;opacity:.7;font-size:.72em">⚠ Heuristic forensics from on-ledger history — it flags <b>patterns</b>, not proof. Not financial advice. A clean scan is not a guarantee, and a flagged one is not a conviction — always verify the address yourself.</p>`;
+  },
+  async show(addr) {
+    addr = (addr || '').trim();
+    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(addr)) { toast('Enter a valid r-address', 'err'); return; }
+    $('overlayRoot').innerHTML = `<div class="ws-overlay"><div class="ws-topbar"><div class="ws-tb-l"><button class="ws-tb-btn" title="Back" onclick="Contacts.open()">‹</button></div><h2>🔎 RISK SCAN</h2><button class="closex" onclick="Confirm.close()">✕</button></div><div class="ws-page"><p class="note" style="text-align:center;word-break:break-all">${short(addr)}</p><div id="riskBody"><div class="spinner"></div><p class="note" style="text-align:center">Reading the ledger…</p></div></div></div>`;
+    let res; try { res = await this.scan(addr); } catch (e) { res = { level: 'Unknown', flags: [{ sev: 'med', label: 'Scan failed', why: (e && e.message) || 'network error' }], stats: {} }; }
+    this._last = { addr, res };
+    const b = $('riskBody'); if (b) b.innerHTML = this.render(addr, res);
+    try { if (typeof Contacts !== 'undefined' && Contacts.name(addr)) Contacts.setRisk(addr, res.level); } catch {}
+  },
+  // ── Clickable stat detail lists (Contacts / Tokens / Transactions) ──
+  back() { const l = this._last; if (l) { const b = $('riskBody'); if (b) b.innerHTML = this.render(l.addr, l.res); } },
+  _cur(c) {                                  // XRPL currency code -> human (LP hash -> "LP token", 40-hex -> ASCII)
+    if (!c) return '?'; if (isLPCurrency(c)) return 'LP token'; return curDisplay(c);
+  },
+  // LP tokens are an AMM-pool hash, not text - resolve the pool to its real pair name ("CORN / XRP LP").
+  async _resolveLp(id, acct) {
+    try { const info = await Data.poolByAccount(acct); const el = $(id); if (info && el) el.textContent = info.aLabel + ' / ' + info.bLabel + ' LP'; } catch {}
+  },
+  _rtime(d) { try { return d != null ? new Date((d + 946684800) * 1000).toLocaleString() : ''; } catch { return ''; } },
+  // shell for a detail view inside #riskBody: a ‹ Back row, a scrollable list, and an optional footer (pager)
+  _shell(title, inner, footer) {
+    return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <button class="ws-back" onclick="Risk.back()">‹ Back</button>
+        <div class="disco-h" style="margin:0">${title}</div>
+      </div>
+      <div style="max-height:60vh;overflow-y:auto;-webkit-overflow-scrolling:touch">${inner}</div>${footer || ''}`;
+  },
+  _row(inner) { return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 4px;border-bottom:1px solid var(--border)">${inner}</div>`; },
+  openList(kind, addr) {
+    const l = this._last; if (!l || l.addr !== addr) { toast('Re-run the scan', 'work'); return; }
+    const lists = l.res.lists || {};
+    if (kind === 'contacts') {
+      const arr = lists.contacts || [];
+      const rows = arr.length ? arr.map(c => { const nm = (typeof Contacts !== 'undefined' && Contacts.name(c.addr)) || null; return this._row(
+        `<span style="min-width:0"><span style="font-family:'Share Tech Mono',monospace;font-size:.8em;color:var(--text-bright)">${short(c.addr)}</span>${nm ? ` <span style="color:var(--neon);font-size:.78em">· ${this._e(nm)}</span>` : ''}<br><span class="note" style="font-size:.66em">${c.count} shared tx${c.count === 1 ? '' : 's'}</span></span>
+         <span style="display:flex;gap:5px;flex:0 0 auto"><button class="btn btn-neon" style="width:auto;padding:5px 9px;font-size:.8em" onclick="Risk.show('${c.addr}')">🔎</button>${typeof Contacts !== 'undefined' && !nm ? `<button class="btn btn-ghost" style="width:auto;padding:5px 9px;font-size:.8em" onclick="Contacts.quickAdd('${c.addr}')">🏷</button>` : ''}</span>`); }).join('') : '<p class="note" style="text-align:center;margin:10px 0">No counterparties in recent history.</p>';
+      const b = $('riskBody'); if (b) b.innerHTML = this._shell(`CONTACTS (${arr.length})`, rows);
+    } else if (kind === 'tokens') {
+      const arr = lists.tokens || [];
+      const rows = arr.length ? arr.map((t, i) => { const lp = isLPCurrency(t.cur); return this._row(
+        `<span style="min-width:0"><b id="rtkn_${i}" style="color:var(--text-bright);font-size:.86em">${this._e(this._cur(t.cur))}</b>${lp ? ' <span style="color:var(--neon);font-size:.58em;border:1px solid var(--neon);border-radius:5px;padding:0 5px;vertical-align:middle">LP</span>' : ''}<br><span class="note" style="font-size:.66em;font-family:'Share Tech Mono',monospace">${short(t.issuer)}</span></span>
+         <span style="text-align:right;flex:0 0 auto"><span style="font-family:'Share Tech Mono',monospace;color:var(--neon);font-size:.84em">${this._e(tokPrec ? tokPrec(t.bal) : t.bal)}</span><br><button class="btn btn-ghost" style="width:auto;padding:4px 8px;font-size:.74em;margin-top:3px" onclick="Risk.show('${t.issuer}')">scan ${lp ? 'pool' : 'issuer'}</button></span>`); }).join('') : '<p class="note" style="text-align:center;margin:10px 0">No trustlines / tokens held.</p>';
+      const b = $('riskBody'); if (b) b.innerHTML = this._shell(`TOKENS (${arr.length})`, rows);
+      arr.forEach((t, i) => { if (isLPCurrency(t.cur)) this._resolveLp('rtkn_' + i, t.issuer); });   // patch LP rows with their real pair name
+    }
+  },
+  // ── Transactions: paged in groups of 50 via account_tx markers, with ‹ Prev / Next › navigation ──
+  _tx: null,
+  async openTxns(addr, reset) {
+    if (reset || !this._tx || this._tx.addr !== addr) this._tx = { addr, pages: {}, markers: { 0: null }, page: 0, loading: false };
+    if (!this._tx.pages[this._tx.page]) { this._renderTxns(); await this._fetchTxPage(this._tx.page); }
+    this._renderTxns();
+  },
+  async _fetchTxPage(page) {
+    const st = this._tx; if (!st || st.loading) return; st.loading = true; this._renderTxns();
+    try {
+      const req = { command: 'account_tx', account: st.addr, limit: 50, ledger_index_min: -1, ledger_index_max: -1, forward: false };
+      if (st.markers[page]) req.marker = st.markers[page];
+      const r = await XRPL.req(req);
+      st.pages[page] = (r.result && r.result.transactions) || [];
+      const nm = r.result && r.result.marker; if (nm) st.markers[page + 1] = nm;   // a marker means there's a next page
+    } catch (e) { if (!st.pages[page]) st.pages[page] = []; toast('Could not load transactions', 'err'); }
+    finally { st.loading = false; }
+  },
+  async txNav(dir) {
+    const st = this._tx; if (!st || st.loading) return;
+    if (dir > 0) { if (st.markers[st.page + 1] == null) return; st.page++; if (!st.pages[st.page]) await this._fetchTxPage(st.page); }
+    else { if (st.page <= 0) return; st.page--; }
+    this._renderTxns();
+  },
+  _txRow(addr, e) {
+    const tx = e.tx || e.tx_json || e, meta = e.meta || {};
+    const type = tx.TransactionType || '?', code = (meta && meta.TransactionResult) || '';
+    const out = tx.Account === addr, cp = out ? tx.Destination : tx.Account;
+    const dm = meta.delivered_amount || meta.DeliveredAmount || tx.Amount;
+    let amt = '';
+    if (dm != null) { if (typeof dm === 'string') amt = (tokPrec ? tokPrec(Number(dm) / 1e6) : (Number(dm) / 1e6)) + ' XRP'; else if (typeof dm === 'object') amt = (tokPrec ? tokPrec(dm.value) : dm.value) + ' ' + this._cur(dm.currency); }
+    const ok = code === 'tesSUCCESS', dirCol = out ? 'var(--red)' : 'var(--neon)';
+    const hash = tx.hash || e.hash || '';
+    return this._row(
+      `<span style="min-width:0">
+         <span style="font-size:.8em;color:var(--text-bright);font-weight:700">${this._e(type)}</span>${cp ? ` <span style="color:${dirCol};font-size:.72em">${out ? '→' : '←'} ${short(cp)}</span>` : ''}${ok ? '' : ` <span style="color:var(--red);font-size:.66em">${this._e(code)}</span>`}<br>
+         <span class="note" style="font-size:.64em">${this._rtime(tx.date)}</span>
+       </span>
+       <span style="text-align:right;flex:0 0 auto">${amt ? `<span style="font-family:'Share Tech Mono',monospace;color:${dirCol};font-size:.8em">${out ? '-' : '+'}${this._e(amt)}</span><br>` : ''}${hash ? `<a href="https://livenet.xrpl.org/transactions/${hash}" target="_blank" rel="noopener" class="note" style="font-size:.64em;color:var(--neon)">view ›</a>` : ''}</span>`);
+  },
+  _renderTxns() {
+    const st = this._tx; if (!st) return; const b = $('riskBody'); if (!b) return;
+    const items = st.pages[st.page] || [];
+    const inner = (st.loading && !items.length) ? '<div class="spinner"></div><p class="note" style="text-align:center">Loading…</p>'
+      : (items.length ? items.map(e => this._txRow(st.addr, e)).join('') : '<p class="note" style="text-align:center;margin:10px 0">No transactions on this page.</p>');
+    const hasPrev = st.page > 0, hasNext = st.markers[st.page + 1] != null;
+    const footer = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">
+        <button class="btn btn-ghost" style="width:auto;padding:7px 14px${hasPrev ? '' : ';opacity:.4'}" ${hasPrev ? '' : 'disabled'} onclick="Risk.txNav(-1)">‹ Prev</button>
+        <span class="note" style="font-size:.72em">Page ${st.page + 1} · 50 / page</span>
+        <button class="btn btn-ghost" style="width:auto;padding:7px 14px${hasNext ? '' : ';opacity:.4'}" ${hasNext ? '' : 'disabled'} onclick="Risk.txNav(1)">Next ›</button>
+      </div>`;
+    b.innerHTML = this._shell('TRANSACTIONS', inner, footer);
   }
 };
 
@@ -5510,14 +5881,26 @@ const NFT = {
   transfer(id) {
     const x = this._items.find(i => i.id === id); if (!x) return;
     if (!Wallet.addr || Wallet.walletType === 'watch') { toast('Connect a signing wallet to transfer', 'work'); return; }
-    const to = (prompt('Transfer this NFT to which r-address?\n(creates a 0-XRP sell offer they accept — a gift)') || '').trim();
-    if (!to) return;
-    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(to)) { toast('That does not look like an r-address', 'err'); return; }
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>📤 TRANSFER NFT</h2>
+      <p class="note" style="text-align:center">Gift this NFT — it creates a 0-XRP offer the recipient accepts from their Inbox.</p>
+      <label class="fl">To — recipient r-address <span style="opacity:.6">(or pick a contact)</span></label>
+      <input id="nftTo" class="pin-field" list="nftContactsDL" placeholder="rXXXX… or a saved name" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left">
+      ${Contacts.datalist('nftContactsDL')}
+      <button class="btn btn-buy btn-flash" style="margin-top:12px" onclick="NFT.doTransfer('${id}')">Review transfer →</button>
+    </div></div>`;
+    setTimeout(() => { const i = $('nftTo'); if (i) i.focus(); }, 80);
+  },
+  doTransfer(id) {
+    const to = (($('nftTo') || {}).value || '').trim();
+    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(to)) { toast('Enter a valid r-address', 'err'); return; }
     if (to === Wallet.addr) { toast("That's your own address", 'err'); return; }
+    const nm = (typeof Contacts !== 'undefined') ? Contacts.name(to) : null;
     const tx = { TransactionType: 'NFTokenCreateOffer', Account: Wallet.addr, NFTokenID: id, Amount: '0', Destination: to, Flags: 1 };  // tfSellNFToken
-    Confirm.show('Transfer NFT', [['NFT', short(id)], ['To', short(to)], ['As', '0-XRP sell offer (gift)']], async () => {
+    Confirm.show('Transfer NFT', [['NFT', short(id)], ['To', to + (nm ? ' (' + nm + ')' : '')], ['As', '0-XRP gift offer']], async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('nftxfer'), label: 'Transfer NFT' });
-      if (res.signed) toast('Transfer offer sent — ' + short(to) + ' can now accept it', 'ok', 5000);
+      if (res.signed) { toast('Transfer sent — ' + (nm || short(to)) + ' can accept it from their Inbox', 'ok', 5000); setTimeout(() => { try { Contacts.promptSave(to); } catch {} }, 700); }
     });
   }
 };
@@ -6001,6 +6384,7 @@ const Lock = {
     const verifier = await this.pbkdf2(a, salt);
     const hadBio = this.bioEnabled();
     this.saveState({ enabled: true, locked: false, method: 'pin', salt: btoa(String.fromCharCode(...salt)), verifier });
+    this._pin = a;   // cache verified PIN in memory (never persisted/logged) so loaded wallets auto-save
     if (hadBio) { this.disableBio(); toast('PIN changed — re-enable Face ID in App Lock', 'work', 4500); }   // old PIN no longer matches the saved Face ID blob
     this._lockBtnOn(true); toast('PIN lock enabled ✔', 'ok');
     // If a seed wallet is loaded, keep it (encrypted under this PIN) so it survives reloads.
@@ -6026,7 +6410,7 @@ const Lock = {
   lockNow() {
     const s = this.state();
     if (!s.enabled) { this.setupPin(false); return; }
-    s.locked = true; this.saveState(s); this.locked = true; this.applyLocked(true); toast('App locked', 'ok');
+    s.locked = true; this.saveState(s); this.locked = true; this._pin = null; this.applyLocked(true); toast('App locked', 'ok');
   },
   _afterSetup(mandatory) { try { Confirm.close(); } catch {} if (mandatory) { try { Onboard.complete(); } catch {} } },
   async pbkdf2(pin, salt) {
@@ -6042,6 +6426,7 @@ const Lock = {
     $('pinWrap').classList.toggle('hidden', !on);
     const bb = $('bioUnlockBtn'); if (bb) bb.classList.toggle('hidden', !(on && this.bioEnabled()));   // Face ID button only if enrolled
     document.querySelectorAll('.lockable').forEach(e => e.classList.toggle('locked-blur', on));
+    try { syncCornBg(); } catch {}   // background video follows the lock screen (behind the PIN), gone in-app
   },
   // Lock screen is PIN-only now — just surface the PIN field and focus it.
   unlock() {
@@ -6063,7 +6448,7 @@ const Lock = {
   _showEscape() { const e = $('lockEscape'); if (e) { e.style.color = 'var(--neon)'; e.style.fontSize = '.95em'; e.style.fontWeight = '700'; } },
   resetPin() {
     if (!confirm('Reset PIN/lock? This disables the app lock and forgets any wallet saved on this device. Your seed/keys held elsewhere are untouched.')) return;
-    this.saveState({ enabled: false, locked: false }); this.locked = false; this.applyLocked(false);
+    this.saveState({ enabled: false, locked: false }); this.locked = false; this._pin = null; this.applyLocked(false);
     this.forgetWallet(); this.disableBio();
     this._lockBtnOn(false); toast('Lock disabled', 'ok');
   },
@@ -6112,23 +6497,65 @@ const Lock = {
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b(blob.iv) }, key, b(blob.ct));
     return new TextDecoder().decode(pt);
   },
-  hasRemembered() { return !!lsGet('encWallet', null); },
-  forgetWallet() { try { lsSet('encWallet', null); } catch {} },
+  // ── Multi-wallet vault: keep ONE OR MORE seed wallets on THIS device, each encrypted with your PIN, so
+  //    you don't re-import them and can switch between them. `_pin` caches the verified PIN in memory ONLY
+  //    (never persisted, never logged) so a freshly-loaded wallet can be saved and others decrypted on a
+  //    switch. Stored as `walletVault` = [{addr, blob, label, at}]; `lastWallet` is the one to restore on
+  //    unlock. forgetWallet() (lock reset) wipes them all. (Legacy single `encWallet` is migrated on first
+  //    unlock.) A wrong PIN simply can't decrypt any of it.
+  _pin: null,
+  vault() { const v = lsGet('walletVault', null); return Array.isArray(v) ? v : []; },
+  _saveVault(arr) { try { lsSet('walletVault', arr); } catch {} },
+  vaultHas(addr) { return this.vault().some(e => e.addr === addr); },
+  vaultEntry(addr) { return this.vault().find(e => e.addr === addr) || null; },
+  hasRemembered() { return this.vault().length > 0 || !!lsGet('encWallet', null); },
+  forgetWallet() { try { this._saveVault([]); lsSet('encWallet', null); lsSet('lastWallet', null); } catch {} },
+  removeVault(addr) {
+    this._saveVault(this.vault().filter(e => e.addr !== addr));
+    if (lsGet('lastWallet', null) === addr) lsSet('lastWallet', null);
+  },
+  // Encrypt a seed under `pin` and store it keyed by address (upsert); marks it the last-active wallet.
+  async saveSeedToVault(pin, addr, raw, label) {
+    if (!pin || !addr || !raw) return false;
+    try {
+      const blob = await this._encrypt(pin, raw);
+      const v = this.vault().filter(e => e.addr !== addr);
+      v.push({ addr, blob, label: label || (typeof Contacts !== 'undefined' && Contacts.name(addr)) || null, at: Date.now() });
+      this._saveVault(v); lsSet('lastWallet', addr); return true;
+    } catch (e) { try { DBG.error('saveSeedToVault failed'); } catch {} return false; }
+  },
+  // Decrypt one saved wallet and make it the live signing wallet.
+  async restoreSeedFromVault(pin, addr) {
+    const e = this.vaultEntry(addr); if (!e) return false;
+    let raw; try { raw = await this._decrypt(pin, e.blob); } catch { return false; }   // wrong PIN / tampered → fail closed
+    try { await Wallet.connectLocalRestored(raw); lsSet('lastWallet', addr); return true; }
+    catch (err) { try { DBG.error('restoreSeedFromVault failed'); } catch {} return false; }
+  },
+  // Save the CURRENTLY loaded wallet into the vault (used by savePin / confirmRemember).
   async rememberWallet(pin) {
     const raw = (typeof LocalAdapter !== 'undefined') && LocalAdapter._raw;
-    if (!raw) return false;
-    try { lsSet('encWallet', await this._encrypt(pin, raw)); return true; }
-    catch (e) { try { DBG.error('rememberWallet: ' + (e && e.message)); } catch {} return false; }
+    const addr = (typeof Wallet !== 'undefined') && Wallet.addr;
+    if (!raw || !addr) return false;
+    return this.saveSeedToVault(pin, addr, raw);
   },
+  // On unlock: migrate any legacy single blob, then bring back the LAST-active saved wallet.
   async restoreWallet(pin) {
-    const blob = lsGet('encWallet', null);
-    if (!blob) return false;
-    let raw; try { raw = await this._decrypt(pin, blob); } catch { return false; }   // wrong PIN / tampered → fail closed
-    try { await Wallet.connectLocalRestored(raw); return true; }
-    catch (e) { try { DBG.error('restoreWallet: ' + (e && e.message)); } catch {} return false; }
+    const legacy = lsGet('encWallet', null);
+    if (legacy && !this.vault().length) {
+      try {
+        const raw = await this._decrypt(pin, legacy);
+        const w = await importWallet(raw);
+        if (w && w.classicAddress) { await this.saveSeedToVault(pin, w.classicAddress, raw); lsSet('encWallet', null); }
+      } catch {}
+    }
+    const v = this.vault(); if (!v.length) return false;
+    const want = lsGet('lastWallet', null);
+    const pick = (want && this.vaultEntry(want)) || v[v.length - 1];
+    return this.restoreSeedFromVault(pin, pick.addr);
   },
-  // Shared unlock used by BOTH the PIN and Face ID paths: drop the lock, then restore a saved seed wallet.
+  // Shared unlock used by BOTH the PIN and Face ID paths: cache the PIN, drop the lock, restore a wallet.
   async _unlockWithPin(pin) {
+    this._pin = pin;
     const pi = $('pinInput'); if (pi) pi.value = '';
     this._doUnlock();
     if (this.hasRemembered() && (typeof Wallet === 'undefined' || Wallet.walletType !== 'local')) {
@@ -6223,13 +6650,15 @@ const Lock = {
     if (!s.enabled || s.method !== 'pin' || !s.salt || !s.verifier) { toast('Set a PIN first', 'work'); return; }
     let v; try { v = await this.pbkdf2(pin, this._unb64(s.salt)); } catch { v = null; }
     if (v !== s.verifier) { toast('Incorrect PIN', 'err'); const i = $('bioSetupPin'); if (i) { i.value = ''; i.focus(); } return; }
+    this._pin = pin;
     const ok = await this.enableBio(pin);
     if (ok) { try { Confirm.close(); } catch {} const bb = $('bioUnlockBtn'); if (bb && this.locked) bb.classList.remove('hidden'); }
   },
   toggleBioSetup() { if (this.bioEnabled()) { this.disableBio(); toast('Face ID unlock removed', 'ok'); this.settings(); } else { this.setupBio(); } },
   // One-tap offer (when a PIN already exists) to save the just-loaded wallet under that PIN.
   offerRemember() {
-    if (!this.state().enabled || this.hasRemembered()) return;
+    if (!this.state().enabled) return;
+    if (typeof Wallet !== 'undefined' && Wallet.addr && this.vaultHas(Wallet.addr)) return;   // this wallet is already saved
     var h = "";
     h += "<div class='overlay'><div class='sheet'>";
     h += "<button class='closex' onclick='Confirm.close()'>✕</button>";
@@ -6247,9 +6676,103 @@ const Lock = {
     if (!pin) { toast('Enter your PIN', 'work'); return; }
     let v; try { v = await this.pbkdf2(pin, Uint8Array.from(atob(s.salt), c => c.charCodeAt(0))); } catch { toast('Could not verify PIN', 'err'); return; }
     if (v !== s.verifier) { toast('Incorrect PIN', 'err'); const i = $('rememberPin'); if (i) { i.value = ''; i.focus(); } return; }
+    this._pin = pin;
     const ok = await this.rememberWallet(pin);
     try { Confirm.close(); } catch {}
     toast(ok ? 'Wallet saved — unlocks with your PIN ✓' : 'Could not save wallet', ok ? 'ok' : 'err', 4000);
+  }
+};
+
+// ── Multi-wallet manager: switch between saved seed wallets, add or remove them, and scan each. Saved
+//    wallets live in the encrypted PIN vault (Lock). Each is shown as a futuristic HUD card.
+const Wallets = {
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  _name(addr) { return (typeof Contacts !== 'undefined' && Contacts.name(addr)) || null; },
+  open() {
+    const live = Wallet.addr, liveType = Wallet.walletType;
+    const saved = (typeof Lock !== 'undefined' ? Lock.vault() : []);
+    const savedAddrs = saved.map(e => e.addr);
+    const cards = [];
+    // the live wallet, if it isn't already one of the saved seed wallets (Xaman / watch / unsaved seed)
+    if (live && (liveType !== 'local' || !savedAddrs.includes(live))) cards.push(this._card({ addr: live, live: true, type: liveType, saved: false }));
+    saved.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).forEach(e => cards.push(this._card({ addr: e.addr, live: live === e.addr && liveType === 'local', type: 'local', saved: true, label: e.label })));
+    const body = cards.length ? cards.join('') : '<p class="note" style="text-align:center">No wallets yet. Add one below — load a seed/JSON and, with a PIN set, it saves here automatically.</p>';
+    const noPin = !Lock.state().enabled;
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet" style="max-height:92vh">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>🗂 MY WALLETS</h2>
+      <p class="note" style="text-align:center;margin-bottom:12px">Switch between your wallets, scan any for risk, or take one out. Wallets loaded by <b>seed or JSON</b> are saved <b>encrypted with your PIN</b> on this device.</p>
+      <div id="wmList">${body}</div>
+      <button class="btn btn-buy" style="margin-top:12px" onclick="Confirm.close();Wallet.importSheet()">＋ Add a wallet (seed / phrase / JSON)</button>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-ghost" style="flex:1" onclick="Confirm.close();Wallet.connectXaman()">Xaman</button>
+        <button class="btn btn-ghost" style="flex:1" onclick="Confirm.close();Wallet.connectWatch()">👁 Watch</button>
+      </div>
+      ${noPin ? '<p class="note" style="text-align:center;margin-top:10px;color:var(--yellow)">🔒 Set a PIN (App Lock) to save wallets here. Without one, a loaded seed is kept only for this session.</p>' : ''}
+    </div></div>`;
+  },
+  _card(o) {
+    const name = this._name(o.addr);
+    const c = (typeof Contacts !== 'undefined' && Contacts.get(o.addr)) || null;
+    const risk = c && c.risk && c.risk.level;
+    const rc = risk === 'High' ? 'var(--red)' : risk === 'Medium' ? '#ffb84d' : risk ? 'var(--neon)' : 'var(--text-dim)';
+    const typeLbl = o.type === 'watch' ? 'WATCH-ONLY' : o.type === 'xaman' ? 'XAMAN' : o.saved ? 'SEED · SAVED' : 'SEED · SESSION';
+    const accent = o.live ? 'var(--neon)' : 'var(--border-light)';
+    let btns = '';
+    if (!o.live) btns += `<button class="btn btn-buy" style="width:auto;padding:6px 13px" onclick="Wallets.switchTo('${o.addr}','${o.type}')">⇄ Switch</button>`;
+    else btns += `<span style="align-self:center;color:var(--neon);font-weight:700;font-size:.74em;letter-spacing:1px">● LIVE</span>`;
+    btns += `<button class="btn btn-neon" style="width:auto;padding:6px 11px" onclick="Risk.show('${o.addr}')">🔎 Scan</button>`;
+    if (!name) btns += `<button class="btn btn-ghost" style="width:auto;padding:6px 10px" title="Name it" onclick="Contacts.quickAdd('${o.addr}')">🏷</button>`;
+    if (o.saved) btns += `<button class="btn btn-ghost" style="width:auto;padding:6px 10px" title="Remove from this device" onclick="Wallets.remove('${o.addr}')">🗑</button>`;
+    return `<div class="hud-card" style="--hud:${accent};margin-bottom:10px"><div class="hud-scan"></div>
+      <div style="position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div style="min-width:0">
+          <div style="font-family:'Orbitron',sans-serif;font-weight:700;color:var(--text-bright);font-size:.95em">${this._e(name || o.label || short(o.addr))}</div>
+          <div class="note" style="margin-top:3px;word-break:break-all;font-size:.7em;font-family:'Share Tech Mono',monospace">${this._e(o.addr)}</div>
+        </div>
+        <span style="background:var(--bg3);border:1px solid ${accent};color:${o.live ? 'var(--neon)' : 'var(--text-dim)'};border-radius:6px;padding:2px 7px;font-size:.58em;font-weight:700;letter-spacing:1px;white-space:nowrap">${typeLbl}</span>
+      </div>
+      <div style="position:relative;display:flex;gap:8px;align-items:center;margin-top:9px">
+        <span style="font-size:.62em;letter-spacing:1.5px;color:var(--text-dim)">RISK</span>
+        <span style="background:${rc};color:#000;border-radius:5px;padding:1px 9px;font-size:.66em;font-weight:700">${risk ? this._e(risk).toUpperCase() : 'NOT SCANNED'}</span>
+      </div>
+      <div style="position:relative;display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">${btns}</div>
+    </div>`;
+  },
+  async switchTo(addr, type) {
+    if (type === 'watch') { Confirm.close(); Wallet.connectWatch(addr); return; }
+    if (type === 'xaman') { Confirm.close(); Wallet.connectXaman(); return; }
+    if (!Lock.vaultHas(addr)) { toast('That wallet is not saved on this device', 'err'); return; }
+    if (Lock._pin) {
+      const ok = await Lock.restoreSeedFromVault(Lock._pin, addr);
+      if (ok) { toast('Switched · ' + short(addr), 'ok'); this.open(); } else toast('Could not unlock that wallet', 'err');
+    } else { this._pinPrompt(addr); }
+  },
+  _pinPrompt(addr) {
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Wallets.open()">✕</button>
+      <h2>🔓 ENTER PIN</h2>
+      <p class="note" style="text-align:center">Enter your PIN to switch to <b>${short(addr)}</b>.</p>
+      <input id="wmPin" class="pin-field" type="password" inputmode="numeric" maxlength="12" placeholder="Your PIN" autocomplete="off" onkeydown="if(event.key==='Enter')Wallets.confirmSwitch('${addr}')">
+      <button class="btn btn-buy" style="margin-top:12px" onclick="Wallets.confirmSwitch('${addr}')">Switch</button>
+    </div></div>`;
+    setTimeout(() => { const i = $('wmPin'); if (i) i.focus(); }, 80);
+  },
+  async confirmSwitch(addr) {
+    const pin = (($('wmPin') || {}).value || '').trim(), s = Lock.state();
+    if (!pin) { toast('Enter your PIN', 'work'); return; }
+    let v; try { v = await Lock.pbkdf2(pin, Uint8Array.from(atob(s.salt), c => c.charCodeAt(0))); } catch { toast('Could not verify PIN', 'err'); return; }
+    if (v !== s.verifier) { toast('Incorrect PIN', 'err'); const i = $('wmPin'); if (i) { i.value = ''; i.focus(); } return; }
+    Lock._pin = pin;
+    const ok = await Lock.restoreSeedFromVault(pin, addr);
+    if (ok) { toast('Switched · ' + short(addr), 'ok'); this.open(); } else toast('Could not unlock that wallet', 'err');
+  },
+  remove(addr) {
+    const nm = this._name(addr) || short(addr);
+    if (!confirm('Remove ' + nm + ' from this device?\n\nThis deletes the encrypted seed saved here. Make sure you still have the seed / phrase elsewhere — without it you cannot sign from this wallet again. Funds are NOT affected.')) return;
+    Lock.removeVault(addr);
+    toast('Removed from this device', 'ok');
+    this.open();
   }
 };
 
@@ -6288,11 +6811,7 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', center: true, title: 'We just updated ✨', body: 'A few new things — I’ll point to each on the screen. Tap <b>Next</b>.' },
-    { tab: 'wallet', sel: '#sendBtn', title: '💸 Send (new)', body: 'You can now <b>send XRP and your tokens</b> to any wallet — tap here, pick the asset, paste the address, done. Exchanges need a destination tag; there’s a field for it.' },
-    { tab: 'wallet', sel: '#inboxCard', title: '📥 Inbox (new)', body: 'And when someone sends <b>you</b> an <b>NFT</b> or a <b>Check</b>, it lands here to claim in one tap.' },
-    { tab: 'wallet', sel: '#menuBtn', title: '🔒 Face ID unlock (new)', body: 'Tired of typing your PIN? Open <b>☰ → App Lock</b> and turn on <b>Face ID / fingerprint</b>. A scan opens the app and loads your wallet — your PIN still works as backup.' },
-    { tab: 'wallet', center: true, title: 'You’re all set', body: 'Sending, claiming, Face ID — all new. And if anything breaks, just tap the red error to email me the log. Enjoy!' }
+    { tab: 'wallet', center: true, title: 'Welcome to XRPMan Terminal', body: 'You just got the full <b>guided tour</b>, and a new <b>video intro</b> 🎬 now plays behind the start &amp; unlock screens. Replay the tour anytime from <b>☰ → Interactive Tutorial</b>, and read the <b>📖 Owner’s Manual</b> for the deep dive. If anything ever breaks, tap the red error banner to email me the log. Now go make some moves, Commander.' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
@@ -6326,14 +6845,15 @@ const WhatsNew = {
 // Coach — a real interactive walkthrough. It navigates to each tab, dims the screen, spotlights the
 // actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
 const Coach = {
-  VERSION: 3,            // bump to auto-replay the tutorial for everyone after an update (v3: slippage ceiling, Degen mode, Owner's Manual rewrite)
+  VERSION: 4,            // bump to auto-replay the tutorial for everyone (v4: official public launch — full re-intro: multi-wallet, risk HUD, Send/Receive/Inbox, lighter spotlight)
   i: 0, _firstRun: false, _active: false,
   steps: [
     { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
     { tab: 'wallet', sel: '#nav', title: 'Your control deck', body: 'These six tabs along the <b>top</b> are how you move around: <b>Wallet</b>, <b>NFTs</b>, <b>Discover</b>, <b>Chart</b>, <b>Pools</b> and <b>Orders</b>. We’ll visit each one.' },
-    { tab: 'wallet', sel: '#walletConnectCard', title: '1 · Connect your wallet', body: 'Start here. Tap <b>Connect Xaman</b> (recommended — your keys stay in your wallet), bring your own seed, or watch any address read-only. Nothing signs without your approval in Xaman.' },
+    { tab: 'wallet', sel: '#walletConnectCard', title: '1 · Connect your wallet', body: 'Start here. Tap <b>Connect Xaman</b> (recommended — your keys stay in your wallet), bring your own seed, or watch any address read-only. With a PIN set, seed wallets are <b>saved encrypted on this device</b> — use <b>🗂 Wallets</b> to switch between them, scan or remove them. Nothing signs without your approval.' },
     { tab: 'wallet', sel: '[data-tour="balances"]', title: 'Balances & trustlines', body: 'Your XRP, token balance, LP tokens and <b>trustline</b> status. A trustline is what lets your wallet hold a token — buying one sets it for you automatically.' },
     { tab: 'wallet', sel: '#holdingsCard', title: 'Your tokens', body: 'Every token your wallet holds. <b>Tap any one</b> to jump straight to its live chart and trade it.' },
+    { tab: 'wallet', sel: '#sendBtn', title: 'Send, Receive & Address Book', body: '<b>💸 Send</b> XRP or any token (add a destination tag, a memo, or send it as a Check), <b>📲 Receive</b> shows your address + a QR to scan, and the <b>📇 Address Book</b> saves people by name. Tap <b>🔎 Risk scan</b> on any address to read its on-ledger history and flag red flags. Anything sent <b>to</b> you — NFTs, Checks — lands in your <b>📥 Inbox</b> to claim.' },
     { tab: 'nfts', sel: '[data-tour="nft"]', title: '2 · The NFT Vault', body: 'All your NFTs, grouped into <b>collections by taxon</b> — a 100-piece set shows as one card, not 100. It scales to thousands and plays music & video NFTs.' },
     { tab: 'nfts', sel: '#nftTypeSeg', title: 'Filter by type', body: 'Split your NFTs into <b>Music</b>, <b>Video</b> and <b>Images</b> — or all. Sort newest-first and page through 100 at a time.' },
     { tab: 'nfts', sel: '#nftSearch', title: 'Search & transfer', body: 'Search across everything by name or collection. Open any NFT to play/view it, or <b>Transfer</b> it to a friend — the “you won, here you go” gift flow.' },
@@ -6694,6 +7214,7 @@ const UI = {
       ${item("App.go('amm');Pools.show('xrpman')", '💧', 'Liquidity Pools', 'Your positions, explore pairs, $XRPMAN pool')}
 
       <div class="menu-sec">Security</div>
+      ${item('Wallets.open()', '🗂', 'My Wallets', 'Switch, add or remove saved wallets')}
       ${item('Lock.settings()', '🔒', 'App Lock &amp; PIN', lockSub)}
       ${lk.enabled ? item('Lock.lockNow()', '🔐', 'Lock now', 'Blur the screen until you enter your PIN') : ''}
 
@@ -6772,14 +7293,16 @@ const UI = {
         <p><b>A) Xaman (recommended for most people).</b> Xaman is a separate, trusted wallet app. Your keys stay inside Xaman — this app never sees them. You tap connect, approve in Xaman, and from then on every trade pops up in Xaman for you to approve. Safest option.</p>
         <p><b>B) Bring your own wallet (a seed).</b> Paste a family seed (starts with <b>s</b>), a 12–24 word recovery phrase, the 8-row secret numbers, or wallet file text. The app uses it to sign <b>on this device only</b>. This is the fastest way to trade (no pop-ups, instant signing) and is great for placing many orders at once. By default it is only kept while the app is open — but you can save it under your PIN so you do not re-enter it (section 4).</p>
         <p><b>C) Watch only.</b> Paste any r-address to view a wallet read-only. You can browse balances and charts but cannot trade or sign — there is no key.</p>
+        <p><b>Holding several wallets.</b> You are not limited to one. With a PIN set, every seed/JSON wallet you load is saved (encrypted) on this device, and <b>🗂 My Wallets</b> lets you switch between them, scan each, name them, or remove any. See section 4.</p>
 
         <h4 id="og4">4 · App Lock (PIN) &amp; saving your wallet</h4>
-        <p><b>The PIN does two jobs.</b> First, it locks the app screen so nobody who picks up your phone can poke around. Second — and this is the part people love — for a <b>seed wallet</b> it can <b>save your wallet for you</b>, so you never have to paste your seed again.</p>
+        <p><b>The PIN does two jobs.</b> First, it locks the app screen so nobody who picks up your phone can poke around. Second — and this is the part people love — for a <b>seed wallet</b> it <b>saves your wallet for you</b>, so you never have to paste your seed again.</p>
         <p><b>Setting a PIN.</b> You are offered one after you connect, or set it any time from the menu (the <b>☰</b> button) under App Lock. Choose 4–12 digits. A <b>longer PIN is stronger</b> — please use more than four digits.</p>
-        <p><b>Saving your wallet.</b> When you load a seed wallet with a PIN set, the app offers to keep it. If you say yes, your wallet is stored on this device <b>encrypted with your PIN</b> — scrambled so it is useless to anyone without your exact PIN. Nothing leaves your device.</p>
-        <p><b>Coming back later.</b> Next time you open the app it shows the lock screen. Type your PIN — the app unlocks <b>and</b> your wallet loads automatically. No re-importing. A wrong PIN cannot unlock it.</p>
+        <p><b>Saving happens automatically now.</b> When you load a seed (or JSON) wallet and a PIN is set, the app <b>immediately</b> stores it on this device <b>encrypted with your PIN</b> — scrambled so it is useless to anyone without your exact PIN. Nothing leaves your device. (If you load a wallet <i>before</i> setting a PIN, it asks you to set one, and saves the wallet once you do.)</p>
+        <p><b>Coming back later.</b> Next time you open the app it shows the lock screen. Type your PIN — the app unlocks <b>and</b> your <b>signing</b> wallet loads automatically (never watch-only). No re-importing. A wrong PIN cannot unlock it.</p>
+        <p><b>More than one wallet (🗂 My Wallets).</b> You can keep several wallets on this device. Each seed/JSON wallet you load is saved automatically (PIN set). Open <b>🗂 My Wallets</b> — from the Wallet card or <b>☰ → My Wallets</b> — to see them all as cards, <b>⇄ switch</b> the live one (it asks your PIN if needed), run a <b>🔎 risk scan</b> on any, give one a <b>🏷 name</b>, or <b>🗑 remove</b> one from this device. Removing deletes only the encrypted copy stored here — your funds and your seed held elsewhere are untouched, so keep a backup of the seed before removing.</p>
         <p><b>Face ID / fingerprint unlock (optional).</b> If you'd rather not type your PIN every time, set a PIN first, then open <b>☰ → App Lock → Set up Face ID / fingerprint</b> and enter your PIN once to link it. After that, a face or touch scan opens the app and loads your wallet just like the PIN. It only appears on phones that support it. <b>Your PIN always still works as a backup</b> — biometrics are an extra convenience, never the only way in, so you can never get locked out. If you change your PIN you'll re-link Face ID once. (Signing transactions is unchanged — Xaman still asks for its own approval; Face ID is only for opening the app.)</p>
-        <p><b>Forgetting it.</b> The saved wallet is removed automatically if you disconnect, switch to a different wallet, or reset the lock. You can also just disconnect any time.</p>
+        <p><b>Forgetting it.</b> Disconnecting ends the session but <b>keeps</b> your saved wallets so you can switch back. To delete a saved seed from this device, use <b>🗂 My Wallets → 🗑</b>, or <b>reset the lock</b> (which forgets every saved wallet at once).</p>
         <p><b>Honest note:</b> a very short PIN is easier to guess if your unlocked device is fully in someone else's hands. A longer PIN is far safer. Treat your PIN like a password.</p>
 
         <h4 id="og5">5 · Your balances explained</h4>
@@ -6789,6 +7312,11 @@ const UI = {
         <b>Reserve held</b> — XRP the network locks and you cannot spend. It is roughly <b>1 XRP base + 0.2 XRP for every trustline</b> (or other object) you hold. The reserve is not a fee; it stays yours and frees up if you remove trustlines.</p>
         <p>So if you hold 50 XRP and have a few trustlines, "Spendable" might read ~47 — that is normal. The Max button when buying uses Spendable, so it never tries to dip into the reserve. Tip: always keep a little spare XRP beyond a trade for fees and reserve.</p>
         <p>Below that you also see your <b>token balance</b>, your <b>LP tokens</b> (liquidity pool shares, section 15), your <b>trustline status</b> for the token you are viewing, and a list of <b>every token your wallet holds</b> — tap any one to jump to its chart.</p>
+        <p><b>Moving money in &amp; out.</b> The Balances card has the tools you need:<br>
+        <b>💸 Send</b> — send XRP or any token you hold to an address or a saved contact; you can add a <b>destination tag</b> (needed by most exchanges), a <b>memo</b>, or send it as a <b>Check</b> the other side claims later.<br>
+        <b>📲 Receive</b> — shows your address and a <b>QR code</b> for someone to scan when paying you.<br>
+        <b>📇 Address Book</b> — save wallets by name and label so you know who you sent to, and pick them when sending. Each contact has a <b>🔎 Risk scan</b> (and you can scan any address): it reads the address's on-ledger history and shows a <b>HUD report</b> — a threat gauge, key stats, and flagged patterns — tap the Txns / Contacts / Tokens tiles to drill in, and 💾 save the report. See section 18.<br>
+        <b>📥 Inbox</b> — when someone sends <b>you</b> an NFT, a Check (or an Escrow matures), it appears here to <b>claim</b> in one tap. Nothing moves without your approval.</p>
 
         <h4 id="og6">6 · Trustlines (and how to fix one)</h4>
         <p><b>What it is.</b> A trustline is a one-time switch that lets your wallet hold a specific token. No trustline = the token literally cannot land in your wallet. Each open trustline locks ~0.2 XRP of reserve (see section 5); you get it back if you remove the line.</p>
@@ -6858,6 +7386,7 @@ const UI = {
         <b>•</b> Set a PIN, and make it longer than four digits — especially if you save your wallet on the device.<br>
         <b>•</b> Keep a little spare XRP for fees and reserve so trades do not fail.<br>
         <b>•</b> Double-check the token (issuer/address) before buying — anyone can create a token with a familiar-looking name.<br>
+        <b>•</b> Before you send to a new address, run a <b>🔎 Risk scan</b> on it (from the Address Book, My Wallets, or any send screen). It reads the address's on-ledger history and shows a <b>HUD report</b> — a threat gauge, key stats, and flagged patterns (brand-new account, pass-through/mule flows, frozen issuer, and more) with plain-English reasons. <b>Tap the Txns, Contacts or Tokens tiles</b> to drill into a scrollable list — transactions load 50 at a time with ‹ Prev / Next ›. You can <b>💾 save</b> the report. It flags <b>patterns, not proof</b> — a clean scan is not a guarantee and a flag is not a conviction, so always verify yourself.<br>
         <b>•</b> Start with a small test amount on anything new.<br>
         <b>•</b> No real support team will ever ask for your seed or PIN. Ever.</p>
 
@@ -7085,8 +7614,11 @@ const UI = {
     const el = $('browseResults'); if (!el || !this.browseState) return;
     const st = this.browseState;
     const def = this.BROWSE_SORTS.find(s => s.id === st.sort) || this.BROWSE_SORTS[0];
-    const dir = st.dir === 'asc' ? 1 : -1;
-    let list = st._list.slice().sort((a, b) => dir * ((Number(a[def.metric]) || 0) - (Number(b[def.metric]) || 0)));
+    // Render in the data source's OWN order: the API already sorted by def.api + sortType, so the
+    // concatenated pages are authoritative. We must NOT re-sort client-side — doing it by def.metric broke
+    // the 🆕 New tab, because freshly-launched tokens often come back with created=0 (no dateon indexed
+    // yet) and a numeric re-sort shoved them to the bottom, hiding the very tokens this tab exists to find.
+    let list = st._list.slice();
     if (st.verified) list = list.filter(t => t.verified || t.popular);   // "verified" filter includes popular (500+ holders)
     if (st.q) list = list.filter(t => (t.ticker || '').toLowerCase().includes(st.q) || (t.issuer || '').toLowerCase().includes(st.q));
 
@@ -7217,7 +7749,20 @@ function finishBoot() {
   if (!splash || splash.dataset.done === '1') return;
   splash.dataset.done = '1';
   splash.classList.add('fade-out');
-  setTimeout(() => { splash.style.display = 'none'; }, 700);
+  setTimeout(() => { splash.style.display = 'none'; try { syncCornBg(); } catch {} }, 700);
+}
+// Background video shows ONLY while the splash or the lock screen is up; it goes away once you're in the
+// wallet. One source of truth, called after every gate transition.
+function syncCornBg() {
+  try {
+    const s = document.getElementById('splash-screen');
+    const splashUp = !!(s && getComputedStyle(s).display !== 'none');
+    const locked = (typeof Lock !== 'undefined' && Lock.locked);
+    const show = splashUp || locked;
+    document.body.classList.toggle('cornbg-off', !show);
+    const v = document.getElementById('cornVideo');
+    if (v) { if (show) { const p = v.play && v.play(); if (p && p.catch) p.catch(() => {}); } else { try { v.pause(); } catch {} } }
+  } catch {}
 }
 </script>
 
