@@ -700,7 +700,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <p class="lg-sub">Choisissez votre langue · Elige tu idioma</p>
     <div class="lg-opts">
       <select id="langGateSelect" class="lang-select">
-        <option value="en">🇬🇧 English</option>
+        <option value="en">🇺🇸 English</option>
         <option value="fr">🇫🇷 Français</option>
         <option value="es">🇪🇸 Español</option>
       </select>
@@ -1340,7 +1340,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.19-xrpman-manual-hub-i18n';
+const APP_VERSION = 'v2.5.20-xrpman-manual-hub-i18n';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1425,7 +1425,7 @@ function lsSet(k, v) { try { localStorage.setItem(VKEY + '_' + k, JSON.stringify
 const I18N = {
   lang: (function () { try { const l = lsGet('lang', null) || (navigator.language || 'en').slice(0, 2).toLowerCase(); return ({ en: 1, fr: 1, es: 1 }[l]) ? l : 'en'; } catch { return 'en'; } })(),
   names: { en: 'English', fr: 'Français', es: 'Español' },
-  flags: { en: '🇬🇧', fr: '🇫🇷', es: '🇪🇸' },
+  flags: { en: '🇺🇸', fr: '🇫🇷', es: '🇪🇸' },
   dict: { fr: {}, es: {} },
   t(s) { if (s == null) return s; const d = this.dict[this.lang]; return (d && d[s] != null) ? d[s] : s; },
   set(lang) { if (!this.names[lang]) lang = 'en'; this.lang = lang; try { lsSet('lang', lang); lsSet('lang_chosen', true); } catch {} this.apply(true); try { Confirm.close(); } catch {} toast('✓ ' + this.names[lang]); },
