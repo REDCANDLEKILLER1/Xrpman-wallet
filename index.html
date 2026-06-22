@@ -1340,7 +1340,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.18-xrpman-manual-hub-i18n';
+const APP_VERSION = 'v2.5.19-xrpman-manual-hub-i18n';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -1440,6 +1440,7 @@ const I18N = {
     try { const s = $('langSplash'); if (s) s.innerHTML = this.chips(); } catch {}
     try { const g = $('langGateSelect'); if (g) g.innerHTML = this.optionsHtml(this.lang); } catch {}
     try { if (typeof Coach !== 'undefined' && Coach._active && Coach._paint) Coach._paint(Coach._steps()[Coach.i]); } catch {}   // re-render an open tutorial in the new language (fixes: tour started in English behind the gate)
+    try { if (typeof window.botRetype === 'function') window.botRetype(); } catch {}   // re-render the talk-bot greeting (splash + in-app) in the chosen language
     try { this._watchOverlay(); this.translateTree(document.getElementById('overlayRoot')); } catch {}
     if (reRender) { try { if (typeof App !== 'undefined' && App.go) App.go(App.tab || 'wallet'); } catch {} try { if (typeof Wallet !== 'undefined' && Wallet.addr) Wallet.render(); } catch {} }
   },
@@ -8923,7 +8924,7 @@ function syncCornBg() {
   function typeInto(id, text, speed) {
     var t = $(id); if (!t) return;
     if (_typers[id]) { clearInterval(_typers[id]); _typers[id] = null; }
-    text = String(text == null ? '' : text); try { if (typeof window.t === 'function') text = window.t(text); } catch (e) {} t.textContent = ''; t.scrollTop = 0;
+    text = String(text == null ? '' : text); t.dataset.en = text; t.dataset.spd = String(speed || 28); try { if (typeof window.t === 'function') text = window.t(text); } catch (e) {} t.textContent = ''; t.scrollTop = 0;
     var i = 0; speed = speed || 28;
     _typers[id] = setInterval(function () {
       i++; t.textContent = text.slice(0, i); t.scrollTop = t.scrollHeight;
@@ -9010,7 +9011,11 @@ function syncCornBg() {
     ];
     typeInto('boot-greeter-text', pick(pool), 26);
   }
-  window.xrpmanReact = react; window.xrpmanNextMessage = nextMessage; window.startXrpmanAssistant = start;
+  // Re-type the talk-bot lines (splash greeter + in-app strip) from their stored English source so a
+  // language change RE-TRANSLATES whatever is on screen (the splash greeting was typed once and never
+  // refreshed when the language was switched). Called by I18N.apply().
+  function retypeBots() { ['boot-greeter-text', 'xrpman-text'].forEach(function (id) { var el = $(id); if (el && el.dataset && el.dataset.en) typeInto(id, el.dataset.en, parseInt(el.dataset.spd, 10) || 28); }); }
+  window.xrpmanReact = react; window.xrpmanNextMessage = nextMessage; window.startXrpmanAssistant = start; window.botRetype = retypeBots;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootGreeter); else bootGreeter();
   var startWatch = setInterval(function () {
     var sp = $('splash-screen');
