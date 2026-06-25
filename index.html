@@ -570,7 +570,33 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-actions{display:flex;gap:8px;margin:2px 0 10px}
 .lim-actions .lim-add{margin:0;flex:1}
 .lim-actions #limGrid{flex:0 0 auto;min-width:92px}
-.lim-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:9px}
+.lim-row{display:grid;grid-template-columns:auto 1fr 1fr auto;gap:7px;align-items:end;margin-bottom:9px}
+.lim-rside{align-self:end;height:40px;min-width:40px;border-radius:8px;border:1px solid var(--border-light);font-family:'Orbitron',sans-serif;font-size:.5em;letter-spacing:.5px;cursor:pointer;line-height:1;padding:0 3px}
+.lim-rside:active{transform:scale(.94)}
+.lim-rside.buy{background:var(--neon-dim);color:var(--neon);border-color:var(--neon)}
+.lim-rside.sell{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff;border-color:#ff4d88}
+.lim-grid-panel{margin:2px 0 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);overflow:hidden}
+.lim-grid-panel summary{cursor:pointer;list-style:none;padding:10px 12px;font-size:.64em;color:var(--neon);font-family:'Orbitron',sans-serif;letter-spacing:1px}
+.lim-grid-panel summary::-webkit-details-marker{display:none}
+.lim-grid-panel[open] summary{border-bottom:1px solid var(--border)}
+.lgp-body{padding:11px 12px 12px;display:flex;flex-direction:column;gap:9px}
+.lgp-row{display:flex;align-items:center;gap:8px}
+.lim-seg2,.lim-seg3,.lim-unit{display:flex;gap:6px}
+.lim-seg2 button,.lim-seg3 button,.lim-unit button{flex:1;min-height:36px;background:var(--bg2);border:1px solid var(--border-light);color:var(--text);border-radius:10px;font-family:'Orbitron',sans-serif;font-size:.56em;letter-spacing:.5px;cursor:pointer;line-height:1.1;padding:0 4px}
+.lim-seg2 button:active,.lim-seg3 button:active,.lim-unit button:active{transform:scale(.97)}
+.lim-seg2 button.active,.lim-seg3 button.active,.lim-unit button.active{background:var(--neon);color:#2a2000;border-color:var(--neon)}
+.lim-seg3 button.active[data-s="sell"]{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff;border-color:#ff4d88}
+.lim-range-row{display:flex;gap:8px}
+.lim-range-row input{flex:1;min-width:0}
+.lim-unit{flex:0 0 auto;width:124px}
+.lgp-preview{font-size:.66em;color:var(--text-dim);text-align:center;min-height:.9em}
+.lgp-preview b{color:var(--text-bright)}
+.lim-guard{font-size:.68em;text-align:center;margin:2px 0 8px;color:var(--text-dim);background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:7px 10px;line-height:1.5}
+.lim-guard b{color:var(--text-bright)}
+.lim-guard.bad{color:#ffd2d2;border-color:var(--red);background:rgba(255,51,51,.08)}
+.lim-guard.bad b{color:#fff}
+.lim-cancelbtn{margin-left:8px;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:6px;padding:2px 9px;font-size:.85em;cursor:pointer}
+#limRows{max-height:46vh;overflow-y:auto}
 .lim-row label{font-size:.58em;color:var(--text-dim);letter-spacing:.5px;display:block;margin-bottom:3px;text-transform:uppercase}
 .lim-row input{width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:#ffcc00;padding:9px 10px;font-family:'Share Tech Mono',monospace;font-size:1.05em}
 .lim-row input:focus{outline:none;border-color:var(--neon)}
@@ -1340,7 +1366,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.20-xrpman-manual-hub-i18n';
+const APP_VERSION = 'v2.5.22-xrpman-grid-bot';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2218,6 +2244,24 @@ Object.assign(I18N.dict.es, {
   'Your talk-bot now greets and guides you in the language you picked. More languages can be added as people ask.': 'Tu talk-bot ahora te saluda y te guía en el idioma que elegiste. Se pueden añadir más idiomas según los pidan.',
   'That’s the update': 'Esa es la actualización',
   'Trilingual app, a fresh illustrated manual, and a bot that talks your talk. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.': 'App trilingüe, un manual ilustrado nuevo, y un bot que habla tu idioma. Repite esto desde <b>☰</b> cuando quieras. Ahora ve a moverte, Comandante.'
+});
+Object.assign(I18N.dict.fr, {'The grid bot builds a whole ladder of limit orders in one tap. Open <b>⊞ Grid bot</b> and choose how it\'s spaced: <b>Steps</b> (set how many rungs and the % spacing) or <b>Range</b> (set a low and a high price and how many rungs to spread between them). Pick a side — <b>Buy</b>, <b>Sell</b>, or <b>Both</b> (Both puts buys below the market and sells above it). Type a <b>total to spread</b> evenly across the rungs, in your token or in XRP. The builder previews the rungs and the XRP reserve they\'ll lock; tap <b>Generate ladder</b>, tweak any rung (each can be flipped buy/sell), then <b>PLACE</b>. Up to 100 rungs on a seed wallet (placed one after another with progress and a Stop button); with Xaman each order is approved one at a time. Every resting offer holds ~0.2 XRP reserve, returned when it fills or you cancel.': 'Le bot grille construit toute une échelle d\'ordres à cours limité en une touche. Ouvrez <b>⊞ Grid bot</b> et choisissez l\'espacement : <b>Steps</b> (fixez le nombre de barreaux et l\'espacement en %) ou <b>Range</b> (fixez un prix bas et un prix haut et combien de barreaux répartir entre les deux). Choisissez un côté — <b>Buy</b>, <b>Sell</b> ou <b>Both</b> (Both place les achats sous le marché et les ventes au-dessus). Tapez un <b>total à répartir</b> également sur les barreaux, dans votre jeton ou en XRP. Le constructeur prévisualise les barreaux et la réserve XRP qu\'ils bloqueront ; touchez <b>Generate ladder</b>, ajustez n\'importe quel barreau (chacun peut basculer achat/vente), puis <b>PLACE</b>. Jusqu\'à 100 barreaux sur un portefeuille seed (posés l\'un après l\'autre avec progression et un bouton Stop) ; avec Xaman, chaque ordre est approuvé un par un. Chaque offre au repos retient ~0,2 XRP de réserve, rendue quand elle se remplit ou que vous annulez.'});
+Object.assign(I18N.dict.es, {'The grid bot builds a whole ladder of limit orders in one tap. Open <b>⊞ Grid bot</b> and choose how it\'s spaced: <b>Steps</b> (set how many rungs and the % spacing) or <b>Range</b> (set a low and a high price and how many rungs to spread between them). Pick a side — <b>Buy</b>, <b>Sell</b>, or <b>Both</b> (Both puts buys below the market and sells above it). Type a <b>total to spread</b> evenly across the rungs, in your token or in XRP. The builder previews the rungs and the XRP reserve they\'ll lock; tap <b>Generate ladder</b>, tweak any rung (each can be flipped buy/sell), then <b>PLACE</b>. Up to 100 rungs on a seed wallet (placed one after another with progress and a Stop button); with Xaman each order is approved one at a time. Every resting offer holds ~0.2 XRP reserve, returned when it fills or you cancel.': 'El bot de grilla construye toda una escalera de órdenes limitadas con un toque. Abre <b>⊞ Grid bot</b> y elige el espaciado: <b>Steps</b> (fija cuántos peldaños y el espaciado en %) o <b>Range</b> (fija un precio bajo y uno alto y cuántos peldaños repartir entre ellos). Elige un lado — <b>Buy</b>, <b>Sell</b> o <b>Both</b> (Both pone las compras debajo del mercado y las ventas encima). Escribe un <b>total a repartir</b> por igual entre los peldaños, en tu token o en XRP. El constructor previsualiza los peldaños y la reserva de XRP que bloquearán; toca <b>Generate ladder</b>, ajusta cualquier peldaño (cada uno puede cambiar compra/venta), luego <b>PLACE</b>. Hasta 100 peldaños en una cartera seed (colocados uno tras otro con progreso y un botón Stop); con Xaman cada orden se aprueba de una en una. Cada oferta en reposo retiene ~0,2 XRP de reserva, devuelta cuando se llena o la cancelas.'});
+Object.assign(I18N.dict.fr, {
+  '📈 Grid bot, leveled up': '📈 Le bot grille, amélioré',
+  'The <b>⊞ Grid bot</b> is now a full ladder builder. Space it by <b>Steps</b> (how many rungs + % apart) or by a <b>price Range</b> (low → high), spread a <b>total</b> evenly in $XRPMAN or XRP, and place up to <b>100 rungs</b> at once.': 'Le <b>⊞ Grid bot</b> est maintenant un vrai constructeur d’échelle. Espacez-le par <b>Steps</b> (nombre de barreaux + % d’écart) ou par une <b>plage de prix</b> (bas → haut), répartissez un <b>total</b> également en $XRPMAN ou en XRP, et placez jusqu’à <b>100 barreaux</b> d’un coup.',
+  'Buy AND sell in one grid': 'Acheter ET vendre dans une grille',
+  'Pick <b>Both</b> and a single grid lays <b>buys below</b> the market and <b>sells above</b> it — a real range grid. It previews the XRP <b>reserve</b> each order locks and won\'t let you place a grid you can\'t afford.': 'Choisissez <b>Both</b> et une seule grille pose des <b>achats sous</b> le marché et des <b>ventes au-dessus</b> — une vraie grille de plage. Elle prévisualise la <b>réserve</b> XRP que chaque ordre bloque et vous empêche de placer une grille que vous ne pouvez pas vous offrir.',
+  'That’s the update': 'Voilà la mise à jour',
+  'Open the chart, tap <b>Limit</b>, then <b>⊞ Grid bot</b> to build one. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.': 'Ouvrez le graphique, touchez <b>Limit</b>, puis <b>⊞ Grid bot</b> pour en construire une. Rejouez ceci depuis <b>☰</b> à tout moment. Maintenant, à vous de jouer, Commandant.'
+});
+Object.assign(I18N.dict.es, {
+  '📈 Grid bot, leveled up': '📈 El bot de grilla, mejorado',
+  'The <b>⊞ Grid bot</b> is now a full ladder builder. Space it by <b>Steps</b> (how many rungs + % apart) or by a <b>price Range</b> (low → high), spread a <b>total</b> evenly in $XRPMAN or XRP, and place up to <b>100 rungs</b> at once.': 'El <b>⊞ Grid bot</b> ahora es un constructor de escalera completo. Espácialo por <b>Steps</b> (cuántos peldaños + % de separación) o por un <b>rango de precio</b> (bajo → alto), reparte un <b>total</b> por igual en $XRPMAN o en XRP, y coloca hasta <b>100 peldaños</b> de una vez.',
+  'Buy AND sell in one grid': 'Comprar Y vender en una grilla',
+  'Pick <b>Both</b> and a single grid lays <b>buys below</b> the market and <b>sells above</b> it — a real range grid. It previews the XRP <b>reserve</b> each order locks and won\'t let you place a grid you can\'t afford.': 'Elige <b>Both</b> y una sola grilla coloca <b>compras debajo</b> del mercado y <b>ventas encima</b> — una grilla de rango real. Previsualiza la <b>reserva</b> de XRP que bloquea cada orden y no te deja colocar una grilla que no puedes pagar.',
+  'That’s the update': 'Esa es la actualización',
+  'Open the chart, tap <b>Limit</b>, then <b>⊞ Grid bot</b> to build one. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.': 'Abre el gráfico, toca <b>Limit</b>, luego <b>⊞ Grid bot</b> para construir una. Repite esto desde <b>☰</b> cuando quieras. Ahora ve a moverte, Comandante.'
 });
 function toast(msg, type = 'ok', ms = 2600) {
   try { msg = I18N.t(msg); } catch {}   // translate known static messages (untranslated → English)
@@ -4063,14 +4107,24 @@ const Xaman = {
     }
     let resp;
     try {
-      // Intentionally NO return_url. Per Xaman's own guidance, omitting it makes the wallet show a
-      // native "Close" button after signing, and the OS returns the user to the EXACT browser tab
-      // that launched the request (plain app-switching, not a URL navigation — so it can never land
-      // in the wrong browser, and Xaman never hangs on a return it can't honor). This tab confirms
-      // via the WebSocket/poll below regardless, so the return path was never needed.
+      // Ask Xaman to show a "Return to <app>" button after signing via return_url. We point it back at
+      // THIS app's own https origin with our own cid (+ {txid} for Xaman to substitute) — so the return
+      // is independent of any wallet template slug, and consumeReturn() below restores state on the fresh
+      // page load mobile gives us. Gated on https: a file:// / dev origin has no real return target, so
+      // we omit it (per Xaman's guidance) and fall back to the old Close-button + WebSocket/poll path,
+      // which still resolves this tab. The whole block is also non-breaking: if the proxy doesn't forward
+      // `options`/`custom_meta`, Xaman simply behaves as before. (expire = minutes the request stays valid.)
+      const body = { txjson };
+      try {
+        if (location.protocol === 'https:') {
+          const ret = location.origin + location.pathname + '?cid=' + encodeURIComponent(cid) + '&txid={txid}';
+          body.options = { expire: 120, return_url: { web: ret, app: ret } };
+          body.custom_meta = { identifier: cid };
+        }
+      } catch (e) {}
       resp = await fetch(this.base() + '/api/payload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ txjson })
+        body: JSON.stringify(body)
       });
     } catch (netErr) {
       const msg = 'Cannot reach the Xaman proxy at ' + this.base() + '/api/payload (' + netErr.message + '). Check CONFIG.xamanProxyBase / the Replit proxy is awake.';
@@ -5217,14 +5271,17 @@ const WalletScan = {
 //    fixed cockpit HUD never overflows. Multi-order "all at once" works with a self-custody seed
 //    (signed in-memory, no pop-ups); Xaman signs one at a time (no atomic Batch on mainnet yet). ──
 const LimitUI = {
-  side: 'buy', mkt: 0, spread: 2, _busy: false,
+  side: 'buy', mkt: 0, spread: 2, _busy: false, _cancel: false,
+  MAX_RUNGS: 100,                                  // 50 buy + 50 sell in BOTH mode
+  grid: { layout: 'steps', sideMode: 'buy', count: 20, step: 2, low: 0, high: 0, total: 0, unit: 'token' },
   multiAllowed() { return Wallet.walletType === 'local'; },   // in-memory key can sign a burst without page round-trips
   open() {
     if (!Wallet.addr) { toast('Connect a wallet to place limit orders', 'work'); App.go('wallet'); return; }
     this.side = (typeof Swap !== 'undefined' && Swap.mode) || 'buy';
+    this.grid.sideMode = this.side; this.grid.step = this.spread;
     this.mkt = (Data.pool && Data.pool.price) || 0;
     this.render();
-    Data.getPool().then(p => { if (p && p.price) { this.mkt = p.price; const e = $('limMkt'); if (e) e.innerHTML = this.mktHtml(); this.recalc(); } }).catch(() => {});
+    Data.getPool().then(p => { if (p && p.price) { this.mkt = p.price; const e = $('limMkt'); if (e) e.innerHTML = this.mktHtml(); this.gridPreview(); this.recalc(); } }).catch(() => {});
     this.loadOpen();
   },
   close() { if (this._busy) return; $('overlayRoot').innerHTML = ''; },
@@ -5245,31 +5302,121 @@ const LimitUI = {
     this._active = row; inp.dispatchEvent(new Event('input'));
   },
   useMarket() { this.setQuick(0); },
-  setSpread(v) { this.spread = v; document.querySelectorAll('.lim-spread .lim-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.sp) === v)); },
-  // ⊞ one-tap ladder: spread the rungs around market (below for buys, above for sells) by the chosen
-  //    step, and — if you typed a total — split that amount evenly across every rung
-  buildGrid() {
-    if (!(this.mkt > 0)) { toast('Market price still loading…', 'work'); return; }
-    const rc = $('limRows'); if (!rc) return;
-    if (this.multiAllowed()) { while (rc.querySelectorAll('.lim-row').length < 4) rc.insertAdjacentHTML('beforeend', this.rowHtml(false)); }
-    const rows = [...rc.querySelectorAll('.lim-row')];
-    const step = this.spread || 2, dir = this.side === 'buy' ? -1 : 1;
-    const totalEl = $('limTotal'), total = totalEl ? Number(totalEl.value) : 0;
-    const per = total > 0 ? total / rows.length : 0;
-    rows.forEach((r, i) => {
-      r.querySelector('.lim-price').value = this.fmtPx(this.mkt * (1 + dir * step * (i + 1) / 100));
-      if (per > 0) r.querySelector('.lim-amt').value = String(Number(per.toFixed(6)));
-    });
-    this.recalc();
-    toast('Ladder set ' + (this.side === 'buy' ? 'below' : 'above') + ' market · ' + step + '% steps' + (per > 0 ? ' · ' + fmt(total, 4) + ' ' + TKSYM() + ' split ' + rows.length + ' ways' : ' — add your amounts'), 'ok', 2600);
+  setSpread(v) { this.grid.step = v; this.spread = v; document.querySelectorAll('.lim-spread .lim-chip').forEach(c => c.classList.toggle('active', Number(c.dataset.sp) === v)); this.gridPreview(); },
+  _reserveOwner() { return (Wallet.RESERVE_OWNER || 0.2); },
+  _spendable() { return (Wallet.spendableXRP ? Wallet.spendableXRP() : (Wallet._xrpBal || 0)); },
+
+  // ── grid builder controls ──────────────────────────────────────────────
+  setGridLayout(l) {
+    this.grid.layout = l;
+    document.querySelectorAll('.lgp-layout button').forEach(b => b.classList.toggle('active', b.dataset.l === l));
+    const st = $('gStepsRow'), rg = $('gRangeRow');
+    if (st) st.style.display = l === 'steps' ? '' : 'none';
+    if (rg) rg.style.display = l === 'range' ? '' : 'none';
+    if (l === 'range' && this.mkt > 0) { const lo = $('gLow'), hi = $('gHigh'); if (lo && !Number(lo.value)) lo.value = this.fmtPx(this.mkt * 0.9); if (hi && !Number(hi.value)) hi.value = this.fmtPx(this.mkt * 1.1); }
+    this.gridPreview();
   },
-  rowHtml(first) {
-    const sym = TKSYM();
-    return '<div class="lim-row">'
+  setGridSide(s) { this.grid.sideMode = s; document.querySelectorAll('.lgp-side button').forEach(b => b.classList.toggle('active', b.dataset.s === s)); this.gridPreview(); },
+  setGridUnit(u) { this.grid.unit = u; document.querySelectorAll('.lim-unit button').forEach(b => b.classList.toggle('active', b.dataset.u === u)); this.gridPreview(); },
+  setGridCount(n) { const el = $('gCount'); if (el) el.value = n; this.gridPreview(); },
+  _readGrid() {
+    const g = this.grid, num = id => { const e = $(id); return e ? Number(e.value) : 0; };
+    g.count = Math.floor(num('gCount')) || 0; g.total = num('gTotal') || 0; g.low = num('gLow') || 0; g.high = num('gHigh') || 0;
+    return g;
+  },
+  // Build the rung list {px, am?, sd} from the grid config. Returns {rungs} or {err}.
+  _buildRungs() {
+    const g = this._readGrid();
+    if (g.count < 2) return { err: 'Enter at least 2 rungs' };
+    const count = Math.min(g.count, this.MAX_RUNGS), mode = g.sideMode;
+    let rungs = [];
+    if (g.layout === 'range') {
+      if (!(g.low > 0) || !(g.high > 0) || g.high <= g.low) return { err: 'Set a low and a high price (high > low)' };
+      for (let i = 0; i < count; i++) rungs.push({ px: g.low + (g.high - g.low) * i / (count - 1) });
+      if (mode === 'both') { if (!(this.mkt > 0)) return { err: 'Market price still loading…' }; rungs.forEach(r => r.sd = r.px < this.mkt ? 'buy' : 'sell'); }
+      else rungs.forEach(r => r.sd = mode);
+    } else {                                        // STEPS — outward from market
+      if (!(this.mkt > 0)) return { err: 'Market price still loading…' };
+      const step = g.step || 2;
+      if (mode === 'both') {
+        let nSell = Math.floor(count / 2), nBuy = count - nSell;   // odd extra → BUY
+        nBuy = Math.min(nBuy, 50); nSell = Math.min(nSell, 50);
+        for (let i = 0; i < nBuy; i++) rungs.push({ px: this.mkt * (1 - step * (i + 1) / 100), sd: 'buy' });
+        for (let i = 0; i < nSell; i++) rungs.push({ px: this.mkt * (1 + step * (i + 1) / 100), sd: 'sell' });
+      } else {
+        const dir = mode === 'buy' ? -1 : 1;
+        for (let i = 0; i < count; i++) rungs.push({ px: this.mkt * (1 + dir * step * (i + 1) / 100), sd: mode });
+      }
+    }
+    rungs = rungs.filter(r => r.px > 1e-12);          // drop dust prices
+    if (!rungs.length) return { err: 'Prices rounded to zero — widen the range' };
+    if (mode === 'both') rungs = rungs.filter(r => r.sd === 'buy').slice(0, 50).concat(rungs.filter(r => r.sd === 'sell').slice(0, 50));
+    else rungs = rungs.slice(0, this.MAX_RUNGS);
+    // distribute the total evenly (50/50 across sides in BOTH)
+    const total = g.total || 0;
+    if (total > 0) {
+      const buys = rungs.filter(r => r.sd === 'buy'), sells = rungs.filter(r => r.sd === 'sell');
+      let buyBudget = 0, sellBudget = 0;
+      if (mode === 'both') { if (buys.length && sells.length) { buyBudget = total / 2; sellBudget = total / 2; } else if (buys.length) buyBudget = total; else sellBudget = total; }
+      else if (mode === 'buy') buyBudget = total; else sellBudget = total;
+      const perBuy = buys.length ? buyBudget / buys.length : 0, perSell = sells.length ? sellBudget / sells.length : 0;
+      rungs.forEach(r => { const per = r.sd === 'buy' ? perBuy : perSell; r.am = per > 0 ? (g.unit === 'xrp' ? per / r.px : per) : 0; });
+    }
+    return { rungs };
+  },
+  gridPreview() {
+    const el = $('gPreview'); if (!el) return;
+    const res = this._buildRungs();
+    if (res.err) { el.innerHTML = '<span class="dim">' + res.err + '</span>'; return; }
+    const rungs = res.rungs, nB = rungs.filter(r => r.sd === 'buy').length, nS = rungs.length - nB;
+    el.innerHTML = rungs.length + ' rung' + (rungs.length > 1 ? 's' : '') + (nB && nS ? ' · ' + nB + ' buy + ' + nS + ' sell' : '') + ' · locks <b>' + fmt(this._reserveOwner() * rungs.length, 2) + '</b> XRP reserve';
+  },
+  generateGrid() {
+    const res = this._buildRungs();
+    if (res.err) { toast(res.err, 'work'); return; }
+    let rungs = res.rungs, skipped = 0;
+    const hasAmt = rungs.some(r => r.am != null);
+    if (hasAmt) { const before = rungs.length; rungs = rungs.filter(r => r.am == null || (r.am > 0 && tokPrec(r.am) !== '0')); skipped = before - rungs.length; }
+    if (!rungs.length) { toast('All rungs too small — increase the total', 'work'); return; }
+    const rc = $('limRows'); if (!rc) return;
+    rc.innerHTML = rungs.map(r => this.rowHtml(rungs.length === 1, r.sd)).join('');
+    [...rc.querySelectorAll('.lim-row')].forEach((el, i) => {
+      el.querySelector('.lim-price').value = this.fmtPx(rungs[i].px);
+      if (rungs[i].am != null && rungs[i].am > 0) el.querySelector('.lim-amt').value = tokPrec(rungs[i].am);
+    });
+    const nB = rungs.filter(r => r.sd === 'buy').length, nS = rungs.length - nB;
+    const d = $('limGridDetails'); if (d) d.open = false;     // collapse builder so rungs are visible
+    this.recalc();
+    toast('Ladder built · ' + rungs.length + ' rungs' + (nB && nS ? ' (' + nB + ' buy + ' + nS + ' sell)' : '') + (skipped ? ' · ' + skipped + ' dust skipped' : ''), 'ok', 3000);
+  },
+  gridPanelHtml() {
+    const sym = TKSYM(), g = this.grid;
+    return '<details class="lim-grid-panel" id="limGridDetails"><summary>⊞ Grid bot — build a whole ladder</summary><div class="lgp-body">'
+      + '<div class="seg lim-seg2 lgp-layout"><button data-l="steps" class="' + (g.layout === 'steps' ? 'active' : '') + '" onclick="LimitUI.setGridLayout(\'steps\')">STEPS · %</button><button data-l="range" class="' + (g.layout === 'range' ? 'active' : '') + '" onclick="LimitUI.setGridLayout(\'range\')">RANGE · LOW/HIGH</button></div>'
+      + '<div class="seg lim-seg3 lgp-side"><button data-s="buy" class="' + (g.sideMode === 'buy' ? 'active' : '') + '" onclick="LimitUI.setGridSide(\'buy\')">BUY</button><button data-s="sell" class="' + (g.sideMode === 'sell' ? 'active' : '') + '" onclick="LimitUI.setGridSide(\'sell\')">SELL</button><button data-s="both" class="' + (g.sideMode === 'both' ? 'active' : '') + '" onclick="LimitUI.setGridSide(\'both\')">BOTH</button></div>'
+      + '<div class="lgp-row"><span class="lim-qlbl">Rungs</span><input id="gCount" class="lim-total" type="number" inputmode="numeric" placeholder="2–100" value="' + (g.count || '') + '" oninput="LimitUI.gridPreview()"></div>'
+      + '<div class="lim-quick">' + [10, 20, 50, 100].map(n => '<button class="lim-chip" onclick="LimitUI.setGridCount(' + n + ')">' + n + '</button>').join('') + '</div>'
+      + '<div id="gStepsRow" class="lgp-row"' + (g.layout === 'range' ? ' style="display:none"' : '') + '><span class="lim-qlbl">Step</span><div class="lim-spread">' + [1, 2, 5].map(v => '<button class="lim-chip' + (g.step === v ? ' active' : '') + '" data-sp="' + v + '" onclick="LimitUI.setSpread(' + v + ')">' + v + '%</button>').join('') + '</div></div>'
+      + '<div id="gRangeRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><input id="gLow" class="lim-total" type="number" inputmode="decimal" placeholder="low price" value="' + (g.low || '') + '" oninput="LimitUI.gridPreview()"><input id="gHigh" class="lim-total" type="number" inputmode="decimal" placeholder="high price" value="' + (g.high || '') + '" oninput="LimitUI.gridPreview()"></div>'
+      + '<div class="lgp-row"><span class="lim-qlbl">Total</span><input id="gTotal" class="lim-total" type="number" inputmode="decimal" placeholder="spread amount (optional)" value="' + (g.total || '') + '" oninput="LimitUI.gridPreview()"><div class="seg lim-unit"><button data-u="token" class="' + (g.unit === 'token' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'token\')">' + sym + '</button><button data-u="xrp" class="' + (g.unit === 'xrp' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'xrp\')">XRP</button></div></div>'
+      + '<div id="gPreview" class="lgp-preview"></div>'
+      + '<button class="lim-add" style="margin:0" onclick="LimitUI.generateGrid()">⊞ GENERATE LADDER</button>'
+      + '</div></details>';
+  },
+  rowHtml(first, side) {
+    const sym = TKSYM(); side = side || this.side;
+    return '<div class="lim-row" data-side="' + side + '">'
+      + '<button class="lim-rside ' + side + '" onclick="LimitUI.flipRow(this)" title="Tap to flip buy/sell">' + (side === 'buy' ? 'BUY' : 'SELL') + '</button>'
       + '<div><label>Price (XRP/' + sym + ')</label><input class="lim-price" type="number" inputmode="decimal" placeholder="0.0" onfocus="LimitUI._focus(this)" oninput="LimitUI.recalc()"></div>'
       + '<div><label>Amount (' + sym + ')</label><input class="lim-amt" type="number" inputmode="decimal" placeholder="0.0" oninput="LimitUI.recalc()"></div>'
       + '<button class="lim-del" onclick="LimitUI.removeRow(this)"' + (first ? ' style="visibility:hidden"' : '') + '>✕</button>'
       + '<div class="lim-hint"></div></div>';
+  },
+  flipRow(btn) {
+    const row = btn.closest('.lim-row'); if (!row) return;
+    const s = row.dataset.side === 'buy' ? 'sell' : 'buy';
+    row.dataset.side = s; btn.textContent = s === 'buy' ? 'BUY' : 'SELL'; btn.className = 'lim-rside ' + s;
+    this.recalc();
   },
   render() {
     const sym = TKSYM(), multi = this.multiAllowed();
@@ -5287,11 +5434,11 @@ const LimitUI = {
       + '<li><b class="k">Pick a side</b> — BUY or SELL ' + sym + '.</li>'
       + '<li><b class="k">Set a price</b> — tap the <b>MARKET</b> card to use spot, tap a <b>% chip</b> to offset from market, or type it.</li>'
       + '<li><b class="k">Amount</b> is in ' + sym + '; each rung shows its XRP total &amp; % vs market.</li>'
-      + '<li><b class="k">＋ ADD PRICE</b> stacks a ladder (up to 8 rungs).</li>'
-      + '<li><b class="k">⊞ GRID bot</b> — pick a step (1/2/5%), optionally type a <b>split total</b>, and it builds the whole ladder around market for you.</li>'
+      + '<li><b class="k">＋ ADD PRICE</b> stacks a ladder by hand (up to 100 rungs on a seed wallet).</li>'
+      + '<li><b class="k">⊞ Grid bot</b> — pick <b>Steps</b> (count + %) or <b>Range</b> (low/high), choose <b>Buy / Sell / Both</b>, type a <b>total to spread</b> in ' + sym + ' or XRP, and it builds the whole ladder. <b>Both</b> puts buys below market and sells above.</li>'
       + '<li><b class="k">PLACE</b> — open orders show below with one-tap ✕ cancel.</li>'
       + '</ol>'
-      + '<p><b>Seed wallet:</b> the whole ladder signs on-device in one tap. <b>Xaman:</b> one order at a time (each needs its own approval).</p>'
+      + '<p>Each resting offer locks ~<b>0.2 XRP</b> reserve (returned when it fills or you cancel). <b>Seed wallet:</b> the whole ladder signs on-device. <b>Xaman:</b> one order at a time.</p>'
       + '<p style="margin-top:6px"><span class="k" style="cursor:pointer;text-decoration:underline" onclick="Manual.home()">Open the full Owner\'s Manual ›</span></p>'
       + '</div></details>'
       + '<div id="limMkt" class="lim-mkt" onclick="LimitUI.useMarket()" title="Tap to use market price">' + this.mktHtml() + '</div>'
@@ -5300,33 +5447,30 @@ const LimitUI = {
       + '<button id="limSell" class="' + (this.side === 'sell' ? 'active' : '') + '" onclick="LimitUI.setSide(\'sell\')">SELL ' + sym + '</button></div>'
       + '<div class="lim-qrow"><span class="lim-qlbl">Set<br>price</span><div id="limQuick" class="lim-quick">' + this.quickHtml() + '</div></div>'
       + '<div id="limRows">' + this.rowHtml(true) + '</div>'
-      + '<div class="lim-grid-cfg"><span class="lim-qlbl">Grid<br>step</span>'
-      + '<div class="lim-spread">' + [1, 2, 5].map(v => '<button class="lim-chip' + (this.spread === v ? ' active' : '') + '" data-sp="' + v + '" onclick="LimitUI.setSpread(' + v + ')">' + v + '%</button>').join('') + '</div>'
-      + '<input id="limTotal" class="lim-total" type="number" inputmode="decimal" placeholder="split total ' + sym + ' (optional)"></div>'
-      + '<div class="lim-actions">'
       + '<button class="lim-add" id="limAdd" onclick="LimitUI.addRow()"' + (multi ? '' : ' disabled') + '>＋ ADD PRICE</button>'
-      + '<button class="lim-add" id="limGrid" onclick="LimitUI.buildGrid()" title="Auto-fill a price ladder around market, split your total across the rungs">⊞ GRID</button>'
-      + '</div>'
+      + this.gridPanelHtml()
       + '<div id="limSum" class="lim-sum"></div>'
+      + '<div id="limGuard" class="lim-guard" style="display:none"></div>'
       + '<p class="lim-note">' + note + '</p>'
       + '<button class="btn ' + (this.side === 'buy' ? 'btn-buy' : 'btn-sell') + '" id="limPlace" onclick="LimitUI.place()">PLACE ORDER</button>'
       + '<div id="limProg" class="lim-sum" style="display:none;color:var(--neon);margin-top:10px"></div>'
       + '<div class="lim-open"><h4>YOUR OPEN ORDERS</h4><div id="limOpen"><p class="note">Loading…</p></div></div>'
       + '</div></div>';
+    this.gridPreview();
     this.recalc();
   },
   setSide(s) {
     this.side = s;
     const b = $('limBuy'), sl = $('limSell'); if (b) b.classList.toggle('active', s === 'buy'); if (sl) sl.classList.toggle('active', s === 'sell');
-    const pb = $('limPlace'); if (pb) pb.className = 'btn ' + (s === 'buy' ? 'btn-buy' : 'btn-sell');
+    document.querySelectorAll('#limRows .lim-row').forEach(r => { r.dataset.side = s; const p = r.querySelector('.lim-rside'); if (p) { p.textContent = s === 'buy' ? 'BUY' : 'SELL'; p.className = 'lim-rside ' + s; } });
     const q = $('limQuick'); if (q) q.innerHTML = this.quickHtml();   // chips flip to discounts/premiums for the side
     this.recalc();
   },
   addRow() {
     if (!this.multiAllowed()) return;
     const rc = $('limRows'); if (!rc) return;
-    if (rc.querySelectorAll('.lim-row').length >= 8) { toast('Up to 8 orders at a time', 'work'); return; }
-    rc.insertAdjacentHTML('beforeend', this.rowHtml(false));
+    if (rc.querySelectorAll('.lim-row').length >= this.MAX_RUNGS) { toast('Up to ' + this.MAX_RUNGS + ' orders at a time', 'work'); return; }
+    rc.insertAdjacentHTML('beforeend', this.rowHtml(false, this.side));
     this.recalc();
   },
   removeRow(btn) {
@@ -5337,66 +5481,98 @@ const LimitUI = {
   },
   _rows() {
     return [...document.querySelectorAll('#limRows .lim-row')].map(r => ({
-      el: r, px: Number(r.querySelector('.lim-price').value), am: Number(r.querySelector('.lim-amt').value)
+      el: r, px: Number(r.querySelector('.lim-price').value), am: Number(r.querySelector('.lim-amt').value), sd: r.dataset.side || this.side
     }));
   },
+  // reserve/spendable guard shared by recalc (live) and place (hard re-check). Returns {bad, msg}.
+  _guard(nBuy, buyXrp, nSell, sellTok) {
+    const sym = TKSYM(), nTot = nBuy + nSell;
+    if (!nTot) return { bad: false, msg: '' };
+    if (nTot > this.MAX_RUNGS) return { bad: true, msg: 'Too many rungs — max ' + this.MAX_RUNGS + '.' };
+    if (nSell) {
+      if (!(Wallet.hasTrustline && Wallet.hasTrustline())) return { bad: true, msg: 'No ' + sym + ' trustline — add one first.' };
+      if (typeof Wallet._tokBal === 'number' && sellTok > Wallet._tokBal + 1e-6) return { bad: true, msg: 'Sells use <b>' + fmt(sellTok, 4) + '</b> ' + sym + ' — more than you hold (' + fmt(Wallet._tokBal, 4) + ').' };
+    }
+    const reserve = this._reserveOwner() * nTot, needXrp = buyXrp + reserve, spend = this._spendable();
+    if (typeof Wallet._xrpBal === 'number' && needXrp > spend + 1e-6)
+      return { bad: true, msg: 'Needs <b>' + fmt(needXrp, 4) + '</b> XRP (' + fmt(buyXrp, 4) + ' to buy + ' + fmt(reserve, 2) + ' reserve) — <b>' + fmt(needXrp - spend, 4) + '</b> XRP short of spendable.' };
+    return { bad: false, msg: nTot + ' offer' + (nTot > 1 ? 's' : '') + ' lock <b>' + fmt(reserve, 2) + '</b> XRP reserve (returned when they fill/cancel).' };
+  },
   recalc() {
-    const sym = TKSYM(); let totXrp = 0, totTok = 0, n = 0;
+    const sym = TKSYM(); let buyXrp = 0, buyTok = 0, sellTok = 0, sellXrp = 0, nBuy = 0, nSell = 0;
     this._rows().forEach(r => {
       const hint = r.el.querySelector('.lim-hint');
       if (r.px > 0 && r.am > 0) {
-        n++; const xrp = r.px * r.am; totXrp += xrp; totTok += r.am;
+        const xrp = r.px * r.am;
+        if (r.sd === 'sell') { nSell++; sellTok += r.am; sellXrp += xrp; } else { nBuy++; buyTok += r.am; buyXrp += xrp; }
         let pct = '';
-        if (this.mkt > 0) { const d = (r.px - this.mkt) / this.mkt * 100; pct = ' · <span class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '+' : '') + fmt(d, 2) + '%</span> vs market'; }
-        hint.innerHTML = 'Total <b>' + fmt(xrp, 6) + '</b> XRP' + pct;
-      } else hint.innerHTML = '';
+        if (this.mkt > 0) { const d = (r.px - this.mkt) / this.mkt * 100; pct = ' · <span class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '+' : '') + fmt(d, 2) + '%</span>'; }
+        if (hint) hint.innerHTML = (r.sd === 'sell' ? 'Get' : 'Pay') + ' <b>' + fmt(xrp, 6) + '</b> XRP' + pct;
+      } else if (hint) hint.innerHTML = '';
     });
-    const sum = $('limSum');
-    if (sum) sum.innerHTML = n ? (this.side === 'buy'
-      ? n + ' order' + (n > 1 ? 's' : '') + ' · spend up to <b>' + fmt(totXrp, 6) + '</b> XRP for <b>' + fmt(totTok, 4) + '</b> ' + sym
-      : n + ' order' + (n > 1 ? 's' : '') + ' · sell <b>' + fmt(totTok, 4) + '</b> ' + sym + ' for up to <b>' + fmt(totXrp, 6) + '</b> XRP')
-      : 'Enter a price and amount';
-    const pb = $('limPlace'); if (pb) pb.textContent = n > 1 ? ('PLACE ' + n + ' ORDERS') : 'PLACE ORDER';
+    const n = nBuy + nSell, sum = $('limSum');
+    if (sum) {
+      const parts = [];
+      if (nBuy) parts.push('buy <b>' + fmt(buyTok, 4) + '</b> ' + sym + ' for <b>' + fmt(buyXrp, 4) + '</b> XRP');
+      if (nSell) parts.push('sell <b>' + fmt(sellTok, 4) + '</b> ' + sym + ' for <b>' + fmt(sellXrp, 4) + '</b> XRP');
+      sum.innerHTML = n ? (n + ' order' + (n > 1 ? 's' : '') + ' · ' + parts.join(' · ')) : 'Enter a price and amount';
+    }
+    const guard = this._guard(nBuy, buyXrp, nSell, sellTok), ge = $('limGuard');
+    if (ge) { ge.innerHTML = guard.msg || ''; ge.className = 'lim-guard' + (guard.bad ? ' bad' : ''); ge.style.display = guard.msg ? '' : 'none'; }
+    const pb = $('limPlace');
+    if (pb) {
+      pb.disabled = guard.bad || this._busy;
+      pb.textContent = n > 1 ? ('PLACE ' + n + ' ORDERS') : 'PLACE ORDER';
+      pb.className = 'btn ' + (nBuy && nSell ? 'btn-neon' : (nSell ? 'btn-sell' : 'btn-buy'));
+    }
   },
   async place() {
     if (this._busy) return;
     if (Wallet.walletType === 'watch' || !Wallet.addr) { toast('Connect Xaman or load a seed to place orders', 'work'); return; }
-    let orders = this._rows().filter(r => r.px > 0 && r.am > 0).map(r => ({ px: r.px, am: r.am }));
+    let orders = this._rows().filter(r => r.px > 0 && r.am > 0).map(r => ({ px: r.px, am: r.am, sd: r.sd }));
     if (!orders.length) { toast('Enter a price and amount', 'work'); return; }
     if (!this.multiAllowed() && orders.length > 1) { orders = orders.slice(0, 1); toast('Xaman places one at a time — submitting the first order', 'work', 3200); }
     const sym = TKSYM();
-    if (this.side === 'sell') {
-      const totTok = orders.reduce((s, o) => s + o.am, 0);
-      if (!(Wallet.hasTrustline && Wallet.hasTrustline())) { toast('No ' + sym + ' trustline — add one first', 'err'); return; }
-      if (typeof Wallet._tokBal === 'number' && totTok > Wallet._tokBal + 1e-6) { toast('That sells more ' + sym + ' than you hold', 'err'); return; }
-    } else {
-      const totXrp = orders.reduce((s, o) => s + o.px * o.am, 0);
-      if (typeof Wallet._xrpBal === 'number' && totXrp > Wallet._xrpBal) { toast('Orders total more XRP than your balance', 'err'); return; }
-    }
+    const nBuy = orders.filter(o => o.sd === 'buy').length, nSell = orders.length - nBuy;
+    const buyXrp = orders.filter(o => o.sd === 'buy').reduce((s, o) => s + o.px * o.am, 0);
+    const sellTok = orders.filter(o => o.sd === 'sell').reduce((s, o) => s + o.am, 0);
+    const guard = this._guard(nBuy, buyXrp, nSell, sellTok);
+    if (guard.bad) { toast(String(guard.msg).replace(/<[^>]+>/g, ''), 'err', 4000); return; }
     const code = curCode(TK().currency), iss = TK().issuer;
     const mk = o => {
       const tok = { currency: code, issuer: iss, value: tokPrec(o.am) };
       const xrp = xrpl.xrpToDrops(String(Math.round(o.px * o.am * 1e6) / 1e6));
-      return this.side === 'buy'
+      return o.sd === 'buy'
         ? { TransactionType: 'OfferCreate', Account: Wallet.addr, TakerPays: tok, TakerGets: xrp }
         : { TransactionType: 'OfferCreate', Account: Wallet.addr, TakerPays: xrp, TakerGets: tok };
     };
-    this._busy = true;
+    this._busy = true; this._cancel = false;
     const prog = $('limProg'), placeBtn = $('limPlace'), addBtn = $('limAdd');
-    if (placeBtn) placeBtn.disabled = true; if (addBtn) addBtn.disabled = true; if (prog) prog.style.display = '';
+    if (placeBtn) placeBtn.disabled = true; if (addBtn) addBtn.disabled = true;
+    if (prog) { prog.style.display = ''; prog.innerHTML = ''; }
     const xaman = Wallet.walletType === 'xaman';
-    let ok = 0, fail = 0;
-    try { window.xrpmanReact && window.xrpmanReact(this.side); } catch {}
+    let ok = 0; const failed = [];
+    try { window.xrpmanReact && window.xrpmanReact(nSell && !nBuy ? 'sell' : 'buy'); } catch {}
     for (let i = 0; i < orders.length; i++) {
-      if (prog) prog.innerHTML = xaman ? ('Approve order ' + (i + 1) + ' of ' + orders.length + ' in Xaman…') : ('Placing order ' + (i + 1) + ' of ' + orders.length + '…');
-      const res = await Wallet.signAndSubmit(mk(orders[i]), { cid: Xaman.newCid('limit'), label: 'Limit ' + this.side.toUpperCase() + ' ' + sym + (orders.length > 1 ? (' #' + (i + 1)) : '') });
-      if (res && res.signed) ok++; else fail++;
+      if (this._cancel) break;
+      if (prog) prog.innerHTML = (xaman ? 'Approve order ' : 'Placing order ') + (i + 1) + ' of ' + orders.length + '… <button class="lim-cancelbtn" onclick="LimitUI._cancel=true">Stop</button>';
+      const o = orders[i];
+      const res = await Wallet.signAndSubmit(mk(o), { cid: Xaman.newCid('limit'), label: 'Limit ' + o.sd.toUpperCase() + ' ' + sym + (orders.length > 1 ? (' #' + (i + 1)) : '') });
+      if (res && res.signed) ok++; else failed.push(o);
     }
-    this._busy = false;
-    if (placeBtn) placeBtn.disabled = false; if (addBtn) addBtn.disabled = !this.multiAllowed(); if (prog) prog.style.display = 'none';
-    toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (fail ? (' · ' + fail + ' failed') : '') + ' ✓', fail ? 'work' : 'ok', 3200);
+    const stopped = this._cancel;
+    this._busy = false; this._cancel = false;
+    if (addBtn) addBtn.disabled = !this.multiAllowed(); if (prog) prog.style.display = 'none';
+    toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (failed.length ? (' · ' + failed.length + ' failed') : '') + (stopped ? ' · stopped' : '') + ' ✓', failed.length ? 'work' : 'ok', 3400);
     try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
-    const rc = $('limRows'); if (rc) rc.innerHTML = this.rowHtml(true);
+    const rc = $('limRows');
+    if (rc) {
+      if (failed.length) {
+        rc.innerHTML = failed.map(o => this.rowHtml(failed.length === 1, o.sd)).join('');
+        [...rc.querySelectorAll('.lim-row')].forEach((el, i) => { el.querySelector('.lim-price').value = this.fmtPx(failed[i].px); el.querySelector('.lim-amt').value = tokPrec(failed[i].am); });
+        toast('Failed rungs kept — fix and PLACE again to retry', 'work', 3200);
+      } else rc.innerHTML = this.rowHtml(true);
+    }
     this.recalc(); this.loadOpen();
   },
   async loadOpen() {
@@ -7727,11 +7903,9 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', center: true, title: 'Now in your language', body: 'XRPMan Terminal now speaks <b>English, Français and Español</b>. Pick a language on the splash screen — the <b>whole app</b> follows: tabs, buttons, the tutorial, the talk-bot, and the manual.' },
-    { tab: 'wallet', sel: '#menuBtn', title: 'Switch language anytime', body: 'Open the <b>☰ menu → Language</b> to change between English, French and Spanish whenever you like. Your choice is remembered.' },
-    { tab: 'wallet', sel: '#menuBtn', title: '📖 A brand-new Owner’s Manual', body: 'The manual is now a <b>card hub</b> — tap a topic (First Steps, Trustlines, Slippage, Pools, NFTs…) for a focused, <b>illustrated</b> page instead of one long scroll. Every page is translated into your language too.' },
-    { tab: 'wallet', center: true, title: 'XRPMan speaks too', body: 'Your talk-bot now greets and guides you in the language you picked. More languages can be added as people ask.' },
-    { tab: 'wallet', center: true, title: 'That’s the update', body: 'Trilingual app, a fresh illustrated manual, and a bot that talks your talk. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.' }
+    { tab: 'wallet', center: true, title: '📈 Grid bot, leveled up', body: 'The <b>⊞ Grid bot</b> is now a full ladder builder. Space it by <b>Steps</b> (how many rungs + % apart) or by a <b>price Range</b> (low → high), spread a <b>total</b> evenly in $XRPMAN or XRP, and place up to <b>100 rungs</b> at once.' },
+    { tab: 'wallet', center: true, title: 'Buy AND sell in one grid', body: 'Pick <b>Both</b> and a single grid lays <b>buys below</b> the market and <b>sells above</b> it — a real range grid. It previews the XRP <b>reserve</b> each order locks and won\'t let you place a grid you can\'t afford.' },
+    { tab: 'wallet', center: true, title: 'That’s the update', body: 'Open the chart, tap <b>Limit</b>, then <b>⊞ Grid bot</b> to build one. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
@@ -7951,7 +8125,7 @@ const Portfolio = {
 
       const valued = await this._mapLimit(held, 4, async l => {
         let price = null;
-        try { price = await MarketData.tokenPriceXRP(l.currency, l.account); } catch {}
+        try { price = await this._priceXRP(l.currency, l.account); } catch {}
         return { currency: l.currency, issuer: l.account, ticker: curDisplay(l.currency),
                  balance: Number(l.balance), price, value: price ? price * Number(l.balance) : null };
       });
@@ -7972,6 +8146,29 @@ const Portfolio = {
     } catch (e) {
       DBG.warn('Portfolio.update failed: ' + (e && e.message));
     } finally { this._busy = false; }
+  },
+
+  // XRP price for a held token. The on-ledger AMM pool is the source of truth (the same source the header
+  // & chart use — works for any AMM-traded token, even ones xrpl.to doesn't index such as $XRPMAN / CORN);
+  // xrpl.to `exch` is only a fallback. Cached ~45s, and only a REAL price is cached so a transient miss
+  // retries on the next refresh instead of showing "no value" for 45s.
+  _pc: {},
+  async _priceXRP(currency, issuer) {
+    const key = issuer + '_' + curCode(currency);
+    const c = this._pc[key];
+    if (c && now() - c.ts < 45000) return c.p;
+    let price = null;
+    try {
+      const pool = await Data.poolFor({ currency, issuer }, { xrp: true });
+      if (pool) {
+        const xrpSide = pool.a.xrp ? pool.a : (pool.b.xrp ? pool.b : null);
+        const tokSide = pool.a.xrp ? pool.b : pool.a;
+        if (xrpSide && tokSide && tokSide.amount > 0) price = xrpSide.amount / tokSide.amount;
+      }
+    } catch {}
+    if (price == null) { try { price = await MarketData.tokenPriceXRP(currency, issuer); } catch {} }
+    if (price > 0) this._pc[key] = { p: price, ts: now() };
+    return price;
   },
 
   async _lpValue(lpLine) {
@@ -8210,7 +8407,7 @@ const Manual = {
         <b>3.</b> Enter the <b>amount</b>; each line shows its XRP total and how far it is from market.<br>
         <b>4.</b> Use <b>＋ ADD PRICE</b> to stack several orders at different prices (a ladder, up to 8).<br>
         <b>5.</b> Press <b>PLACE</b>. Your open orders appear below with one-tap <b>✕ cancel</b> (or Cancel all).</p>`,
-    og14: `<p>The grid bot builds a whole ladder of limit orders for you in one tap. Choose a <b>grid step</b> (1% / 2% / 5% spacing), optionally type one total amount for it to split evenly across the rungs, then tap <b>⊞ GRID</b>. It lays a price ladder around the market (below for buys, above for sells) and fills in the amounts — tweak any rung, then <b>PLACE</b>. With a seed wallet the whole ladder is placed in one tap; with Xaman each order is approved one at a time.</p>`,
+    og14: `<p>The grid bot builds a whole ladder of limit orders in one tap. Open <b>⊞ Grid bot</b> and choose how it's spaced: <b>Steps</b> (set how many rungs and the % spacing) or <b>Range</b> (set a low and a high price and how many rungs to spread between them). Pick a side — <b>Buy</b>, <b>Sell</b>, or <b>Both</b> (Both puts buys below the market and sells above it). Type a <b>total to spread</b> evenly across the rungs, in your token or in XRP. The builder previews the rungs and the XRP reserve they'll lock; tap <b>Generate ladder</b>, tweak any rung (each can be flipped buy/sell), then <b>PLACE</b>. Up to 100 rungs on a seed wallet (placed one after another with progress and a Stop button); with Xaman each order is approved one at a time. Every resting offer holds ~0.2 XRP reserve, returned when it fills or you cancel.</p>`,
     og15: `<p>The <b>Pools</b> tab is for providing liquidity and earning a share of trading fees. It shows the pool reserves, the fee, and your share. You can <b>deposit</b> (two-sided = both assets in the pool ratio, or one-sided = a single asset), <b>withdraw</b> your share, or <b>vote</b> on the pool fee (your vote weight is your share of the pool). Providing liquidity carries its own risks (the value of your deposit can shift as the price moves); deposit only what you understand. Every action is confirmed by you.</p>`,
     og16: `<p>The <b>NFTs</b> tab shows the NFTs your wallet holds, grouped into collections so a large set shows as one card. Filter by Music, Video or Images, open any NFT to play or view it, and use <b>Transfer</b> to send one to a friend.</p>`,
     og17: `<p>Use the <b>🔔</b> button to set a price alert on a token. The <b>Orders</b> tab shows your trade history and any open <b>limit orders</b>, and has a <b>＋ Place / ladder</b> button that opens the same grid popup from anywhere.</p>`,
@@ -8467,7 +8664,7 @@ const UI = {
         <b>5.</b> Press <b>PLACE</b>. Your open orders appear below with one-tap <b>✕ cancel</b> (or Cancel all).</p>
 
         <h4 id="og14">14 · The grid bot</h4>
-        <p>The grid bot builds a whole ladder of limit orders for you in one tap. Choose a <b>grid step</b> (1% / 2% / 5% spacing), optionally type one total amount for it to split evenly across the rungs, then tap <b>⊞ GRID</b>. It lays a price ladder around the market (below for buys, above for sells) and fills in the amounts — tweak any rung, then <b>PLACE</b>. With a seed wallet the whole ladder is placed in one tap; with Xaman each order is approved one at a time.</p>
+        <p>The grid bot builds a whole ladder of limit orders in one tap. Open <b>⊞ Grid bot</b> and choose how it's spaced: <b>Steps</b> (set how many rungs and the % spacing) or <b>Range</b> (set a low and a high price and how many rungs to spread between them). Pick a side — <b>Buy</b>, <b>Sell</b>, or <b>Both</b> (Both puts buys below the market and sells above it). Type a <b>total to spread</b> evenly across the rungs, in your token or in XRP. The builder previews the rungs and the XRP reserve they'll lock; tap <b>Generate ladder</b>, tweak any rung (each can be flipped buy/sell), then <b>PLACE</b>. Up to 100 rungs on a seed wallet (placed one after another with progress and a Stop button); with Xaman each order is approved one at a time. Every resting offer holds ~0.2 XRP reserve, returned when it fills or you cancel.</p>
 
         <h4 id="og15">15 · Liquidity pools (AMM)</h4>
         <p>The <b>Pools</b> tab is for providing liquidity and earning a share of trading fees. It shows the pool reserves, the fee, and your share. You can <b>deposit</b> (two-sided = both assets in the pool ratio, or one-sided = a single asset), <b>withdraw</b> your share, or <b>vote</b> on the pool fee (your vote weight is your share of the pool). Providing liquidity carries its own risks (the value of your deposit can shift as the price moves); deposit only what you understand. Every action is confirmed by you.</p>
