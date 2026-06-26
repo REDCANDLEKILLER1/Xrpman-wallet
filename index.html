@@ -1366,7 +1366,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.22-xrpman-grid-bot';
+const APP_VERSION = 'v2.5.23-xrpman-cancel-progress';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -5271,7 +5271,7 @@ const WalletScan = {
 //    fixed cockpit HUD never overflows. Multi-order "all at once" works with a self-custody seed
 //    (signed in-memory, no pop-ups); Xaman signs one at a time (no atomic Batch on mainnet yet). ──
 const LimitUI = {
-  side: 'buy', mkt: 0, spread: 2, _busy: false, _cancel: false,
+  side: 'buy', mkt: 0, spread: 2, _busy: false, _cancel: false, _stopCancel: false,
   MAX_RUNGS: 100,                                  // 50 buy + 50 sell in BOTH mode
   grid: { layout: 'steps', sideMode: 'buy', count: 20, step: 2, low: 0, high: 0, total: 0, unit: 'token' },
   multiAllowed() { return Wallet.walletType === 'local'; },   // in-memory key can sign a burst without page round-trips
@@ -5587,35 +5587,68 @@ const LimitUI = {
         const g = givesXrp ? (fmt(Number(gets) / 1e6, 4) + ' XRP') : (fmt(Number(gets.value), 4) + ' ' + curDisplay(gets.currency));
         const p = typeof pays === 'string' ? (fmt(Number(pays) / 1e6, 4) + ' XRP') : (fmt(Number(pays.value), 4) + ' ' + curDisplay(pays.currency));
         const side = givesXrp ? 'BUY' : 'SELL';
-        return '<div class="lim-oo"><span><b class="' + (givesXrp ? 'up' : 'down') + '">' + side + '</b> · give ' + g + ' → get ' + p + ' <span class="dim">#' + o.seq + '</span></span>'
+        return '<div class="lim-oo" data-seq="' + o.seq + '"><span><b class="' + (givesXrp ? 'up' : 'down') + '">' + side + '</b> · give ' + g + ' → get ' + p + ' <span class="dim">#' + o.seq + '</span></span>'
           + '<button class="lim-cancel" title="Cancel order" onclick="LimitUI.cancel(' + o.seq + ')">✕</button></div>';
-      }).join('') + (offers.length > 1 ? '<button class="btn btn-ghost" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
+      }).join('') + (offers.length > 1 ? '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
     } catch (e) { el.innerHTML = '<p class="note">Could not load open orders: ' + e.message + '</p>'; }
+  },
+  // ── open-order row feedback: mark a row "working" while its cancel signs, then slide it out on success
+  _ooRow(seq) { return document.querySelector('#limOpen .lim-oo[data-seq="' + seq + '"]'); },
+  _markOO(seq, working) {
+    const row = this._ooRow(seq); if (!row) return;
+    row.style.opacity = working ? '.45' : '';
+    const b = row.querySelector('.lim-cancel');
+    if (b) { b.disabled = !!working; b.textContent = working ? '⋯' : '✕'; }
+  },
+  _removeOO(seq) {
+    const row = this._ooRow(seq); if (!row) return;
+    row.style.overflow = 'hidden'; row.style.height = row.offsetHeight + 'px';
+    row.style.transition = 'opacity .2s ease, height .2s ease, margin .2s ease, padding .2s ease, border 0s';
+    requestAnimationFrame(() => { row.style.opacity = '0'; row.style.height = '0'; row.style.margin = '0'; row.style.padding = '0'; row.style.borderWidth = '0'; });
+    setTimeout(() => { try { row.remove(); } catch {} }, 220);
   },
   async cancel(seq) {
     if (this._busy) return;
     this._busy = true;
+    this._markOO(seq, true);
     const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
     this._busy = false;
-    if (res && res.signed) { toast('Order #' + seq + ' cancelled ✓', 'ok'); try { Wallet.refresh(); } catch {} }
-    this.loadOpen();
+    if (res && res.signed) {
+      toast('Order #' + seq + ' cancelled ✓', 'ok');
+      this._removeOO(seq);
+      try { Wallet.refresh(); } catch {}
+      setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);   // reconcile against the ledger
+    } else {
+      this._markOO(seq, false);   // declined/failed — leave it in the list, restore the ✕
+    }
   },
   async cancelAll() {
     if (this._busy) return;
+    let offers;
     try {
       const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
-      const offers = (r.result && r.result.offers) || []; if (!offers.length) return;
-      this._busy = true;
-      const local = Wallet.walletType === 'local';
+      offers = (r.result && r.result.offers) || [];
+    } catch (e) { toast('Cancel failed: ' + e.message, 'err'); return; }
+    if (!offers.length) return;
+    const local = Wallet.walletType === 'local', total = offers.length, btn = $('limCancelAll');
+    this._busy = true; this._stopCancel = false;
+    let done = 0;
+    try {
       for (const o of offers) {
-        await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + o.seq });
+        if (this._stopCancel) break;
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : ''); }
+        this._markOO(o.seq, true);
+        const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + o.seq });
+        if (res && res.signed) { done++; this._removeOO(o.seq); } else { this._markOO(o.seq, false); }
         if (!local) break;   // Xaman round-trips per signature; do one and let the user repeat
       }
-      this._busy = false;
-      toast(local ? 'Open orders cancelled ✓' : 'Cancelled one — tap again for the next', local ? 'ok' : 'work');
-      try { Wallet.refresh(); } catch {}
-      this.loadOpen();
-    } catch (e) { this._busy = false; toast('Cancel failed: ' + e.message, 'err'); }
+    } catch (e) { toast('Cancel failed: ' + e.message, 'err'); }
+    const stopped = this._stopCancel;
+    this._busy = false; this._stopCancel = false;
+    if (local) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok');
+    else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel all again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
+    try { Wallet.refresh(); } catch {}
+    setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);   // reconcile against the ledger
   }
 };
 
