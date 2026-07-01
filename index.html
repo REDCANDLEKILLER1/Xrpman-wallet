@@ -1371,7 +1371,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.27-xrpman-xaman-buy-trustline';
+const APP_VERSION = 'v2.5.28-xrpman-xaman-resume-buy';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4134,7 +4134,7 @@ const Xaman = {
       // `options`/`custom_meta`, Xaman simply behaves as before. (expire = minutes the request stays valid.)
       const body = { txjson };
       try {
-        if (location.protocol === 'https:' && !/^trust_/.test(String(cid || ''))) {   // skip return_url on the mid-flow trustline step — a fresh-page return there kills the "then buy" continuation (buy would never open)
+        if (location.protocol === 'https:') {
           const ret = location.origin + location.pathname + '?cid=' + encodeURIComponent(cid) + '&txid={txid}';
           body.options = { expire: 120, return_url: { web: ret, app: ret } };
           body.custom_meta = { identifier: cid };
@@ -4317,6 +4317,8 @@ const Xaman = {
     } else {
       try { Wallet.refresh(); } catch (e) {}   // sign-in / connect (no txid)
     }
+    // a mid-flow trustline just confirmed → resume the buy that was waiting on it
+    try { if (/^trust_/.test(cid || '') && typeof Swap !== 'undefined' && Swap.resumePendingBuy) setTimeout(() => Swap.resumePendingBuy(), 1200); } catch (e) {}
   },
   _showMyTrades() {
     try {
@@ -5968,6 +5970,54 @@ const Swap = {
     this._lastEst = { amt, out, impact, fee, route };
     this._syncSlipUI();
   },
+  // ── Resume-after-trustline: a Xaman buy of a new token is two approvals (trustline, then buy). The buy
+  //    step is an in-memory continuation that a Xaman app-switch / return_url "Next" reload can wipe out —
+  //    stranding the user re-setting the trustline. So we persist the buy intent before the trustline and
+  //    replay it once the line is live on-ledger (on the Xaman return, on boot, or on focus).
+  _savePendingBuy(amt) {
+    try {
+      const t = TK();
+      lsSet('pendingBuy', { issuer: t.issuer, currency: t.currency, ticker: t.ticker, display: t.display,
+        icon: t.icon, launch: t.launch, blackholed: t.blackholed, lpBurnt: t.lpBurnt, verified: t.verified,
+        website: t.website, twitter: t.twitter, amt: Number(amt) || 0, mode: this.mode,
+        slip: this.slip, slipAuto: this.slipAuto, customSlip: this.customSlip, at: now() });
+    } catch (e) {}
+  },
+  async resumePendingBuy() {
+    if (this._resumingBuy) return;
+    const pb = lsGet('pendingBuy', null);
+    if (!pb || !pb.issuer || !pb.currency) return;
+    if (now() - (pb.at || 0) > 600000) { lsSet('pendingBuy', null); return; }        // >10 min old → drop
+    if (!Wallet.addr || Wallet.walletType === 'watch') return;                        // not ready to sign yet
+    this._resumingBuy = true;
+    try {
+      // Is the pending token's trustline live yet? Check directly so we don't disturb the active token until sure.
+      let live = false;
+      try {
+        const r = await XRPL.req({ command: 'account_lines', account: Wallet.addr, ledger_index: 'validated', limit: 400 });
+        const code = curCode(pb.currency);
+        live = ((r && r.result && r.result.lines) || []).some(l => l.currency === code && l.account === pb.issuer);
+      } catch (e) {}
+      if (!live) {   // line not validated yet → retry a few times, then leave it for boot/focus or let it expire
+        this._resumingBuy = false;
+        if ((pb._tries || 0) < 6) { pb._tries = (pb._tries || 0) + 1; lsSet('pendingBuy', pb); setTimeout(() => this.resumePendingBuy(), 2500); }
+        return;
+      }
+      lsSet('pendingBuy', null);   // consume — fire the buy exactly once
+      if (!(TK().issuer === pb.issuer && curCode(TK().currency) === curCode(pb.currency))) { try { selectToken(pb); } catch (e) {} }
+      this.mode = pb.mode || 'buy';
+      if (pb.slipAuto != null) this.slipAuto = pb.slipAuto;
+      if (pb.customSlip != null) this.customSlip = pb.customSlip;
+      if (pb.slip != null) this.slip = pb.slip;
+      try { App.go('trades'); } catch (e) {}
+      setTimeout(() => {
+        try { const el = $('amtInput'); if (el) el.value = String(pb.amt || ''); } catch (e) {}
+        this._resumingBuy = false;
+        toast(TKSYM() + ' trustline set ✓ — finishing your buy', 'ok', 3000);
+        try { this.confirm(); } catch (e) {}
+      }, 900);
+    } catch (e) { this._resumingBuy = false; }
+  },
   async confirm() {
     if (this._busy) { toast('An order is already going through — hang tight…', 'work'); return; }
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
@@ -6010,6 +6060,7 @@ const Swap = {
         ['Token', TKSYM()], ['Issuer', short(TK().issuer)],
         ['Why', 'A trustline lets your wallet hold ' + TKSYM() + ' — needs a little spare XRP for the reserve.']
       ], async () => {
+        Swap._savePendingBuy(amt);   // remember this buy so it resumes after the Xaman round-trip (survives the return_url "Next" reload)
         let ok = await Wallet.submitTrustline();
         // The confirm poll can time out while you're approving in Xaman (this tab is backgrounded) even
         // though the line IS now set — so do one authoritative ledger check before giving up. Otherwise the
@@ -9089,6 +9140,7 @@ async function bootInner() {
 
   Chart.init(); AMM.init(); Tx.init(); Lock.init(); Wallet.init(); PWA.init(); try { Swap._syncDegenUI(); } catch {}
   Xaman.consumeReturn(); Xaman.resumePending(); Xaman.watchFocus();
+  try { setTimeout(() => { if (lsGet('pendingBuy', null) && typeof Swap !== 'undefined') Swap.resumePendingBuy(); }, 3000); } catch (e) {}   // resume a buy left pending by a trustline step across a reload
   Swap.setMode('buy');
   Cockpit._syncActions('buy'); Cockpit._payCur();
   Wallet.renderPending();
