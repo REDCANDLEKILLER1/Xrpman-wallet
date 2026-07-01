@@ -597,6 +597,11 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-guard.bad b{color:#fff}
 .lim-cancelbtn{margin-left:8px;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:6px;padding:2px 9px;font-size:.85em;cursor:pointer}
 #limRows{max-height:46vh;overflow-y:auto}
+.lim-blocker{position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:24px}
+.lim-blk-card{background:var(--bg2);border:1px solid var(--neon);border-radius:16px;padding:26px 22px;max-width:320px;width:100%;text-align:center;box-shadow:0 0 34px var(--neon-glow)}
+.lim-blk-msg{margin-top:16px;font-size:.84em;color:var(--text-bright);line-height:1.6}
+.lim-stopbtn{display:inline-block;margin-top:12px;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:8px;padding:7px 18px;font-size:.95em;cursor:pointer}
+.lim-stopbtn:active{transform:scale(.96)}
 .lim-row label{font-size:.58em;color:var(--text-dim);letter-spacing:.5px;display:block;margin-bottom:3px;text-transform:uppercase}
 .lim-row input{width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;color:#ffcc00;padding:9px 10px;font-family:'Share Tech Mono',monospace;font-size:1.05em}
 .lim-row input:focus{outline:none;border-color:var(--neon)}
@@ -1366,7 +1371,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.23-xrpman-cancel-progress';
+const APP_VERSION = 'v2.5.27-xrpman-xaman-buy-trustline';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2505,9 +2510,14 @@ const DBG = {
       // library errors surface with a real message — so only the detail-less ones get demoted to a warning
       // (no red banner), while anything with an actual message/filename is still logged as an error.
       if (m === 'Script error.' && !e.filename) { this.warn('cross-origin script error (no detail available)'); return; }
+      if (/Unhandled error/i.test(m) && /xrpl/i.test(e.filename || '')) { this.warn('xrpl socket error (ignored):', m); return; }   // EventEmitter blip during node reconnects — not actionable, don't trip the banner
       this.error('window.onerror:', m, '@', (e.filename || '') + ':' + (e.lineno || '') + ':' + (e.colno || ''));
     });
-    window.addEventListener('unhandledrejection', e => this.error('unhandledrejection:', (e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+    window.addEventListener('unhandledrejection', e => {
+      const r = (e.reason && (e.reason.message || e.reason.stack)) || String(e.reason || '');
+      if (/Unhandled error/i.test(r)) { this.warn('xrpl unhandled rejection (ignored):', r); return; }   // same xrpl socket-blip noise, surfaced via a rejected internal promise
+      this.error('unhandledrejection:', (e.reason && (e.reason.stack || e.reason.message)) || e.reason);
+    });
     const oce = console.error.bind(console), ocw = console.warn.bind(console);
     console.error = (...a) => { try { this.push('error', a); } catch {} oce(...a); };
     console.warn = (...a) => { try { this.push('warn', a); } catch {} ocw(...a); };
@@ -2616,6 +2626,7 @@ const XRPL = {
         try {
           DBG.info('XRPL connecting:', node);
           const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 20000 });
+          c.on('error', err => { try { DBG.warn('XRPL socket error (ignored):', (err && err.message) || err); } catch (e) {} });   // xrpl's EventEmitter throws "Unhandled error" if nothing listens — swallow socket blips so a node reconnect can't trip the red banner
           await c.connect();
           DBG.info('✓ XRPL connected:', node);
           this._idx = (this._idx + k) % nodes.length;
@@ -3429,8 +3440,15 @@ const Chart = {
     try {
       let price = null;
       try { if (Data.pool) await Data.getPool(true); } catch {}  // force-refresh the live AMM price (skip the variant-probe loop for order-book-only tokens, so rapid token-switching can't flood the socket)
-      try { const sp = await Data.spotXRP(); price = sp && sp.price; } catch {}
+      let src = null;
+      try { const sp = await Data.spotXRP(); price = sp && sp.price; src = sp && sp.src; } catch {}
       if (!(price > 0)) return;
+      // On an AMM token, ignore a transient ORDER-BOOK fallback read. When the AMM read momentarily fails
+      // (node hiccup) spotXRP returns the order-book mid instead — a slightly different price — and flipping
+      // between the two paints phantom up/down candles on the live edge of a thinly-traded token (worst on
+      // 1m/5m/15m, where a boundary tick instantly becomes a bar's close). Hold the forming candle steady
+      // until the AMM price returns. Order-book-only tokens have no Data.pool, so they keep ticking from DEX.
+      if (Data.pool && src && src !== 'AMM') return;
       if (this._rendering || !this.series) return;               // a full re-render may have started while we awaited
       // keep the banner / header price ticking in lock-step with the chart
       try { const txt = fmt(price, 8) + ' XRP'; const a = $('hdrPrice'); if (a) a.textContent = txt; const b = $('ckptPrice'); if (b) b.textContent = txt; Alerts.check(price); } catch {}
@@ -4116,7 +4134,7 @@ const Xaman = {
       // `options`/`custom_meta`, Xaman simply behaves as before. (expire = minutes the request stays valid.)
       const body = { txjson };
       try {
-        if (location.protocol === 'https:') {
+        if (location.protocol === 'https:' && !/^trust_/.test(String(cid || ''))) {   // skip return_url on the mid-flow trustline step — a fresh-page return there kills the "then buy" continuation (buy would never open)
           const ret = location.origin + location.pathname + '?cid=' + encodeURIComponent(cid) + '&txid={txid}';
           body.options = { expire: 120, return_url: { web: ret, app: ret } };
           body.custom_meta = { identifier: cid };
@@ -5526,6 +5544,17 @@ const LimitUI = {
       pb.className = 'btn ' + (nBuy && nSell ? 'btn-neon' : (nSell ? 'btn-sell' : 'btn-buy'));
     }
   },
+  // Full-screen blocking spinner shown while a seed wallet signs the whole ladder on-device, so nothing
+  // can be tapped mid-burst (even for 100 orders). Removed when done. Xaman uses its own approve sheet.
+  _blocker(show) {
+    let b = document.getElementById('limBlocker');
+    if (show) {
+      if (!b) { b = document.createElement('div'); b.id = 'limBlocker'; b.className = 'lim-blocker'; document.body.appendChild(b); }
+      b.innerHTML = '<div class="lim-blk-card"><div class="spinner"></div><div id="limBlkMsg" class="lim-blk-msg">Working…</div></div>';
+      b.style.display = 'flex';
+    } else if (b) { b.remove(); }
+  },
+  _blk(html) { const m = document.getElementById('limBlkMsg'); if (m) m.innerHTML = html; },
   async place() {
     if (this._busy) return;
     if (Wallet.walletType === 'watch' || !Wallet.addr) { toast('Connect Xaman or load a seed to place orders', 'work'); return; }
@@ -5551,17 +5580,22 @@ const LimitUI = {
     if (placeBtn) placeBtn.disabled = true; if (addBtn) addBtn.disabled = true;
     if (prog) { prog.style.display = ''; prog.innerHTML = ''; }
     const xaman = Wallet.walletType === 'xaman';
+    if (!xaman) this._blocker(true);   // seed wallet burst-signs on-device — block the screen so nothing is tapped mid-place (Xaman shows its own approve sheet, so don't cover it)
     let ok = 0; const failed = [];
     try { window.xrpmanReact && window.xrpmanReact(nSell && !nBuy ? 'sell' : 'buy'); } catch {}
     for (let i = 0; i < orders.length; i++) {
       if (this._cancel) break;
-      if (prog) prog.innerHTML = (xaman ? 'Approve order ' : 'Placing order ') + (i + 1) + ' of ' + orders.length + '… <button class="lim-cancelbtn" onclick="LimitUI._cancel=true">Stop</button>';
+      const msg = (xaman ? 'Approve order ' : 'Placing order ') + (i + 1) + ' of ' + orders.length + '…';
+      const stopChip = orders.length > 1 ? ' <button class="lim-cancelbtn" onclick="LimitUI._cancel=true">Stop</button>' : '';
+      if (xaman) { if (prog) prog.innerHTML = msg + stopChip; }
+      else this._blk(msg + (orders.length > 1 ? '<br><span class="lim-stopbtn" onclick="LimitUI._cancel=true">Stop</span>' : ''));
       const o = orders[i];
       const res = await Wallet.signAndSubmit(mk(o), { cid: Xaman.newCid('limit'), label: 'Limit ' + o.sd.toUpperCase() + ' ' + sym + (orders.length > 1 ? (' #' + (i + 1)) : '') });
       if (res && res.signed) ok++; else failed.push(o);
     }
     const stopped = this._cancel;
     this._busy = false; this._cancel = false;
+    this._blocker(false);
     if (addBtn) addBtn.disabled = !this.multiAllowed(); if (prog) prog.style.display = 'none';
     toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (failed.length ? (' · ' + failed.length + ' failed') : '') + (stopped ? ' · stopped' : '') + ' ✓', failed.length ? 'work' : 'ok', 3400);
     try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
@@ -5582,14 +5616,19 @@ const LimitUI = {
       const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
       const offers = (r.result && r.result.offers) || [];
       if (!offers.length) { el.innerHTML = '<p class="note">No open orders.</p>'; return; }
-      el.innerHTML = offers.map(o => {
+      const rows = offers.map(o => {
         const gets = o.taker_gets, pays = o.taker_pays, givesXrp = typeof gets === 'string';
         const g = givesXrp ? (fmt(Number(gets) / 1e6, 4) + ' XRP') : (fmt(Number(gets.value), 4) + ' ' + curDisplay(gets.currency));
         const p = typeof pays === 'string' ? (fmt(Number(pays) / 1e6, 4) + ' XRP') : (fmt(Number(pays.value), 4) + ' ' + curDisplay(pays.currency));
         const side = givesXrp ? 'BUY' : 'SELL';
-        return '<div class="lim-oo" data-seq="' + o.seq + '"><span><b class="' + (givesXrp ? 'up' : 'down') + '">' + side + '</b> · give ' + g + ' → get ' + p + ' <span class="dim">#' + o.seq + '</span></span>'
+        const px = givesXrp ? (Number(gets) / 1e6) / Number(pays.value) : (Number(pays) / 1e6) / Number(gets.value);
+        const html = '<div class="lim-oo" data-seq="' + o.seq + '"><span><b class="' + (givesXrp ? 'up' : 'down') + '">' + side + '</b> · give ' + g + ' → get ' + p + ' <span class="dim">#' + o.seq + '</span></span>'
           + '<button class="lim-cancel" title="Cancel order" onclick="LimitUI.cancel(' + o.seq + ')">✕</button></div>';
-      }).join('') + (offers.length > 1 ? '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
+        return { side, px, html };
+      });
+      // group all BUYS (highest price first) then all SELLS (lowest price first) — a clean ladder, not raw ledger order
+      rows.sort((a, b) => a.side === b.side ? (a.side === 'BUY' ? b.px - a.px : a.px - b.px) : (a.side === 'BUY' ? -1 : 1));
+      el.innerHTML = rows.map(r => r.html).join('') + (offers.length > 1 ? '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
     } catch (e) { el.innerHTML = '<p class="note">Could not load open orders: ' + e.message + '</p>'; }
   },
   // ── open-order row feedback: mark a row "working" while its cancel signs, then slide it out on success
@@ -5971,7 +6010,11 @@ const Swap = {
         ['Token', TKSYM()], ['Issuer', short(TK().issuer)],
         ['Why', 'A trustline lets your wallet hold ' + TKSYM() + ' — needs a little spare XRP for the reserve.']
       ], async () => {
-        const ok = await Wallet.submitTrustline();
+        let ok = await Wallet.submitTrustline();
+        // The confirm poll can time out while you're approving in Xaman (this tab is backgrounded) even
+        // though the line IS now set — so do one authoritative ledger check before giving up. Otherwise the
+        // buy never opens and re-tapping Buy just sets the trustline again (the "keeps setting a trustline" bug).
+        if (!ok) { try { ok = await Wallet.refreshTrustline(); } catch {} }
         if (ok) { toast(TKSYM() + ' trustline active ✓ — opening your buy', 'ok'); setTimeout(() => Swap.confirm(), 450); }
         else { toast('Trustline not confirmed yet — tap Buy again in a moment', 'work', 4500); }
       });
