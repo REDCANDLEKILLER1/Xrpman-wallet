@@ -1371,7 +1371,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.28-xrpman-xaman-resume-buy';
+const APP_VERSION = 'v2.5.29-xrpman-resume-buy-onfocus';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4363,6 +4363,10 @@ const Xaman = {
           else if (s.meta?.resolved) this.clearPending(rec.cid);
         }).catch(e => DBG.warn('focus recheck status failed (transient):', e.message));
       });
+      // Also resume a buy left waiting on a trustline: if the app was only backgrounded during the Xaman
+      // round-trip (no full reload/return), coming back into focus is our cue to finish it. Idempotent —
+      // resumePendingBuy re-checks the line on-ledger, fires exactly once, and expires on its own.
+      try { if (lsGet('pendingBuy', null) && typeof Swap !== 'undefined' && Swap.resumePendingBuy) Swap.resumePendingBuy(); } catch (e) {}
     };
     document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(); });
     window.addEventListener('focus', recheck);
