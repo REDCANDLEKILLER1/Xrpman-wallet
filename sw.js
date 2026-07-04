@@ -6,7 +6,7 @@
  *   - Everything else → straight to the network.
  * Bump CACHE to invalidate the old shell on the next visit.
  */
-const CACHE = 'xrpman-shell-v2';
+const CACHE = 'xrpman-shell-v3';
 const SHELL = ['/', '/index.html', '/manifest.json'];
 
 // Let the page tell a waiting worker to take over immediately (force-update path).
