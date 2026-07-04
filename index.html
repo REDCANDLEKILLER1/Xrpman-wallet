@@ -1384,7 +1384,10 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.32-xrpman-byo-placeholder';
+const APP_VERSION = 'v2.5.34-xrpman-mcap-usd';
+// Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
+// releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
+const WHATS_NEW_VER = 'wn-2026-06-27-grid-orders-xaman';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2280,6 +2283,26 @@ Object.assign(I18N.dict.es, {
   'Pick <b>Both</b> and a single grid lays <b>buys below</b> the market and <b>sells above</b> it — a real range grid. It previews the XRP <b>reserve</b> each order locks and won\'t let you place a grid you can\'t afford.': 'Elige <b>Both</b> y una sola grilla coloca <b>compras debajo</b> del mercado y <b>ventas encima</b> — una grilla de rango real. Previsualiza la <b>reserva</b> de XRP que bloquea cada orden y no te deja colocar una grilla que no puedes pagar.',
   'That’s the update': 'Esa es la actualización',
   'Open the chart, tap <b>Limit</b>, then <b>⊞ Grid bot</b> to build one. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.': 'Abre el gráfico, toca <b>Limit</b>, luego <b>⊞ Grid bot</b> para construir una. Repite esto desde <b>☰</b> cuando quieras. Ahora ve a moverte, Comandante.'
+});
+Object.assign(I18N.dict.fr, {
+  '📈 Grid bot': '📈 Bot grille',
+  'Build a whole ladder in one tap — space it by <b>Steps</b> (count + %) or a <b>price Range</b> (low → high), spread a <b>total</b> in $XRPMAN or XRP, and place up to <b>100 orders</b>. Pick <b>Both</b> and one grid buys below the market and sells above it.': 'Construisez toute une échelle en une touche — espacez-la par <b>Steps</b> (nombre + %) ou par une <b>plage de prix</b> (bas → haut), répartissez un <b>total</b> en $XRPMAN ou en XRP, et placez jusqu’à <b>100 ordres</b>. Choisissez <b>Both</b> et une grille achète sous le marché et vend au-dessus.',
+  'Manage every order': 'Gérez chaque ordre',
+  'Your <b>open orders</b> now show in full — grouped as all buys then all sells, and scrollable — with one-tap <b>✕</b> to cancel or <b>Cancel all</b> with live progress. No more hunting.': 'Vos <b>ordres ouverts</b> s’affichent désormais en entier — groupés (tous les achats puis toutes les ventes) et défilables — avec un <b>✕</b> pour annuler ou <b>Cancel all</b> avec progression en direct. Fini de chercher.',
+  'Xaman, smoother': 'Xaman, plus fluide',
+  'Buying a brand-new token now finishes cleanly — set the trustline, and the buy <b>opens by itself</b> when you come back, no more looping. Xaman <b>sign-in</b> lands reliably too.': 'Acheter un jeton tout neuf se termine désormais proprement — posez la ligne de confiance, et l’achat <b>s’ouvre tout seul</b> à votre retour, fini les boucles. La <b>connexion</b> Xaman aboutit aussi de façon fiable.',
+  'That’s the update': 'Voilà la mise à jour',
+  'Find it all on the <b>Chart</b> tab. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.': 'Retrouvez tout dans l’onglet <b>Graphique</b>. Rejouez ceci à tout moment depuis <b>☰</b>. Maintenant, à vous de jouer, Commandant.'
+});
+Object.assign(I18N.dict.es, {
+  '📈 Grid bot': '📈 Bot de grilla',
+  'Build a whole ladder in one tap — space it by <b>Steps</b> (count + %) or a <b>price Range</b> (low → high), spread a <b>total</b> in $XRPMAN or XRP, and place up to <b>100 orders</b>. Pick <b>Both</b> and one grid buys below the market and sells above it.': 'Construye toda una escalera con un toque — espáciala por <b>Steps</b> (cantidad + %) o por un <b>rango de precio</b> (bajo → alto), reparte un <b>total</b> en $XRPMAN o en XRP, y coloca hasta <b>100 órdenes</b>. Elige <b>Both</b> y una grilla compra debajo del mercado y vende encima.',
+  'Manage every order': 'Gestiona cada orden',
+  'Your <b>open orders</b> now show in full — grouped as all buys then all sells, and scrollable — with one-tap <b>✕</b> to cancel or <b>Cancel all</b> with live progress. No more hunting.': 'Tus <b>órdenes abiertas</b> ahora se muestran completas — agrupadas (todas las compras y luego las ventas) y desplazables — con un <b>✕</b> para cancelar o <b>Cancel all</b> con progreso en vivo. Se acabó buscar.',
+  'Xaman, smoother': 'Xaman, más fluido',
+  'Buying a brand-new token now finishes cleanly — set the trustline, and the buy <b>opens by itself</b> when you come back, no more looping. Xaman <b>sign-in</b> lands reliably too.': 'Comprar un token totalmente nuevo ahora termina limpio — pon la línea de confianza, y la compra <b>se abre sola</b> al volver, sin más bucles. El <b>inicio de sesión</b> de Xaman también entra de forma fiable.',
+  'That’s the update': 'Esa es la actualización',
+  'Find it all on the <b>Chart</b> tab. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.': 'Encuéntralo todo en la pestaña <b>Gráfico</b>. Repite esto cuando quieras desde <b>☰</b>. Ahora ve a moverte, Comandante.'
 });
 function toast(msg, type = 'ok', ms = 2600) {
   try { msg = I18N.t(msg); } catch {}   // translate known static messages (untranslated → English)
@@ -3993,9 +4016,12 @@ const Cockpit = {
     const pick = (o, ks) => { if (!o) return null; for (const k of ks) if (o[k] != null) return o[k]; return null; };
     const vol = pick(det, ['vol24hxrp', 'vol24h']);
     this._set('ms_vol', vol != null ? this.cnum(vol) + ' XRP' : '—', detSrc);
-    let mcap = pick(det, ['marketcap', 'mcap']);
-    if (mcap == null && det && det.supply != null && pool && pool.price) mcap = det.supply * pool.price;
-    this._set('ms_mcap', mcap != null ? this.cnum(mcap) : '—', detSrc);
+    // Market cap in XRP (supply × price is the reliable path; the aggregator's field is XRP too). DISPLAY it
+    // in USD with a $ so it matches Magnetic / DexScreener / every other tool — market cap is a fiat number,
+    // not an XRP one (the "14.77K vs $17K" gap was just XRP vs USD). Labeled-XRP fallback if the rate's not in.
+    let mcapXrp = (det && det.supply != null && pool && pool.price) ? det.supply * pool.price : pick(det, ['marketcap', 'mcap']);
+    const xu = Chart._xrpUsd || 0;
+    this._set('ms_mcap', mcapXrp == null ? '—' : (xu ? '$' + this.cnum(mcapXrp * xu) : this.cnum(mcapXrp) + ' XRP'), detSrc);
     this.renderHiLo();
     if (pool) { this._set('st_liq', this.cnum(pool.xrp * 2) + ' XRP', 'live'); this._set('st_depth', this.cnum(pool.xrp) + ' XRP', 'live'); }
     else { this._set('st_liq', 'no pool', 'fallback'); this._set('st_depth', '—', 'fallback'); }
@@ -8113,15 +8139,16 @@ const Onboard = {
 //    APP_VERSION, so it shows once after an update and the next release simply REPLACES it (we never
 //    stack a backlog of messages). Edit WHATS_NEW on every release. Also openable from the ☰ menu. ──
 const WHATS_NEW = {
-  version: APP_VERSION,
+  version: WHATS_NEW_VER,
   start: 'wallet',     // the update tour always BEGINS and ENDS on the start screen (Wallet)
   // Spotlight steps — REPLACE these every release (CURRENT update only, never a backlog). Same shape as
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', center: true, title: '📈 Grid bot, leveled up', body: 'The <b>⊞ Grid bot</b> is now a full ladder builder. Space it by <b>Steps</b> (how many rungs + % apart) or by a <b>price Range</b> (low → high), spread a <b>total</b> evenly in $XRPMAN or XRP, and place up to <b>100 rungs</b> at once.' },
-    { tab: 'wallet', center: true, title: 'Buy AND sell in one grid', body: 'Pick <b>Both</b> and a single grid lays <b>buys below</b> the market and <b>sells above</b> it — a real range grid. It previews the XRP <b>reserve</b> each order locks and won\'t let you place a grid you can\'t afford.' },
-    { tab: 'wallet', center: true, title: 'That’s the update', body: 'Open the chart, tap <b>Limit</b>, then <b>⊞ Grid bot</b> to build one. Replay this from <b>☰</b> anytime. Now go make some moves, Commander.' }
+    { tab: 'wallet', center: true, title: '📈 Grid bot', body: 'Build a whole ladder in one tap — space it by <b>Steps</b> (count + %) or a <b>price Range</b> (low → high), spread a <b>total</b> in $XRPMAN or XRP, and place up to <b>100 orders</b>. Pick <b>Both</b> and one grid buys below the market and sells above it.' },
+    { tab: 'wallet', center: true, title: 'Manage every order', body: 'Your <b>open orders</b> now show in full — grouped as all buys then all sells, and scrollable — with one-tap <b>✕</b> to cancel or <b>Cancel all</b> with live progress. No more hunting.' },
+    { tab: 'wallet', center: true, title: 'Xaman, smoother', body: 'Buying a brand-new token now finishes cleanly — set the trustline, and the buy <b>opens by itself</b> when you come back, no more looping. Xaman <b>sign-in</b> lands reliably too.' },
+    { tab: 'wallet', center: true, title: 'That’s the update', body: 'Find it all on the <b>Chart</b> tab. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
