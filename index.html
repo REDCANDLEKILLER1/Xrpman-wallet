@@ -618,6 +618,18 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-open h4{font-family:'Orbitron',sans-serif;font-size:.64em;letter-spacing:1.5px;color:var(--neon);margin-bottom:8px}
 .lim-oo{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:.72em;color:var(--text)}
 .lim-oo-list{max-height:46vh;overflow-y:auto;overflow-x:hidden}
+.byo-seg{display:flex;gap:6px;margin:10px 0 2px}
+.byo-seg button{flex:1;min-height:38px;background:var(--bg3);border:1px solid var(--border-light);color:var(--text);border-radius:10px;font-family:'Orbitron',sans-serif;font-size:.6em;letter-spacing:.5px;cursor:pointer}
+.byo-seg button.active{background:var(--neon);color:#2a2000;border-color:var(--neon)}
+.sn-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.sn-row{display:flex;align-items:center;gap:8px;background:var(--bg3);border:1px solid var(--border-light);border-radius:10px;padding:6px 9px}
+.sn-row:focus-within{border-color:var(--neon)}
+.sn-lbl{font-family:'Orbitron',sans-serif;font-size:.82em;color:var(--neon);width:15px;text-align:center;flex:0 0 auto}
+.sn-in{flex:1;min-width:0;background:transparent;border:none;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:1.1em;letter-spacing:3px;padding:6px 0}
+.sn-in:focus{outline:none}
+.sn-in.ok{color:#7CFC9B}
+.sn-in.bad{color:#ff6b6b}
+.sn-in::placeholder{color:var(--text-dim);letter-spacing:2px}
 .lim-oo .dim{color:var(--text-dim)}
 .lim-cancel{flex:0 0 auto;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:7px;padding:5px 11px;font-size:.92em;cursor:pointer;line-height:1}
 .lim-cancel:active{transform:scale(.94)}
@@ -1372,7 +1384,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.30-xrpman-signin-orders';
+const APP_VERSION = 'v2.5.31-xrpman-secret-numbers-grid';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4443,11 +4455,21 @@ async function importWallet(raw) {
   // secret numbers: 8 groups of 6 digits (Xaman A–H rows)
   const groups = s.split(/[\s,\-]+/).filter(Boolean);
   if (groups.length === 8 && groups.every(g => /^\d{6}$/.test(g))) {
-    let mod; try { mod = await import('https://esm.sh/xrpl-secret-numbers@0.3.3'); }
-    catch { throw new Error('Secret-numbers library could not load — use the family seed (s…) or word phrase instead'); }
-    const Account = mod.Account || (mod.default && mod.default.Account);
-    if (!Account) throw new Error('Secret-numbers library unavailable');
-    return xrpl.Wallet.fromSeed(new Account(groups).getSeed());
+    try {
+      const mod = await import('https://esm.sh/xrpl-secret-numbers@0.3.3');
+      const Account = mod.Account || (mod.default && mod.default.Account);
+      if (Account) return xrpl.Wallet.fromSeed(new Account(groups).getSeed());
+    } catch (e) { try { DBG.warn('secret-numbers lib unavailable, using native derivation:', e && e.message); } catch (e2) {} }
+    // Native fallback (no external code load): validate each row's checksum, build the 16-byte entropy
+    // (8 × uint16 big-endian) and derive the secp256k1 wallet — the same result the reference library gives.
+    const ent = new Uint8Array(16);
+    for (let i = 0; i < 8; i++) {
+      const n = parseInt(groups[i].slice(0, 5), 10);
+      if ((n * (i * 2 + 1)) % 9 !== Number(groups[i][5])) throw new Error('Secret number row ' + String.fromCharCode(65 + i) + ' is mistyped (checksum mismatch)');
+      if (n > 65535) throw new Error('Secret number row ' + String.fromCharCode(65 + i) + ' is out of range');
+      ent[i * 2] = (n >> 8) & 0xff; ent[i * 2 + 1] = n & 0xff;
+    }
+    return xrpl.Wallet.fromEntropy(Array.from(ent), { algorithm: 'ecdsa-secp256k1' });
   }
   // mnemonic (12/15/18/21/24 words)
   const words = s.split(/\s+/).filter(Boolean);
@@ -4578,19 +4600,67 @@ const Wallet = {
   // Bring-your-own-wallet import sheet
   importSheet() {
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
+    const grid = [0,1,2,3,4,5,6,7].map(i => '<label class="sn-row"><span class="sn-lbl">' + String.fromCharCode(65+i) + '</span><input id="sn_' + i + '" class="sn-in" type="text" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="off" autocorrect="off" spellcheck="false" oninput="Wallet._snInput(this,' + i + ')" onpaste="Wallet._snPaste(event)"></label>').join('');
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>BRING YOUR OWN WALLET</h2>
-      <p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">⚠ <b>Self-custody import.</b> Your secret is used <b>only in this browser, in memory</b>, to sign locally — it is <b>never saved, never sent anywhere, and is cleared when you reload or close</b>. Only paste a secret you control, on a device you trust. For everyday use, Xaman is safer.</p>
-      <textarea id="byoInput" rows="3" placeholder="Family seed (s…), 12 or 24-word phrase, or 8×6 secret numbers" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;background:var(--bg3);border:1px solid var(--neon);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.95em;padding:11px;margin-top:10px;resize:vertical"></textarea>
-      <div style="display:flex;gap:8px;margin-top:10px">
-        <button class="btn btn-ghost" style="flex:1" onclick="document.getElementById('byoFile').click()">Load JSON file</button>
-        <button class="btn btn-buy" style="flex:1" onclick="Wallet.connectLocal(document.getElementById('byoInput').value)">Load Wallet</button>
+      <p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">⚠ <b>Self-custody import.</b> Your secret is used <b>only in this browser, in memory</b>, to sign locally — it is <b>never saved, never sent anywhere, and is cleared when you reload or close</b>. Only enter a secret you control, on a device you trust. For everyday use, Xaman is safer.</p>
+      <div class="byo-seg">
+        <button id="byoTabPaste" class="active" onclick="Wallet._byoTab('paste')">Seed / phrase</button>
+        <button id="byoTabNums" onclick="Wallet._byoTab('nums')">Secret Numbers</button>
       </div>
-      <input id="byoFile" type="file" accept=".json,application/json,.txt,text/plain" style="display:none" onchange="Wallet._byoFile(event)">
-      <p class="note" style="margin-top:10px;font-size:.62em">Accepted: <b>family seed</b> (s…) · <b>12/24-word</b> phrase · <b>secret numbers</b> (8 groups of 6 digits) · wallet <b>JSON</b> with a seed/mnemonic. Never share these with anyone — anyone who has them controls the funds.</p>
+      <div id="byoPaste">
+        <textarea id="byoInput" rows="3" placeholder="Family seed (s…), 12 or 24-word phrase, or 8×6 secret numbers" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;background:var(--bg3);border:1px solid var(--neon);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.95em;padding:11px;margin-top:10px;resize:vertical"></textarea>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn btn-ghost" style="flex:1" onclick="document.getElementById('byoFile').click()">Load JSON file</button>
+          <button class="btn btn-buy" style="flex:1" onclick="Wallet.connectLocal(document.getElementById('byoInput').value)">Load Wallet</button>
+        </div>
+        <input id="byoFile" type="file" accept=".json,application/json,.txt,text/plain" style="display:none" onchange="Wallet._byoFile(event)">
+      </div>
+      <div id="byoNumbers" style="display:none">
+        <p class="note" style="margin-top:10px;font-size:.66em">In Xaman: <b>Settings → your account → Show secret numbers</b>. Type the <b>8 rows (A–H)</b> below — each is <b>6 digits</b>. It jumps to the next row on its own, and a row turns <span style="color:#7CFC9B">green</span> when its checksum is right (<span style="color:#ff6b6b">red</span> = mistyped). You can also paste all 8 into row A.</p>
+        <div class="sn-grid">${grid}</div>
+        <button class="btn btn-buy" style="margin-top:12px;width:100%" onclick="Wallet.loadSecretNumbers()">Load Wallet from Secret Numbers</button>
+      </div>
+      <p class="note" style="margin-top:10px;font-size:.62em">Accepted: <b>family seed</b> (s…) · <b>12/24-word</b> phrase · <b>secret numbers</b> (8 rows of 6 digits) · wallet <b>JSON</b> with a seed/mnemonic. Never share these with anyone — anyone who has them controls the funds.</p>
     </div></div>`;
     setTimeout(() => { const i = $('byoInput'); if (i) i.focus(); }, 60);
+  },
+  _byoTab(which) {
+    const paste = which === 'paste';
+    const bp = $('byoPaste'), bn = $('byoNumbers'), tp = $('byoTabPaste'), tn = $('byoTabNums');
+    if (bp) bp.style.display = paste ? '' : 'none';
+    if (bn) bn.style.display = paste ? 'none' : '';
+    if (tp) tp.classList.toggle('active', paste);
+    if (tn) tn.classList.toggle('active', !paste);
+    setTimeout(() => { const el = $(paste ? 'byoInput' : 'sn_0'); if (el) el.focus(); }, 40);
+  },
+  // Xaman secret-number row checksum: last digit = (first5 * (row*2+1)) mod 9 — lets us flag a mistyped row.
+  _snRowValid(d, i) { if (!/^\d{6}$/.test(d)) return false; const n = parseInt(d.slice(0,5), 10); return (n * (i*2+1)) % 9 === Number(d[5]); },
+  _snInput(el, idx) {
+    el.value = el.value.replace(/\D/g, '').slice(0, 6);
+    el.classList.remove('bad', 'ok');
+    if (el.value.length === 6) {
+      const good = Wallet._snRowValid(el.value, idx);
+      el.classList.add(good ? 'ok' : 'bad');
+      if (good && idx < 7) { const n = $('sn_' + (idx + 1)); if (n) n.focus(); }
+    }
+  },
+  // Paste the whole grid at once (copied from Xaman) — split on any non-digit run, drop into A–H.
+  _snPaste(ev) {
+    try {
+      const txt = ((ev.clipboardData || window.clipboardData).getData('text') || '');
+      const groups = txt.split(/\D+/).filter(g => g.length === 6);
+      if (groups.length >= 2) { ev.preventDefault(); for (let i = 0; i < 8; i++) { const el = $('sn_' + i); if (el) { el.value = groups[i] || ''; Wallet._snInput(el, i); } } }
+    } catch (e) {}
+  },
+  loadSecretNumbers() {
+    const rows = [];
+    for (let i = 0; i < 8; i++) { const el = $('sn_' + i); rows.push((el ? el.value : '').replace(/\D/g, '')); }
+    if (rows.some(r => r.length !== 6)) { toast('Fill all 8 rows — 6 digits each (A–H)', 'work', 4000); return; }
+    const bad = rows.map((r, i) => Wallet._snRowValid(r, i) ? null : String.fromCharCode(65 + i)).filter(Boolean);
+    if (bad.length) { toast('Row ' + bad.join(', ') + ' looks mistyped (checksum mismatch) — recheck it against Xaman', 'err', 6000); return; }
+    Wallet.connectLocal(rows.join(' '));
   },
   _byoFile(ev) {
     const f = ev.target.files && ev.target.files[0]; if (!f) return;
