@@ -617,6 +617,7 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-open{margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
 .lim-open h4{font-family:'Orbitron',sans-serif;font-size:.64em;letter-spacing:1.5px;color:var(--neon);margin-bottom:8px}
 .lim-oo{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:.72em;color:var(--text)}
+.lim-oo-list{max-height:46vh;overflow-y:auto;overflow-x:hidden}
 .lim-oo .dim{color:var(--text-dim)}
 .lim-cancel{flex:0 0 auto;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:7px;padding:5px 11px;font-size:.92em;cursor:pointer;line-height:1}
 .lim-cancel:active{transform:scale(.94)}
@@ -1371,7 +1372,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.29-xrpman-resume-buy-onfocus';
+const APP_VERSION = 'v2.5.30-xrpman-signin-orders';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4227,9 +4228,15 @@ const Xaman = {
     if (!result.signed && !result.rejected) {
       try { const s = await this.status(p.uuid); if (s?.meta?.signed === true) { DBG.info('Xaman: final check found SIGNED'); result.signed = true; result.txid = s.response?.txid; result.account = s.response?.account; result.hex = s.response?.hex; } } catch (e) {}
     }
-    // If a channel reported signed for a SignIn (no txid) without an account, fetch it once.
-    if (result.signed && !result.txid && !result.account) {
-      try { const s = await this.status(p.uuid); if (s?.response?.account) result.account = s.response.account; } catch (e) {}
+    // Signed but we don't yet have the signing account. The Xaman WebSocket "signed" push carries a txid
+    // but not always the signer, so a SignIn (which needs the account to LOG YOU IN) could come back signed
+    // with an empty account — the "Xaman says signed, dex says sign-in not complete" bug. Recover it from the
+    // proxy whenever it's missing (not just when there's no txid), retrying a few times since it can lag.
+    if (result.signed && !result.account) {
+      for (let i = 0; i < 4 && !result.account; i++) {
+        try { const s = await this.status(p.uuid); if (s?.response?.account) { result.account = s.response.account; break; } } catch (e) {}
+        await new Promise(r => setTimeout(r, 900));
+      }
     }
     DBG.info('Xaman signAndWait result:', result.signed ? 'SIGNED' + (result.txid ? ' ' + result.txid : '') : (result.rejected ? 'REJECTED' : 'no-response/timeout'));
     this.hideOverlay();
@@ -5619,8 +5626,16 @@ const LimitUI = {
     const el = $('limOpen'); if (!el) return;
     if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect a wallet.</p>'; return; }
     try {
-      const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
-      const offers = (r.result && r.result.offers) || [];
+      // account_offers returns ONE page + a marker — page through them all so a big grid (40+ orders) shows in
+      // full instead of just the first page (~16). Guard the loop so a runaway marker can't spin forever.
+      let offers = [], marker, guard = 0;
+      do {
+        const req = { command: 'account_offers', account: Wallet.addr, ledger_index: 'validated', limit: 400 };
+        if (marker) req.marker = marker;
+        const r = await XRPL.req(req);
+        offers = offers.concat((r.result && r.result.offers) || []);
+        marker = r.result && r.result.marker;
+      } while (marker && ++guard < 12);
       if (!offers.length) { el.innerHTML = '<p class="note">No open orders.</p>'; return; }
       const rows = offers.map(o => {
         const gets = o.taker_gets, pays = o.taker_pays, givesXrp = typeof gets === 'string';
@@ -5634,7 +5649,7 @@ const LimitUI = {
       });
       // group all BUYS (highest price first) then all SELLS (lowest price first) — a clean ladder, not raw ledger order
       rows.sort((a, b) => a.side === b.side ? (a.side === 'BUY' ? b.px - a.px : a.px - b.px) : (a.side === 'BUY' ? -1 : 1));
-      el.innerHTML = rows.map(r => r.html).join('') + (offers.length > 1 ? '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
+      el.innerHTML = '<div class="lim-oo-list">' + rows.map(r => r.html).join('') + '</div>' + (offers.length > 1 ? '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
     } catch (e) { el.innerHTML = '<p class="note">Could not load open orders: ' + e.message + '</p>'; }
   },
   // ── open-order row feedback: mark a row "working" while its cancel signs, then slide it out on success
