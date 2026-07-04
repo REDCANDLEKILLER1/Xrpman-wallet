@@ -1384,7 +1384,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.31-xrpman-secret-numbers-grid';
+const APP_VERSION = 'v2.5.32-xrpman-byo-placeholder';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -4610,7 +4610,7 @@ const Wallet = {
         <button id="byoTabNums" onclick="Wallet._byoTab('nums')">Secret Numbers</button>
       </div>
       <div id="byoPaste">
-        <textarea id="byoInput" rows="3" placeholder="Family seed (s…), 12 or 24-word phrase, or 8×6 secret numbers" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;background:var(--bg3);border:1px solid var(--neon);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.95em;padding:11px;margin-top:10px;resize:vertical"></textarea>
+        <textarea id="byoInput" rows="3" placeholder="Family seed (s…) or 12 / 24-word phrase" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;background:var(--bg3);border:1px solid var(--neon);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.95em;padding:11px;margin-top:10px;resize:vertical"></textarea>
         <div style="display:flex;gap:8px;margin-top:10px">
           <button class="btn btn-ghost" style="flex:1" onclick="document.getElementById('byoFile').click()">Load JSON file</button>
           <button class="btn btn-buy" style="flex:1" onclick="Wallet.connectLocal(document.getElementById('byoInput').value)">Load Wallet</button>
