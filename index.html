@@ -1387,7 +1387,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.47-xrpman-apikey-embed';
+const APP_VERSION = 'v2.5.49-xrpman-fix-mcap';
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
 const WHATS_NEW_VER = 'wn-2026-06-27-grid-orders-xaman';
@@ -2712,17 +2712,17 @@ const XRPL = {
   }
 };
 
-// xrpl.to API key — lifts the anonymous daily quota. An EMBEDDED default key ships with the app so charts
-// get richer data for everyone; a device-local key (☰ → API Key) OVERRIDES it so a power user can spend
-// their own per-user quota. When present it's attached BOTH as a Bearer header and an ?api_key= param so
-// whichever form xrpl.to expects works. (Embedded key is public by nature of a client-side app; rotate it
-// at xrpl.to if the shared quota gets abused.)
+// xrpl.to API key — lifts the anonymous daily quota. An EMBEDDED default key ships with the app; a device-local
+// key (☰ → API Key) OVERRIDES it so a power user can spend their own per-user quota. Attached as a QUERY PARAM
+// only (?api_key=…): a custom Authorization header would trigger a CORS preflight that xrpl.to may reject,
+// which would BREAK requests that otherwise work — a query param is a simple request, harmless if ignored.
+// (Embedded key is public by nature of a client-side app; rotate it at xrpl.to if the shared quota is abused.)
 const XRPLTO_KEY = 'xrpl_jSTiKbvWUOSSfXS_EtYr6txQdHJbsg52';
 function xrpltoKey() { try { return (lsGet('xrpltoKey', '') || '').trim() || XRPLTO_KEY; } catch (e) { return XRPLTO_KEY; } }
 function xrpltoAuth(url) {
   const k = xrpltoKey();
   if (!k) return { url, headers: {} };
-  return { url: url + (url.indexOf('?') >= 0 ? '&' : '?') + 'api_key=' + encodeURIComponent(k), headers: { 'Authorization': 'Bearer ' + k } };
+  return { url: url + (url.indexOf('?') >= 0 ? '&' : '?') + 'api_key=' + encodeURIComponent(k), headers: {} };
 }
 
 const MarketData = {
@@ -2760,18 +2760,14 @@ const MarketData = {
   },
 
   async _get(url, retries = 2) {
-    const isXrplto = /api\.xrpl\.to/.test(url);
-    // Share Data's xrpl.to backoff: once the anonymous DAILY quota is exhausted, every call 429s for the rest
-    // of the day, so retrying (3×700ms each) just spams the log and slows every token load. Skip during backoff.
-    if (isXrplto && Data._xrpltoBackoff && now() < Data._xrpltoBackoff) return null;
-    const _a = isXrplto ? xrpltoAuth(url) : { url, headers: {} };
+    // Market-cap / volume / token metadata must NEVER be coupled to the chart's rate-limit backoff — a chart
+    // OHLC pause was blanking MC & volume across the app. This path stays independent and simple, exactly as
+    // before. It still attaches the API key (via query param) so it benefits from the higher quota too.
+    const _a = /api\.xrpl\.to/.test(url) ? xrpltoAuth(url) : { url, headers: {} };
     for (let i = 0; i <= retries; i++) {
       try {
-        const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers });
-        if (r.status === 429) {
-          if (isXrplto) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} Data._xrpltoBackoff = now() + (daily ? 3600000 : 120000); if (daily) { DBG.warn('xrpl.to DAILY quota exhausted → pausing xrpl.to 60 min (a free API key lifts it)'); return null; } }
-          await new Promise(s => setTimeout(s, 700)); continue;
-        }
+        const r = await fetch(_a.url, { cache: 'no-store' });
+        if (r.status === 429) { await new Promise(s => setTimeout(s, 700)); continue; }
         if (!r.ok) { DBG.warn('GET ' + url + ' → ' + r.status); return null; }
         return await r.json();
       } catch (e) { DBG.warn('GET fail ' + url + ': ' + e.message); return null; }
@@ -3148,17 +3144,18 @@ const Data = {
     if (c && now() - c.ts < 45000) return c.data;
     // xrpl.to rate-limits (HTTP 429) when we burst requests (preload fires several timeframes at once). After a
     // 429, BACK OFF for a bit and serve the cache instead of piling on — piling on just extends the throttle.
-    if (this._xrpltoBackoff && now() < this._xrpltoBackoff) return c ? c.data : null;
+    if (this._xrpltoBackoff && now() < this._xrpltoBackoff) { DBG.info('OHLC ' + interval + ': skipped — xrpl.to paused ' + Math.round((this._xrpltoBackoff - now()) / 1000) + 's (backoff)'); return c ? c.data : null; }
+    const keyed = !!xrpltoKey();   // is the API key attached to this request?
     let rows = null;
     try {
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
       const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
-      if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) rows = this._normOHLC(j.ohlc); else DBG.warn('OHLC ' + interval + ': OK but no rows'); }
+      if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
       else {
-        DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' from aggregator');
-        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 120000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted → pausing xrpl.to 60 min (anonymous limit; a free API key lifts it)' : 'xrpl.to 429 → backing off 2 min'); }
+        DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' keyed=' + keyed);
+        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 120000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 → backing off 2 min'); }
       }
-    } catch (e) { DBG.warn('OHLC ' + interval + ' fetch failed (CORS/network):', e.message); }
+    } catch (e) { DBG.warn('OHLC ' + interval + ' fetch FAILED (keyed=' + keyed + ', CORS/network): ' + (e && e.message)); }
     if (rows && rows.length) this._ohlcRaw[key] = { data: rows, ts: now() };
     return rows && rows.length ? rows : null;
   },
