@@ -636,6 +636,24 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-oo .dim{color:var(--text-dim)}
 .lim-cancel{flex:0 0 auto;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:7px;padding:5px 11px;font-size:.92em;cursor:pointer;line-height:1}
 .lim-cancel:active{transform:scale(.94)}
+/* open-orders: per-token dropdown groups + selectable rows + detail card */
+.lim-oo-grp{border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden;background:var(--bg2)}
+.lim-oo-grp>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:9px;padding:10px 11px;font-size:.72em;background:var(--bg3);user-select:none}
+.lim-oo-grp>summary::-webkit-details-marker{display:none}
+.lim-oo-grp>summary::before{content:'▸';color:var(--neon);flex:0 0 auto;transition:transform .15s ease}
+.lim-oo-grp[open]>summary::before{transform:rotate(90deg)}
+.lim-oo-grp .oo-tok{font-family:'Orbitron',sans-serif;letter-spacing:.5px;color:var(--text-bright);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lim-oo-grp .oo-cnt{color:var(--text-dim);font-size:.9em;flex:0 0 auto}
+.lim-oo-grp .lim-oo-list{padding:0 11px;max-height:52vh}
+.lim-oo.q{background:rgba(255,204,0,.10)}
+.oo-check{flex:0 0 auto;background:transparent;border:none;color:var(--neon);font-size:1.2em;cursor:pointer;line-height:1;padding:0 2px}
+.oo-check:active{transform:scale(.9)}
+.oo-body{flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lim-oo-bar{position:sticky;bottom:0;margin-top:10px;display:flex;flex-direction:column;background:linear-gradient(transparent,var(--bg1) 34%);padding-top:6px}
+.oo-card-rows{display:flex;flex-direction:column;margin-top:10px}
+.oo-card-rows>div{display:flex;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px solid var(--border);font-size:.85em}
+.oo-card-rows>div span{color:var(--text-dim)}
+.oo-card-rows>div b{text-align:right;word-break:break-word}
 .ckpt-io .fmini input::placeholder{color:rgba(255,204,0,.4)}
 @keyframes inflash{0%,100%{border-color:var(--border);box-shadow:none}50%{border-color:var(--neon);box-shadow:0 0 12px var(--neon)}}
 .ckpt-io .fmini input.flash{animation:inflash .5s ease-in-out 2}
@@ -1328,6 +1346,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <span>DEBUG LOG · <span id="dbgVer"></span></span>
     <div>
       <button onclick="DBG.email()" style="border-color:var(--neon);color:var(--neon)">✉️ Email error to builder</button>
+      <button onclick="DBG.download()" style="border-color:var(--yellow);color:var(--yellow)">⬇ JSON</button>
       <button onclick="DBG.copy()">Copy</button>
       <button onclick="DBG.clear()">Clear</button>
       <button onclick="DBG.close()">✕ Close</button>
@@ -1387,7 +1406,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.49-xrpman-fix-mcap';
+const APP_VERSION = 'v2.5.61-xrpman-render-gen';
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
 const WHATS_NEW_VER = 'wn-2026-06-27-grid-orders-xaman';
@@ -1417,7 +1436,11 @@ const CONFIG = {
     telegram: ''
   },
   about: 'RedCandleKiller is the name — $XRPMAN is the ticker. Powered by XMΣMΣ, a Ledger-born superhero shining light on the shadows, the true King of the Ledger.',
-  rpcNodes: ['wss://xrplcluster.com', 'wss://xrpl.ws', 'wss://s1.ripple.com', 'wss://s2.ripple.com'],
+  // Independent full-history clusters FIRST (xrplcluster, honeycluster), then Ripple's public servers as
+  // fallback (their docs say those aren't for sustained use). xrpl.ws is dropped — it's just an ALIAS of
+  // xrplcluster.com, not a 2nd provider. A node that fails to connect OR fails a request (transport/overload)
+  // is circuit-broken for a cooldown (see XRPL.get / XRPL.req) so we don't hammer a dead or throttling one.
+  rpcNodes: ['wss://xrplcluster.com', 'wss://honeycluster.io/', 'wss://s2.ripple.com/', 'wss://s1.ripple.com/'],
 
   xamanProxyBase: 'https://setup-new--redcandlekiller.replit.app',
 
@@ -2491,7 +2514,7 @@ function viewWallet(addr) {
 }
 
 const DBG = {
-  buf: [], max: 500,
+  buf: [], max: 4000, _hasErr: false, _persistKey: 'dbglog', _saveT: null,
   push(level, args) {
     let msg;
     try {
@@ -2503,9 +2526,11 @@ const DBG = {
     } catch { msg = '[unprintable]'; }
     msg = this._redact(msg);                 // never let a seed/secret reach the log buffer (it gets emailed)
     const ts = new Date().toISOString().slice(11, 23);
-    this.buf.push({ level, line: '[' + ts + '] ' + level.toUpperCase() + ' ' + msg });
+    this.buf.push({ level, line: '[' + ts + '] ' + level.toUpperCase() + ' ' + msg, t: now() });
+    if (level === 'error') this._hasErr = true;
     if (this.buf.length > this.max) this.buf.shift();
     this.render();
+    this._persistSoon();                     // keep a rolling copy in localStorage so a reload doesn't lose it
     return msg;
   },
   // Safety net so a secret can NEVER end up in the (emailed) debug log — even from a future careless
@@ -2525,11 +2550,13 @@ const DBG = {
   warn(...a) { return this.push('warn', a); },
   error(...a) { return this.push('error', a); },
   render() {
+    const btn = $('menuBtn'); if (btn) btn.classList.toggle('haserr', this._hasErr);   // O(1): no full-buffer scan on every log line
+    const panel = $('dbgPanel'); if (!panel || panel.classList.contains('hidden')) return;   // skip the DOM rebuild when the log isn't on screen — lets us keep a big buffer cheaply
     const el = $('dbgBody'); if (el) {
-      el.innerHTML = this.buf.map(e => '<span class="' + (e.level === 'error' ? 'e' : '') + '">' + e.line.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</span>').join('\n');
+      const view = this.buf.slice(-800);     // render only the last 800 on screen (fast); the full buffer is in Download/Copy
+      el.innerHTML = view.map(e => '<span class="' + (e.level === 'error' ? 'e' : '') + '">' + e.line.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</span>').join('\n');
       el.scrollTop = el.scrollHeight;
     }
-    const btn = $('menuBtn'); if (btn) btn.classList.toggle('haserr', this.buf.some(e => e.level === 'error'));
   },
   text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\n\n' + this.buf.map(e => e.line).join('\n'); },
   copy() { navigator.clipboard.writeText(this.text()).then(() => toast('Debug log copied — paste it to share', 'ok', 3000)).catch(() => toast('Copy failed — long-press to select', 'err')); },
@@ -2546,12 +2573,36 @@ const DBG = {
     location.href = 'mailto:redcandlekiller@gmail.com?subject=' + encodeURIComponent('XRPMan Terminal — error report · ' + APP_VERSION) + '&body=' + encodeURIComponent(body);
     try { toast('Opening your email — full log also copied to clipboard', 'ok', 4000); } catch {}
   },
-  clear() { this.buf = []; this.render(); },
+  // Download the FULL buffer (in-memory + restored-from-storage) as a JSON file. The on-screen view is capped
+  // and the buffer rolls, so a downloaded file is the reliable way to hand over the complete history.
+  download() {
+    try {
+      const payload = { app: (typeof CONFIG !== 'undefined' && CONFIG.header) || 'Terminal', version: APP_VERSION, ua: navigator.userAgent, url: location.href, exportedAt: new Date().toISOString(), lines: this.buf.length, log: this.buf.map(e => ({ t: e.t || null, level: e.level, line: e.line })) };
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      a.download = 'terminal-log-' + APP_VERSION + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
+      toast('Log downloaded · ' + this.buf.length + ' lines', 'ok', 3000);
+    } catch (e) { toast('Download failed — try Copy instead', 'err'); }
+  },
+  _persistSoon() { if (this._saveT) return; this._saveT = setTimeout(() => { this._saveT = null; this._persist(); }, 3000); },
+  _persist() { try { lsSet(this._persistKey, { at: now(), buf: this.buf.slice(-this.max) }); } catch (e) {} },
+  _restore() {
+    try {
+      const p = lsGet(this._persistKey, null);
+      if (p && p.buf && p.buf.length) { this.buf = p.buf.concat(this.buf).slice(-this.max); if (p.buf.some(e => e.level === 'error')) this._hasErr = true; }
+    } catch (e) {}
+  },
+  clear() { this.buf = []; this._hasErr = false; try { localStorage.removeItem(this._persistKey); } catch (e) {} this.render(); },
   open() { $('dbgPanel').classList.remove('hidden'); this.render(); },
   close() { $('dbgPanel').classList.add('hidden'); },
   toggle() { $('dbgPanel').classList.contains('hidden') ? this.open() : this.close(); },
   install() {
     if (this._installed) return; this._installed = true;
+    this._restore();   // bring back the log from before the last reload (the PWA auto-updater reloads the page)
+    if (this.buf.length) this.info('──— ' + this.buf.length + ' earlier log lines restored from storage ——');
+    try { window.addEventListener('visibilitychange', () => { if (document.hidden) this._persist(); }); window.addEventListener('pagehide', () => this._persist()); } catch (e) {}
     const elv = $('dbgVer'); if (elv) elv.textContent = APP_VERSION;
     window.addEventListener('error', e => {
       const m = e.message || '';
@@ -2663,26 +2714,34 @@ const Diag = {
 
 const XRPL = {
   client: null, connecting: null, _idx: 0,
-  _drop() { try { this.client && this.client.disconnect(); } catch (e) {} this.client = null; },
+  _drop() { try { this.client && this.client.disconnect(); } catch (e) {} this.client = null; this._activeNode = null; },
+  _down: {},           // node → time until which it's circuit-broken (recently failed to connect/serve)
+  _activeNode: null,   // the exact URL of the currently-connected provider (for request-level quarantine)
+  COOLDOWN: 30000,     // bounded provider cooldown
+  // the first non-cooled node in the rotation starting at _idx (what get() will pick next) — for logging
+  _peekNext() { const nodes = CONFIG.rpcNodes, o = []; for (let k = 0; k < nodes.length; k++) o.push(nodes[(this._idx + k) % nodes.length]); return o.find(n => !(this._down[n] && now() < this._down[n])) || o[0]; },
   async get() {
     if (this.client && this.client.isConnected()) return this.client;
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
       let lastErr;
       const nodes = CONFIG.rpcNodes;
-      // start from the last good index so a node that just timed out isn't retried first
-      for (let k = 0; k < nodes.length; k++) {
-        const node = nodes[(this._idx + k) % nodes.length];
+      // Rotation starting from the last-good node. Skip nodes in cooldown (recently failed) so we don't keep
+      // hammering a dead provider — but if EVERY node is cooling down, try them all anyway so we can recover.
+      const order = []; for (let k = 0; k < nodes.length; k++) order.push(nodes[(this._idx + k) % nodes.length]);
+      const fresh = order.filter(n => !(this._down[n] && now() < this._down[n]));
+      const tryList = fresh.length ? fresh : order;
+      for (const node of tryList) {
         try {
           DBG.info('XRPL connecting:', node);
           const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 20000 });
           c.on('error', err => { try { DBG.warn('XRPL socket error (ignored):', (err && err.message) || err); } catch (e) {} });   // xrpl's EventEmitter throws "Unhandled error" if nothing listens — swallow socket blips so a node reconnect can't trip the red banner
           await c.connect();
           DBG.info('✓ XRPL connected:', node);
-          this._idx = (this._idx + k) % nodes.length;
-          this.client = c; this.connecting = null;
+          this._idx = nodes.indexOf(node); delete this._down[node];
+          this.client = c; this._activeNode = node; this.connecting = null;
           return c;
-        } catch (e) { lastErr = e; DBG.warn('XRPL node failed:', node, '·', e.message); }
+        } catch (e) { lastErr = e; this._down[node] = now() + this.COOLDOWN; DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · cooldown ' + (this.COOLDOWN / 1000) + 's · ' + e.message); }
       }
       this.connecting = null;
       throw new Error('Could not connect to any XRPL node (' + (lastErr && lastErr.message) + ')');
@@ -2694,18 +2753,30 @@ const XRPL = {
   // needing 2-3 tries to load).
   async req(r) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      try { const c = await this.get(); return await c.request(r); }
+      let requestNode = null;
+      try { const c = await this.get(); requestNode = this._activeNode; return await c.request(r); }   // capture the provider BEFORE the await so a concurrent _drop() can't erase attribution
       catch (e) {
-        // A *defined* rippled error (txnNotFound, actNotFound, entryNotFound, …) is a real ANSWER
-        // from a healthy node, not a broken connection. Rotating nodes and dropping the shared
-        // socket for it is wrong: it tore the websocket out from under concurrent balance requests
-        // ("websocket was closed") and made the tx-confirm poll thrash every node forever. Surface
-        // it immediately and leave the connection intact.
+        // Classify the failure. A *defined* rippled error (txnNotFound, actNotFound, entryNotFound, …) is a
+        // real ANSWER from a healthy node, not a broken connection — surface it immediately and leave the
+        // socket intact (rotating on it tore the websocket out from under concurrent requests). But an
+        // OVERLOAD / rate-limit answer (tooBusy, slowDown, "too much load", noNetwork…) IS a provider-health
+        // signal, so quarantine that exact provider even though it arrives shaped like an app error.
         const appError = e && e.data && e.data.error;
-        if (appError) throw e;
-        DBG.warn('XRPL req failed (' + (r && r.command) + '), rotating node:', e.message);
-        this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;   // advance to a different node
-        this._drop();
+        const code = appError ? String(e.data.error) : '';
+        const msg = (e && e.message) || '';
+        const overload = /tooBusy|slowDown|too much load|overload|noNetwork|noCurrent|amendmentBlocked|unavailable/i.test(code + ' ' + msg);
+        if (appError && !overload) throw e;   // legitimate ledger answer → NOT a provider fault
+        // transport failure (timeout / closed socket / network) OR overload → quarantine the EXACT node this
+        // request began on (captured above, so a concurrent request's _drop() can't turn it into "on ?").
+        const node = requestNode || this._activeNode;
+        const failClass = overload ? 'overload/rate-limit'
+          : /timeout|timed out/i.test(msg) ? 'timeout'
+          : /clos|websocket|network|disconnect|connect/i.test(msg) ? 'transport'
+          : 'request-error';
+        if (node) this._down[node] = now() + this.COOLDOWN;
+        this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;   // advance the rotation
+        this._drop();                                            // release the singleton socket so get() reconnects
+        DBG.warn('XRPL req failed (' + (r && r.command) + ') on ' + (node || '?') + ' [' + failClass + '] · cooldown ' + (this.COOLDOWN / 1000) + 's · next: ' + this._peekNext());
         if (attempt === 1) throw e;
       }
     }
@@ -2763,9 +2834,11 @@ const MarketData = {
     // Market-cap / volume / token metadata must NEVER be coupled to the chart's rate-limit backoff — a chart
     // OHLC pause was blanking MC & volume across the app. This path stays independent and simple, exactly as
     // before. It still attaches the API key (via query param) so it benefits from the higher quota too.
-    const _a = /api\.xrpl\.to/.test(url) ? xrpltoAuth(url) : { url, headers: {} };
+    const isXrplto = /api\.xrpl\.to/.test(url);
+    const _a = isXrplto ? xrpltoAuth(url) : { url, headers: {} };
     for (let i = 0; i <= retries; i++) {
       try {
+        if (isXrplto) await Data._xrpltoSlot();   // stagger so metadata + chart calls don't burst the rate limit together
         const r = await fetch(_a.url, { cache: 'no-store' });
         if (r.status === 429) { await new Promise(s => setTimeout(s, 700)); continue; }
         if (!r.ok) { DBG.warn('GET ' + url + ' → ' + r.status); return null; }
@@ -2832,14 +2905,12 @@ const MarketData = {
     return out;
   },
 
-  // xrpl.to exposes TWO detail path forms ('/token/…' and '/tokens/…'); one 404s. Remember the form that
-  // actually returns data (persisted) and try it FIRST, so the expected 404 happens at most once ever
-  // instead of on every single token lookup (that was the recurring 404 noise in the log).
+  // xrpl.to's valid single-token route is /token/{id} (singular). The plural /tokens/{slug} is NOT a route
+  // (it always returns "Route not found"), so we no longer waste a request probing it — a token xrpl.to
+  // simply doesn't track just returns "Token not found" from /token/. Fewer calls = less rate-limit pressure.
   _detailForm: null,
   _detailUrls(slug) {
-    const pref = this._detailForm || lsGet('xrplto_detail_form', null);
-    const forms = pref === 'tokens' ? ['tokens', 'token'] : ['token', 'tokens'];
-    return forms.map(f => ({ form: f, url: this.base() + '/' + f + '/' + slug }));
+    return [{ form: 'token', url: this.base() + '/token/' + slug }];
   },
   async _getDetail(slug, retries) {
     for (const { form, url } of this._detailUrls(slug)) {
@@ -2879,22 +2950,38 @@ const Data = {
     return [cur, alt];
   },
   async getPool(force) {
-    if (!force && this.pool && now() - this.poolTs < 15000) return this.pool;
+    // Snapshot the token this probe is FOR, before any await. Identity = issuer (tokens are distinct issuers);
+    // the currency may legitimately self-heal ($XMEME→XMEME), so we compare issuer, not the mutable currency.
+    const iss = TK().issuer, curSnap = TK().currency, tkey = iss + '|' + curCode(curSnap);
+    const active = () => TK().issuer === iss;   // is THIS token still the selected one?
+    this._poolByToken = this._poolByToken || {};
+    if (!force && active() && this.pool && this.pool._tkey === tkey && now() - this.poolTs < 15000) return this.pool;
+    const cached = this._poolByToken[tkey];
+    if (!force && cached && now() - cached.ts < 15000) { if (active()) { this.pool = cached.pool; this.poolTs = cached.ts; } return cached.pool; }
     let a = null, usedRaw = null;
-    for (const raw of this._currencyVariants(TK().currency)) {
+    for (const raw of this._currencyVariants(curSnap)) {
       try {
-        const r = await XRPL.req({ command: 'amm_info', asset: { currency: curCode(raw), issuer: TK().issuer }, asset2: { currency: 'XRP' } });
+        const r = await XRPL.req({ command: 'amm_info', asset: { currency: curCode(raw), issuer: iss }, asset2: { currency: 'XRP' } });
         if (r && r.result && r.result.amm) { a = r.result.amm; usedRaw = raw; break; }
       } catch (e) { /* no pool for this variant — try the next */ }
     }
-    if (!a) { DBG.warn('amm_info: no AMM pool for ' + TKSYM() + ' (tried ' + this._currencyVariants(TK().currency).join(' / ') + ') — falling back to order book'); this.pool = this.pool || null; return this.pool; }
-    if (usedRaw && usedRaw !== TK().currency) { DBG.info('Pool: currency self-healed "' + TK().currency + '" → "' + usedRaw + '" for ' + TKSYM()); ACTIVE_TOKEN.currency = usedRaw; }
+    if (!a) { DBG.warn('amm_info: no AMM pool for ' + curCode(curSnap) + ' — falling back to order book'); if (active()) this.pool = this.pool || null; return active() ? this.pool : null; }
     const tokObj = typeof a.amount === 'object' ? a.amount : a.amount2;
     const tokAmt = Number(tokObj.value);
     const xrpRes = typeof a.amount === 'string' ? Number(a.amount) / 1e6 : Number(a.amount2) / 1e6;
-    this.pool = { xrp: xrpRes, tok: tokAmt, price: xrpRes / tokAmt, fee: a.trading_fee, lpToken: a.lp_token, account: a.account, raw: a };
-    this.poolTs = now();
-    return this.pool;
+    const poolObj = { xrp: xrpRes, tok: tokAmt, price: xrpRes / tokAmt, fee: a.trading_fee, lpToken: a.lp_token, account: a.account, raw: a, _tkey: tkey };
+    this._poolByToken[tkey] = { pool: poolObj, ts: now() };
+    { const pk = Object.keys(this._poolByToken); if (pk.length > 60) delete this._poolByToken[pk[0]]; }   // bound the per-token pool cache
+    // ONLY touch active state (self-heal ACTIVE_TOKEN.currency + Data.pool) when THIS token is still selected —
+    // otherwise an old-token probe finishing late contaminates the newly-selected token (the "XRPMAN → XMEME
+    // for $XRPMAN" self-heal + wrong-pool history the log showed).
+    if (active()) {
+      if (usedRaw && usedRaw !== curSnap) { DBG.info('Pool: currency self-healed "' + curSnap + '" → "' + usedRaw + '" for ' + TKSYM()); ACTIVE_TOKEN.currency = usedRaw; }
+      this.pool = poolObj; this.poolTs = now();
+      return this.pool;
+    }
+    DBG.info('Pool response stale-drop · requested=' + curCode(curSnap) + ' current=' + curCode(TK().currency));
+    return poolObj;   // hand the result back to the (now-stale) caller, but DO NOT mutate active Data.pool
   },
 
   // ── generic AMM helpers (any pair, incl. token/token) ──
@@ -3003,6 +3090,17 @@ const Data = {
     const r = await XRPL.req({ command: 'account_tx', account: addr, limit, ledger_index_min: -1, ledger_index_max: -1 });
     return this.parseTxList(r.result.transactions || []);
   },
+  // ── FUTURE (design note, NOT yet implemented — separate phase) ─────────────────────────────────────────
+  // Parallel-history via TWO INDEPENDENT xrpl.Client instances (never the shared singleton), each paginating
+  // its OWN non-overlapping ledger range with its OWN marker:
+  //   • Worker A → newer range (recent → midpoint), Worker B → older range (midpoint → token birth).
+  //   • Split by concrete ledger_index_min/max; account_tx markers are SEQUENTIAL within a range, so never
+  //     parallelize pages inside one range — only the two ranges run concurrently.
+  //   • Merge both results, dedupe by transaction hash, sort chronologically.
+  //   • Preserve progressive chart commits + the existing 6h local cache; max 2 workers; each worker pinned
+  //     to a different provider (A=xrplcluster, B=honeycluster). No shared client. NO change to the signing
+  //     path. This roughly halves wall-clock for busy pools without piling load on one provider.
+  // ───────────────────────────────────────────────────────────────────────────────────────────────────────
   // Deep trade history from the token's AMM POOL ACCOUNT — the real swap venue (the issuer's own
   // account barely sees trades, which is why the chart was thin). Paginated back via marker and
   // cached per token so the chart/Intel can show the full lifetime range.
@@ -3011,40 +3109,115 @@ const Data = {
     try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
-    const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct;
-    if (this[ck] && now() - this[ck].ts < 120000) return this[ck].data;
-    // persistent cache (6h) so the deep multi-page scan only happens once, then loads instantly
+    const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct, rk = '_resume_' + acct;
     const ls = lsGet(lsk, null);
-    if (ls && ls.ts && now() - ls.ts < 6 * 3600000 && ls.data && ls.data.length) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
-    if (this[sk]) return (this[ck] && this[ck].data) || [];   // a scan is already running — return what we have
+    const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
+    const lsInterrupted = !!(ls && ls.state === 'interrupted');
+    // Fresh in-memory cache → instant (unless a resume is pending for this token).
+    if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsInterrupted) return this[ck].data;
+    // A COMPLETE / page-cap persistent cache that's still fresh → serve instantly, no rescan.
+    if (lsFresh && !lsInterrupted) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
+    if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan is already running — return what we have
+    // Resume cooldown: if we attempted a resume very recently, serve what we have instead of re-scanning. The
+    // scan's own redraw() re-invokes this, so without a cooldown a still-down provider would loop resume→fail.
+    if (this[rk] && this[rk].at && (now() - this[rk].at < 20000)) { const have = (this[ck] && this[ck].data) || (ls && ls.data) || []; if (have.length) { this[ck] = { data: have, ts: now() }; return have; } }
     this[sk] = true;
-    let all = [], rawCount = 0, marker, guard = 0;
-    const commit = () => { const d = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })).sort((a, b) => a.ts - b.ts); this[ck] = { data: d, ts: now() }; return d; };
+    // Whatever deep history we already have — an INTERRUPTED scan must NEVER shrink this (BLOCKER 1/2).
+    const existing = (this[ck] && this[ck].data && this[ck].data.length) ? this[ck].data.slice()
+                   : (ls && ls.data && ls.data.length) ? ls.data.slice() : [];
+    if (existing.length) this[ck] = { data: existing, ts: now() };   // keep it available to concurrent callers during the (re)scan
+    // RESUME (BLOCKER 3): continue an interrupted scan from its last successful marker instead of restarting.
+    const resume = this[rk] || (lsInterrupted && ls.marker ? { marker: ls.marker } : null);
+    const seed = (resume && existing.length) ? existing.slice() : [];   // already-parsed trades to merge back in
+    const resuming = !!(resume && resume.marker);
+    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, interrupted = false, failReason = null, markerInvalid = false;
+    if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
+    const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
+    const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
+    // Cross-generation-safe resume merge. Identity = TX HASH for any record that has one. The composite
+    // fingerprint is used ONLY as a one-for-one MIGRATION BRIDGE, so an OLD HASHLESS cached trade (v2.5.57 and
+    // earlier) dedupes against the SAME transaction re-fetched (now hash-bearing) during resume. It is COUNTED
+    // (a multiset) so identical legacy composites keep their multiplicity, and it NEVER collapses two distinct
+    // hash-bearing trades that merely share composite fields.
+    const mergeResume = (seedArr, base) => {
+      const out = [], seenHashes = new Set(), legacyCounts = new Map();
+      for (const t of seedArr) {                                    // old history first, verbatim (no self-dedup)
+        out.push(t);
+        if (t.hash) seenHashes.add(t.hash);
+        else { const k = legacyKey(t); legacyCounts.set(k, (legacyCounts.get(k) || 0) + 1); }
+      }
+      for (const t of base) {                                       // newly-scanned, hash-bearing records
+        if (t.hash && seenHashes.has(t.hash)) continue;             // exact same new-gen tx already present
+        const lk = legacyKey(t), n = legacyCounts.get(lk) || 0;
+        if (n > 0) { if (n === 1) legacyCounts.delete(lk); else legacyCounts.set(lk, n - 1); continue; }   // bridge ONE old hashless copy of this tx
+        out.push(t); if (t.hash) seenHashes.add(t.hash);
+      }
+      return out.sort((a, b) => a.ts - b.ts);
+    };
+    const finalTrades = () => {
+      const base = buildNew();
+      if (!seed.length) return base.sort((a, b) => a.ts - b.ts);   // fresh scan → identical to prior behavior (no dedup)
+      return mergeResume(seed, base);                              // resume → cross-generation-safe merge (grew is computed on this)
+    };
+    const commitProgress = () => { const d = finalTrades(); if (!(this[ck] && this[ck].data) || d.length >= this[ck].data.length) this[ck] = { data: d, ts: now() }; return d; };
     const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
     do {
       let r;
       try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
-      catch (e) { DBG.warn('ammTrades page failed: ' + e.message); break; }
+      catch (e) {
+        // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
+        // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
+        // then may we drop it) vs. a transport/timeout/overload failure (marker must be KEPT for resume).
+        const em = (e && e.message || '') + ' ' + ((e && e.data && (e.data.error || '')) + ' ' + ((e && e.data && e.data.error_message) || ''));
+        if (/too much load|slow down|rate limit|not (?:enabled|available)/i.test(em) && throttleRetries < 5) { throttleRetries++; await new Promise(s => setTimeout(s, 1500)); continue; }
+        interrupted = true;
+        markerInvalid = /marker/i.test(em) && /invalid|malformed|\bbad\b|not ?found|deprecated/i.test(em);   // ONLY an explicit marker rejection — never a transport/timeout/overload failure
+        failReason = markerInvalid ? 'marker-invalid' : (/overload|too much load|too ?busy|slow ?down/i.test(em) ? 'overload' : 'transport');
+        DBG.warn('ammTrades page ' + (guard + 1) + ' failed [' + failReason + ']: ' + (e && e.message));
+        break;
+      }
+      throttleRetries = 0;
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs));
       marker = r.result && r.result.marker; guard++;
-      if (guard % 6 === 0 && marker) { commit(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
-    } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth); higher cap so busy pools (RLUSD) still reach back several days for the 24h/7d tabs
-    const d = commit();
-    try { lsSet(lsk, { data: d, ts: now() }); } catch {}
+      if (guard % 6 === 0 && marker) { commitProgress(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
+      if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
+    } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth)
+
+    const merged = finalTrades();
+    const state = interrupted ? 'interrupted' : (marker ? 'page-cap' : 'complete');
+    const grew = merged.length > existing.length;
+    const best = grew ? merged : existing;              // keep the RICHER of {new, existing} — a transient failure must never shrink known history
+    this[ck] = { data: best, ts: now() };
+    if (state === 'interrupted') {
+      // Marker retention is INDEPENDENT of grew (BLOCKER 1): any interrupted scan with ≥1 successful page and a
+      // non-null marker keeps it for resume. The marker is DROPPED only on an explicit marker-rejection
+      // (BLOCKER 2) — a transport / timeout / overload / connect failure (incl. before page 1 of a resume)
+      // KEEPS the marker. richer-cache-wins is independent: never persist a shallower segment over richer history.
+      if (markerInvalid) { this[rk] = { marker: null, at: now() }; DBG.warn('ammTrades ' + TKSYM() + ': resume marker rejected → fresh restart after cooldown'); }
+      else if (guard > 0 && marker) { this[rk] = { marker, at: now() }; }
+      else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }   // transport-fail before page 1 → KEEP the resume marker
+      else if (!this[rk] && lsInterrupted && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
+      if (grew && !(ls && ls.data && ls.data.length > merged.length)) { try { lsSet(lsk, { data: merged, ts: now(), state: 'interrupted', marker: (this[rk] && this[rk].marker) || null, pages: guard }); } catch (e) {} }
+    } else {
+      delete this[rk];   // finished cleanly → no resume pending
+      if (grew || !existing.length) { try { lsSet(lsk, { data: best, ts: now(), state, marker: marker || null, pages: guard }); } catch (e) {} }
+    }
     this[sk] = false;
-    const span = d.length ? (new Date(d[0].ts).toISOString().slice(0, 10) + '→' + new Date(d[d.length - 1].ts).toISOString().slice(0, 10)) : '—';
-    DBG.info('AMM trades ' + TKSYM() + ': ' + d.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + guard + ' pages)' + (marker ? ' [capped]' : ' [reached start]'));
-    // The deep scan just finished — timeframe caches built mid-scan may be shallow. Drop THIS TOKEN's cache
-    // entries (not every token's) and re-arm the preload so its tabs rebuild from the full history. Safe now
-    // that _computeCandles never downgrades: a deeper rebuild replaces, a shallow refetch is ignored.
+    const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
+    const label = state === 'complete' ? '[complete]' : state === 'page-cap' ? '[page-cap]' : ('[interrupted: ' + (failReason || 'transport') + ']');
+    // rawCount is only the CURRENT segment — when a richer prior cache won, say so rather than implying best.length came from rawCount txns.
+    const seg = (best === merged) ? ('of ' + rawCount + ' txns') : (rawCount + ' new txns this attempt · kept richer cache');
+    DBG.info('AMM trades ' + TKSYM() + ': ' + best.length + ' swaps ' + seg + ' from ' + short(acct) + ' · ' + span + ' (' + guard + (resuming ? '+resume' : '') + ' pages) ' + label);
+    // deep scan produced (possibly deeper) history → drop THIS token's chart caches + re-arm preload so its
+    // tabs rebuild. Safe: _computeCandles never downgrades (a deeper rebuild replaces, a shallow one is ignored).
     try {
       const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
       if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf)) delete Chart._cc[k];
       Chart._preloadTok = null;
     } catch (e) {}
     redraw();
-    return d;
+    return best;
   },
 
   parseTxList(list) {
@@ -3136,6 +3309,17 @@ const Data = {
     }
     return rows;
   },
+  // Serialize xrpl.to requests ~350ms apart. On a token load the metadata calls (market cap / volume) and the
+  // chart OHLC call fire at the SAME instant — that burst trips the API key's per-second rate limit, which 429'd
+  // the first request and delayed the chart ~8s. Reserving a monotonic time slot per call spaces them out with
+  // no races, so no burst 429s (net FASTER: a short stagger beats an 8s backoff + shallow fallback).
+  _xrpltoSlot() {
+    const MIN = 500;             // ~2 req/s max — stay well under the shared key's per-minute quota
+    const t = Math.max(now(), this._xrpltoNext || 0);
+    this._xrpltoNext = t + MIN;
+    const w = t - now();
+    return w > 0 ? new Promise(r => setTimeout(r, w)) : Promise.resolve();
+  },
   // ONE shared OHLC fetch+parse, cached per token|interval|limit → the chart and the scan reuse a single request
   async _fetchOHLC(interval, limit) {
     const slug = TK().issuer + '_' + curCode(TK().currency);
@@ -3148,12 +3332,13 @@ const Data = {
     const keyed = !!xrpltoKey();   // is the API key attached to this request?
     let rows = null;
     try {
+      await this._xrpltoSlot();     // stagger so we don't burst xrpl.to's per-second limit
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
       const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
       else {
         DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' keyed=' + keyed);
-        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 120000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 → backing off 2 min'); }
+        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 8000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 (burst) → backing off 8s'); }
       }
     } catch (e) { DBG.warn('OHLC ' + interval + ' fetch FAILED (keyed=' + keyed + ', CORS/network): ' + (e && e.message)); }
     if (rows && rows.length) this._ohlcRaw[key] = { data: rows, ts: now() };
@@ -3530,7 +3715,7 @@ const Chart = {
   },
   // How many bars each timeframe OPENS showing — a natural time window per zoom (≈ 1h→a day, 15m→~6h,
   // 6h→a week, daily→a month, weekly→a year+). Panning / ⤢ still reveals the full history.
-  _showBars() { return ({ '1m': 90, '5m': 72, '15m': 24, '1h': 24, '6h': 28, '24h': 30, '7d': 60 })[this.tf] || 70; },
+  _showBars(tf) { return ({ '1m': 90, '5m': 72, '15m': 24, '1h': 24, '6h': 28, '24h': 30, '7d': 60 })[tf || this.tf] || 70; },
   _clearCache() { this._cc = {}; try { DBG.info('Chart: candle cache cleared'); } catch (e) {} },
   // Drop absurd full-body spike bars (bad reconstructed prices) that would otherwise blow up the Y-axis and
   // bury the real price — e.g. a stablecoin drawing fake 8–10 XRP candles. Gap-fill re-bridges the hole after.
@@ -3574,11 +3759,15 @@ const Chart = {
     return out;
   },
   async render() {
+    // Every render gets a monotonic GENERATION id. A timeframe/token switch (or any newer render) bumps it, so
+    // a slow older render whose network work finishes late can detect it no longer owns the chart and bail
+    // BEFORE it paints — the fix for "tap 24h, see the old 1h" and old-token data landing under the new token.
+    const gen = this._renderGen = (this._renderGen || 0) + 1;
     const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
     this._rendering = true;
-    try { await this._render(); }
+    try { await this._render(gen); }
     catch (e) { DBG.error('Chart.render failed:', e && (e.stack || e.message)); if (typeof LightweightCharts === 'undefined') DBG.error('lightweight-charts library is MISSING — the chart cannot draw.'); }
-    finally { this._rendering = false; const l = $('chartLoad'); if (l) l.classList.add('hidden'); }
+    finally { if (gen === this._renderGen) this._rendering = false; const l = $('chartLoad'); if (l) l.classList.add('hidden'); }
   },
   // ── LIVE chart: the drawn candles are a one-shot snapshot, so without this the chart sits frozen
   //    between navigations. This polls the live spot price and pushes it into the current (forming)
@@ -3666,6 +3855,11 @@ const Chart = {
   async _computeCandles(tf, opts) {
     opts = opts || {};
     this._cc = this._cc || {};
+    // Token identity is SNAPSHOTTED (from opts.token, set by the caller before any await) and used for the cache
+    // key + pool lookup — so a token switch mid-compute can never cache old-token candles under the new token.
+    const tokIss = (opts.token && opts.token.issuer) || TK().issuer;
+    const tokCur = (opts.token && opts.token.currency) || curCode(TK().currency);
+    const tkey = tokIss + '|' + tokCur;
     // ledgerOnly (used by preload): skip the external OHLC aggregators entirely and build from the on-ledger
     // scan only. The aggregators rate-limit us (xrpl.to 429) when the preload bursts 7 timeframes, so warming
     // the OTHER tabs from the ledger — which is free and already cached after one scan — avoids the throttle.
@@ -3680,7 +3874,10 @@ const Chart = {
     const wantDeep = (tf === '6h' || tf === '24h' || tf === '7d');
     const thin = !data || data.length < 40;
     if (thin || wantDeep) {
-      const acct = (Data.pool && Data.pool.account);
+      // resolve the pool for THIS snapshot token (its own token-keyed entry), never the mutable Data.pool a
+      // switch may have replaced — so we never reconstruct another token's history into this token's cache.
+      const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
+      const acct = pj && pj.account;
       const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
       if (haveCache) {
         try {
@@ -3709,7 +3906,7 @@ const Chart = {
       data = this._despike(data);                    // trim phantom single-bar wick spikes
     }
     if (src !== 'demo' && data && data.length) {      // cache the FINISHED series (not demo/flat); prune so it can't balloon
-      const ckey = tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+      const ckey = tf + '|' + tokIss + '|' + tokCur;   // SNAPSHOT token — never the live TK()
       const prev = this._cc[ckey];
       // NEVER DOWNGRADE. History only grows, so a refetch that returns far FEWER bars than we already have is
       // an aggregator hiccup / rate-limit (worst while switching tokens or on the 60s background refresh), not
@@ -3730,55 +3927,58 @@ const Chart = {
   async preload() {
     if (this._preloading) return;
     this._preloading = true;
-    const tokOf = () => TK().issuer + '|' + curCode(TK().currency);
-    const start = tokOf();
+    const startIss = TK().issuer, startCur = curCode(TK().currency), start = startIss + '|' + startCur;   // snapshot the token this cascade belongs to
     const order = ['7d', '24h', '6h', '1h', '15m', '5m', '1m'];
     try {
       for (const tf of order) {
-        if (tokOf() !== start) break;                              // token switched → abandon this cascade
-        if (tf === this.tf) continue;                              // the visible tab is already drawn/cached
+        if ((TK().issuer + '|' + curCode(TK().currency)) !== start) break;   // token switched → abandon this cascade
+        if (tf === this.tf) continue;                                        // the visible tab is already drawn/cached
         this._cc = this._cc || {};
-        const ckey = tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+        const ckey = tf + '|' + start;
         const cc = this._cc[ckey];
         if (cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) continue;   // already warm
-        try { await this._computeCandles(tf, { ledgerOnly: true }); } catch (e) {}   // warm from the ledger only — no aggregator calls, so preload can't trigger a 429
-        await new Promise(r => setTimeout(r, 250));                // small yield so the UI stays smooth (no aggregator load now, so no need to space out for rate-limits)
+        try { await this._computeCandles(tf, { ledgerOnly: true, token: { issuer: startIss, currency: startCur } }); } catch (e) {}   // token-pinned, ledger-only warm (no aggregator → no 429)
+        await new Promise(r => setTimeout(r, 250));
       }
     } finally { this._preloading = false; }
   },
-  async _render() {
+  async _render(gen) {
     if (typeof LightweightCharts === 'undefined') { DBG.error('Chart: lightweight-charts not loaded (CDN blocked?)'); return; }
+    if (gen == null) gen = this._renderGen;
+    // Snapshot this render's IDENTITY (timeframe + token) up front. Everything downstream keys off THESE, never
+    // the live mutable this.tf / TK(), so a switch mid-render can't make an in-flight job paint or cache under
+    // the wrong selection. stale() = a newer render started, or the tf/token changed out from under us.
+    const tf = this.tf, tokIss = TK().issuer, tokCur = curCode(TK().currency);
+    const stale = () => (gen !== this._renderGen) || (this.tf !== tf) || (TK().issuer !== tokIss) || (curCode(TK().currency) !== tokCur);
+    const dropStale = why => { try { DBG.info('Chart render stale-drop gen=' + gen + '/' + this._renderGen + ' requested=' + tokCur + '|' + tf + ' current=' + curCode(TK().currency) + '|' + this.tf + (why ? ' · ' + why : '')); } catch (e) {} };
     this.ensure();
     if (document.body.classList.contains('cockpit')) { const ch = $('chart').clientHeight; if (ch > 60) this.inst.applyOptions({ height: ch }); }
-    // ── Candle cache: switching timeframes re-fetches OHLC AND re-crunches thousands of on-ledger trades —
-    //    that's the slow part. Cache the FINISHED candle array per (timeframe + token) in memory for a short
-    //    TTL so flipping back and forth is instant; on a cache hit we draw immediately, then kick a quiet
-    //    background refresh so it stays current. Cloned in/out so live ticks can't corrupt it, and capped so
-    //    it can't grow unbounded. Chart._clearCache() wipes it on demand.
-    const ckey = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+    // ── Candle cache: keyed per (timeframe + token) snapshot; a cache hit draws instantly then quietly refreshes.
+    const ckey = tf + '|' + tokIss + '|' + tokCur;
     this._cc = this._cc || {};
     const cc = this._cc[ckey];
-    let data;
+    let data, src;
     if (!this._forceFresh && cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) {
       data = cc.data.map(c => ({ ...c }));            // clone so the live-tick mutation can't corrupt the cache
-      this._candleSource = cc.src || 'cache';
-      // Only kick a background refresh when the cache is actually getting STALE (>90s). Refreshing on every
-      // hit fired a second fetch 60ms after drawing — and if that fetch was rate-limited/shallow it overwrote
-      // the good deep chart (the "flash then collapse to 2 bars"). Fresh hits just draw and stop.
+      src = cc.src || 'cache';
       if (!this._bgBusy && (now() - cc.ts) > 90000) { this._bgBusy = true; setTimeout(() => { this._forceFresh = true; Promise.resolve(this.render()).catch(() => {}).finally(() => { this._forceFresh = false; this._bgBusy = false; }); }, 60); }
     } else {
-      const built = await this._computeCandles(this.tf);   // fetch + clean + warm the cache for the current tab
-      if (!built.data) { this._candleSource = null; DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
-      data = built.data; this._candleSource = built.src;
+      const built = await this._computeCandles(tf, { token: { issuer: tokIss, currency: tokCur }, gen });   // token-pure: cache key from the snapshot, not the live TK()
+      if (stale()) { dropStale('after compute'); return; }
+      if (!built.data) { DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
+      data = built.data; src = built.src;
     }
+    if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
+    this._candleSource = src;
+    try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src); } catch (e) {}
     const low = !data || data.length < 6;
     const la = $('lowact');
     if (la) {
       la.classList.toggle('hidden', !low);
       if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
         const d = Data._ohlcDiag || {};
-        la.innerHTML = '⚠ Limited history · ' + this.tf +
-          '<br><span style="opacity:.8">src ' + (this._candleSource || 'none') + ' · ' + (data ? data.length : 0) + ' bars</span>' +
+        la.innerHTML = '⚠ Limited history · ' + tf +
+          '<br><span style="opacity:.8">src ' + (src || 'none') + ' · ' + (data ? data.length : 0) + ' bars</span>' +
           '<br><span style="opacity:.8">agg xrpl.to ' + (d.xrplto || 0) + ' · onthedex ' + (d.otd || 0) + '</span>';
       }
     }
@@ -3796,7 +3996,7 @@ const Chart = {
     // visible-range change — so the exact zoom & scroll the user set is preserved. (This is the live "jerk"
     // fix: the old path rebuilt the series and re-applied barSpacing on every 30s refresh, snapping the
     // zoom back each tick.) Only a real change (token / timeframe / pair / metric / chart type) rebuilds.
-    const viewKey = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency) + '|' + this.pair + '|' + this.metric;
+    const viewKey = tf + '|' + tokIss + '|' + tokCur + '|' + this.pair + '|' + this.metric;
     const sameToken = (this._viewKey === viewKey) && !!this.series;
     let sameType = false; try { sameType = sameToken && typeof this.series.seriesType === 'function' && this.series.seriesType() === (this.type === 'candle' ? 'Candlestick' : 'Line'); } catch {}
     const reuse = sameToken && sameType;     // in-place live refresh — keep zoom/scroll exactly
@@ -3860,7 +4060,10 @@ const Chart = {
           // Open zoomed-IN on the most recent ~70 bars on EVERY timeframe so the price axis fits the current
           // action (not a giant launch spike that flattens everything). Pan left / ⤢ for the full lifespan.
           // Few candles (new token / 1–2 weekly bars) → fixed window so a lone candle stays normal width.
-          const n = view.length, SHOW = this._showBars(), MIN_SLOTS = Math.min(SHOW, 30);
+          // TIME-based window (a natural date range per timeframe: 24h≈a month, 7d≈a year+). Do NOT frame to
+          // only the "real" (traded) candles — on a sparse token that zooms in onto just the last few trading
+          // days and hides the older history (the "24h only goes back to June 26 / zoomed in too far" bug).
+          const n = view.length, SHOW = this._showBars(tf), MIN_SLOTS = Math.min(SHOW, 30);
           if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
           else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
         } catch { try { ts.scrollToRealTime(); } catch {} }
@@ -3876,9 +4079,20 @@ const Chart = {
     this._lastFull = now();
     this.startLive();   // (re)arm the live price ticker now that fresh candles are drawn
     // Warm the OTHER timeframes in the background (deepest first) so switching tabs is already-open & instant.
-    if (this._candleSource !== 'demo') {
-      const tok = TK().issuer + '|' + curCode(TK().currency);
+    if (src !== 'demo') {
+      const tok = tokIss + '|' + tokCur;
       if (this._preloadTok !== tok) { this._preloadTok = tok; setTimeout(() => { try { this.preload(); } catch (e) {} }, 700); }
+    }
+    // If xrpl.to is briefly backed off (a burst 429 on the shared key), this render drew from the on-ledger
+    // data only. Schedule ONE forced re-render right when the backoff clears so the richer aggregator data
+    // loads on its own within a few seconds — instead of waiting for the slow full-refresh timer or a tap.
+    if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending && (src !== 'live')) {
+      this._retryPending = true;
+      const wait = Math.min(9000, Data._xrpltoBackoff - now() + 400);
+      setTimeout(() => {
+        this._retryPending = false;
+        if (document.body.classList.contains('cockpit') && !document.hidden) { this._forceFresh = true; Promise.resolve(this.render()).catch(() => {}).finally(() => { this._forceFresh = false; }); }
+      }, wait);
     }
   },
   // auto support/resistance from clustered swing pivots (reuses displayed candles)
@@ -5967,21 +6181,113 @@ const LimitUI = {
         offers = offers.concat((r.result && r.result.offers) || []);
         marker = r.result && r.result.marker;
       } while (marker && ++guard < 12);
-      if (!offers.length) { el.innerHTML = '<p class="note">No open orders.</p>'; return; }
-      const rows = offers.map(o => {
+      if (!offers.length) { el.innerHTML = '<p class="note">No open orders.</p>'; this._offers = {}; if (this._queue) this._queue.clear(); this._openTotal = 0; return; }
+      this._offers = {};
+      this._queue = this._queue || new Set();
+      this._openTotal = offers.length;
+      // Build a model per order and GROUP BY TOKEN so different tokens never mix in one list.
+      const groups = {};
+      for (const o of offers) {
         const gets = o.taker_gets, pays = o.taker_pays, givesXrp = typeof gets === 'string';
+        const leg = givesXrp ? pays : gets;   // the non-XRP leg = the token this order trades
+        const tokCur = (leg && leg.currency) ? curDisplay(leg.currency) : '?';
+        const tokKey = tokCur + '|' + ((leg && leg.issuer) || '');
         const g = givesXrp ? (fmt(Number(gets) / 1e6, 4) + ' XRP') : (fmt(Number(gets.value), 4) + ' ' + curDisplay(gets.currency));
         const p = typeof pays === 'string' ? (fmt(Number(pays) / 1e6, 4) + ' XRP') : (fmt(Number(pays.value), 4) + ' ' + curDisplay(pays.currency));
         const side = givesXrp ? 'BUY' : 'SELL';
         const px = givesXrp ? (Number(gets) / 1e6) / Number(pays.value) : (Number(pays) / 1e6) / Number(gets.value);
-        const html = '<div class="lim-oo" data-seq="' + o.seq + '"><span><b class="' + (givesXrp ? 'up' : 'down') + '">' + side + '</b> · give ' + g + ' → get ' + p + ' <span class="dim">#' + o.seq + '</span></span>'
-          + '<button class="lim-cancel" title="Cancel order" onclick="LimitUI.cancel(' + o.seq + ')">✕</button></div>';
-        return { side, px, html };
-      });
-      // group all BUYS (highest price first) then all SELLS (lowest price first) — a clean ladder, not raw ledger order
-      rows.sort((a, b) => a.side === b.side ? (a.side === 'BUY' ? b.px - a.px : a.px - b.px) : (a.side === 'BUY' ? -1 : 1));
-      el.innerHTML = '<div class="lim-oo-list">' + rows.map(r => r.html).join('') + '</div>' + (offers.length > 1 ? '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:10px" onclick="LimitUI.cancelAll()">Cancel all (' + offers.length + ')</button>' : '');
+        const rec = { seq: o.seq, side, px, give: g, get: p, tok: tokCur };
+        this._offers[o.seq] = rec;
+        (groups[tokKey] = groups[tokKey] || { tok: tokCur, orders: [] }).orders.push(rec);
+      }
+      // a previously-queued order may have filled/cancelled since — drop it from the selection
+      for (const s of Array.from(this._queue)) if (!this._offers[s]) this._queue.delete(s);
+      // render one collapsible dropdown per token (busiest first), buys (high→low) then sells (low→high) within
+      const keys = Object.keys(groups).sort((a, b) => groups[b].orders.length - groups[a].orders.length);
+      let html = '';
+      for (const k of keys) {
+        const grp = groups[k];
+        grp.orders.sort((a, b) => a.side === b.side ? (a.side === 'BUY' ? b.px - a.px : a.px - b.px) : (a.side === 'BUY' ? -1 : 1));
+        const nB = grp.orders.filter(o => o.side === 'BUY').length, nS = grp.orders.length - nB;
+        html += '<details class="lim-oo-grp"' + (keys.length <= 3 ? ' open' : '') + '><summary>'
+          + '<span class="oo-tok">' + grp.tok + '</span>'
+          + '<span class="oo-cnt">' + grp.orders.length + ' · ' + nB + ' buy · ' + nS + ' sell</span></summary>'
+          + '<div class="lim-oo-list">' + grp.orders.map(r => this._ooRowHtml(r)).join('') + '</div></details>';
+      }
+      el.innerHTML = html + '<div id="limOoBar" class="lim-oo-bar"></div>';
+      this._renderBar();
     } catch (e) { el.innerHTML = '<p class="note">Could not load open orders: ' + e.message + '</p>'; }
+  },
+  _ooRowHtml(r) {
+    const q = this._queue && this._queue.has(r.seq);
+    return '<div class="lim-oo' + (q ? ' q' : '') + '" data-seq="' + r.seq + '">'
+      + '<button class="oo-check" title="Select for the cancel queue" onclick="LimitUI.toggleQueue(' + r.seq + ')">' + (q ? '☑' : '☐') + '</button>'
+      + '<span class="oo-body" onclick="LimitUI.card(' + r.seq + ')"><b class="' + (r.side === 'BUY' ? 'up' : 'down') + '">' + r.side + '</b> · give ' + r.give + ' → get ' + r.get + ' <span class="dim">#' + r.seq + '</span></span>'
+      + '<button class="lim-cancel" title="Cancel now" onclick="event.stopPropagation();LimitUI.cancel(' + r.seq + ')">✕</button></div>';
+  },
+  // tap a row → detail card (side/amounts/price/seq) with cancel + queue toggle
+  card(seq) {
+    const r = this._offers && this._offers[seq]; if (!r) return;
+    const q = this._queue && this._queue.has(seq);
+    $('overlayRoot').innerHTML = '<div class="overlay"><div class="sheet">'
+      + '<button class="closex" onclick="Confirm.close()">✕</button>'
+      + '<h2>' + (r.side === 'BUY' ? '🟢 Buy ' : '🔴 Sell ') + r.tok + '</h2>'
+      + '<div class="oo-card-rows">'
+      + '<div><span>Side</span><b class="' + (r.side === 'BUY' ? 'up' : 'down') + '">' + r.side + '</b></div>'
+      + '<div><span>You give</span><b>' + r.give + '</b></div>'
+      + '<div><span>You get</span><b>' + r.get + '</b></div>'
+      + '<div><span>Limit price</span><b>' + this.fmtPx(r.px) + ' XRP</b></div>'
+      + '<div><span>Order&nbsp;#</span><b>' + r.seq + '</b></div>'
+      + '</div>'
+      + '<button class="btn btn-neon" style="margin-top:14px" onclick="Confirm.close();LimitUI.cancel(' + seq + ')">Cancel this order now</button>'
+      + '<button class="btn btn-ghost" style="margin-top:8px" onclick="LimitUI.toggleQueue(' + seq + ');Confirm.close()">' + (q ? '☑ Remove from cancel queue' : '➕ Add to cancel queue') + '</button>'
+      + '</div></div>';
+  },
+  toggleQueue(seq) {
+    this._queue = this._queue || new Set();
+    if (this._queue.has(seq)) this._queue.delete(seq); else this._queue.add(seq);
+    const row = this._ooRow(seq);
+    if (row) { const q = this._queue.has(seq); row.classList.toggle('q', q); const c = row.querySelector('.oo-check'); if (c) c.textContent = q ? '☑' : '☐'; }
+    this._renderBar();
+  },
+  clearQueue() {
+    if (this._queue) this._queue.clear();
+    document.querySelectorAll('#limOpen .lim-oo.q').forEach(r => { r.classList.remove('q'); const c = r.querySelector('.oo-check'); if (c) c.textContent = '☐'; });
+    this._renderBar();
+  },
+  _renderBar() {
+    const bar = $('limOoBar'); if (!bar) return;
+    const n = this._queue ? this._queue.size : 0, total = this._openTotal || 0;
+    let h = '';
+    if (n > 0) h += '<button class="btn btn-neon lim-oo-cancelq" onclick="LimitUI.cancelQueued()">Cancel selected (' + n + ')</button>'
+      + '<button class="btn btn-ghost" style="margin-top:6px" onclick="LimitUI.clearQueue()">Clear selection</button>';
+    if (total > 1) h += '<button class="btn btn-ghost" id="limCancelAll" style="margin-top:6px" onclick="LimitUI.cancelAll()">Cancel all (' + total + ')</button>';
+    bar.innerHTML = h;
+  },
+  // cancel exactly the SELECTED orders (the queue), in line — so you don't have to nuke all 500 or tap ✕ 50×
+  async cancelQueued() {
+    if (this._busy) return;
+    const seqs = this._queue ? Array.from(this._queue) : [];
+    if (!seqs.length) return;
+    const local = Wallet.walletType === 'local', total = seqs.length, btn = document.querySelector('.lim-oo-cancelq');
+    this._busy = true; this._stopCancel = false;
+    let done = 0;
+    try {
+      for (const seq of seqs) {
+        if (this._stopCancel) break;
+        if (!this._offers[seq]) { this._queue.delete(seq); continue; }
+        if (btn) btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : '');
+        this._markOO(seq, true);
+        const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + seq });
+        if (res && res.signed) { done++; this._queue.delete(seq); this._removeOO(seq); } else { this._markOO(seq, false); }
+        if (!local) break;   // Xaman round-trips per signature — do one and let the user tap again
+      }
+    } catch (e) { toast('Cancel failed: ' + e.message, 'err'); }
+    const stopped = this._stopCancel; this._busy = false; this._stopCancel = false;
+    if (local) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok');
+    else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel selected again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
+    try { Wallet.refresh(); } catch {}
+    setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);
   },
   // ── open-order row feedback: mark a row "working" while its cancel signs, then slide it out on success
   _ooRow(seq) { return document.querySelector('#limOpen .lim-oo[data-seq="' + seq + '"]'); },
@@ -8381,7 +8687,7 @@ const WHATS_NEW = {
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
     { tab: 'wallet', center: true, title: '📈 Grid bot', body: 'Build a whole ladder in one tap — space it by <b>Steps</b> (count + %) or a <b>price Range</b> (low → high), spread a <b>total</b> in $XRPMAN or XRP, and place up to <b>100 orders</b>. Pick <b>Both</b> and one grid buys below the market and sells above it.' },
-    { tab: 'wallet', center: true, title: 'Manage every order', body: 'Your <b>open orders</b> now show in full — grouped as all buys then all sells, and scrollable — with one-tap <b>✕</b> to cancel or <b>Cancel all</b> with live progress. No more hunting.' },
+    { tab: 'wallet', center: true, title: 'Manage every order', body: 'Your <b>open orders</b> are grouped in a <b>dropdown per token</b> so nothing mixes. <b>Tap</b> any order for its card, tick the <b>☐ box</b> to line up as many as you want, then <b>Cancel selected</b> — or one-tap <b>✕</b> for a single, or <b>Cancel all</b>. No more nuking 500 to clear 50.' },
     { tab: 'wallet', center: true, title: 'Xaman, smoother', body: 'Buying a brand-new token now finishes cleanly — set the trustline, and the buy <b>opens by itself</b> when you come back, no more looping. Xaman <b>sign-in</b> lands reliably too.' },
     { tab: 'wallet', center: true, title: 'That’s the update', body: 'Find it all on the <b>Chart</b> tab. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.' }
   ]
