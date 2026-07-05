@@ -587,7 +587,10 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-seg2 button.active,.lim-seg3 button.active,.lim-unit button.active{background:var(--neon);color:#2a2000;border-color:var(--neon)}
 .lim-seg3 button.active[data-s="sell"]{background:linear-gradient(135deg,#ff4d88,#a30033);color:#fff;border-color:#ff4d88}
 .lim-range-row{display:flex;gap:8px}
-.lim-range-row input{flex:1;min-width:0}
+.lim-range-row{display:flex;gap:8px;align-items:flex-end}
+.lim-range-cell{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lim-range-cell input{width:100%;flex:none}
+.lim-range-lbl{font-size:.5em;letter-spacing:1px;color:var(--text-dim);text-transform:uppercase;font-family:'Orbitron',sans-serif}
 .lim-unit{flex:0 0 auto;width:124px}
 .lgp-preview{font-size:.66em;color:var(--text-dim);text-align:center;min-height:.9em}
 .lgp-preview b{color:var(--text-bright)}
@@ -1384,7 +1387,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.34-xrpman-mcap-usd';
+const APP_VERSION = 'v2.5.47-xrpman-apikey-embed';
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
 const WHATS_NEW_VER = 'wn-2026-06-27-grid-orders-xaman';
@@ -1551,6 +1554,9 @@ I18N.dict.fr = {
   'App Lock &amp; PIN': 'Verrou et code PIN', 'PIN set · tap to change': 'PIN défini · touchez pour changer', 'Not set · tap to add a PIN': 'Non défini · touchez pour ajouter un PIN',
   'Lock now': 'Verrouiller', 'Blur the screen until you enter your PIN': 'Floute l’écran jusqu’à saisie du PIN',
   'Contact Support': 'Contacter le support', 'Language': 'Langue', 'Choose your language. You can change it anytime here or on the start screen.': 'Choisissez votre langue. Vous pouvez la changer à tout moment ici ou sur l’écran d’accueil.',
+  'xrpl.to API Key': 'Clé API xrpl.to', 'Optional — lift the data rate limit': 'Optionnel — lève la limite de données', 'Key set · richer chart data': 'Clé définie · données enrichies',
+  'Save key': 'Enregistrer la clé', 'Remove key': 'Supprimer la clé', 'Current key': 'Clé actuelle', 'Enter a key first': 'Saisissez d’abord une clé', 'API key saved — reloading chart data': 'Clé API enregistrée — rechargement des données', 'API key removed': 'Clé API supprimée',
+  'Optional. A free key from xrpl.to/docs lifts the anonymous daily limit and restores deep chart history, market cap & volume. It is stored ONLY on this device — never uploaded, never shared, never in the app itself.': 'Optionnel. Une clé gratuite sur xrpl.to/docs lève la limite quotidienne anonyme et restaure l’historique complet, la capitalisation et le volume. Elle est stockée UNIQUEMENT sur cet appareil — jamais téléversée, jamais partagée, jamais dans l’app.',
   'HOLD TO POWER UP': 'MAINTENIR POUR DÉMARRER', 'Connect Xaman': 'Connecter Xaman', 'Send': 'Envoyer', 'Receive': 'Recevoir', 'Buy': 'Acheter', 'Sell': 'Vendre',
   'Unlock': 'Déverrouiller', 'Copy Address': 'Copier l’adresse', 'Disconnect': 'Déconnecter',
   'Unlock the app first': 'Déverrouillez l’app d’abord', 'Address copied': 'Adresse copiée', 'Disconnected': 'Déconnecté',
@@ -1577,6 +1583,9 @@ I18N.dict.es = {
   'App Lock &amp; PIN': 'Bloqueo y PIN', 'PIN set · tap to change': 'PIN definido · toca para cambiar', 'Not set · tap to add a PIN': 'Sin definir · toca para añadir un PIN',
   'Lock now': 'Bloquear', 'Blur the screen until you enter your PIN': 'Difumina la pantalla hasta que ingreses tu PIN',
   'Contact Support': 'Contactar soporte', 'Language': 'Idioma', 'Choose your language. You can change it anytime here or on the start screen.': 'Elige tu idioma. Puedes cambiarlo cuando quieras aquí o en la pantalla de inicio.',
+  'xrpl.to API Key': 'Clave API xrpl.to', 'Optional — lift the data rate limit': 'Opcional — quita el límite de datos', 'Key set · richer chart data': 'Clave definida · más datos',
+  'Save key': 'Guardar clave', 'Remove key': 'Quitar clave', 'Current key': 'Clave actual', 'Enter a key first': 'Introduce una clave primero', 'API key saved — reloading chart data': 'Clave API guardada — recargando datos', 'API key removed': 'Clave API eliminada',
+  'Optional. A free key from xrpl.to/docs lifts the anonymous daily limit and restores deep chart history, market cap & volume. It is stored ONLY on this device — never uploaded, never shared, never in the app itself.': 'Opcional. Una clave gratuita en xrpl.to/docs quita el límite diario anónimo y restaura el historial completo, la capitalización y el volumen. Se guarda SOLO en este dispositivo — nunca se sube, ni se comparte, ni va en la app.',
   'HOLD TO POWER UP': 'MANTÉN PARA ENCENDER', 'Connect Xaman': 'Conectar Xaman', 'Send': 'Enviar', 'Receive': 'Recibir', 'Buy': 'Comprar', 'Sell': 'Vender',
   'Unlock': 'Desbloquear', 'Copy Address': 'Copiar dirección', 'Disconnect': 'Desconectar',
   'Unlock the app first': 'Desbloquea la app primero', 'Address copied': 'Dirección copiada', 'Disconnected': 'Desconectado',
@@ -2445,6 +2454,11 @@ function selectToken(meta) {
 
   App.go(App.tab);
   try { DBG.info('Token selected:', TKSYM(), '|', ACTIVE_TOKEN.issuer, '|', curCode(ACTIVE_TOKEN.currency)); } catch {}
+  // Kick the deep on-ledger history scan the instant a token is picked, so the chart's RELIABLE data source is
+  // already loading before the first render. The external OHLC aggregators are often rate-limited (xrpl.to 429)
+  // or unreachable (OnTheDEX), so on-ledger reconstruction is what actually fills the chart. Fire-and-forget;
+  // ammTrades() self-caches and no-ops if a scan is already running or cached.
+  try { if (typeof Data !== 'undefined') Data.ammTrades(); } catch {}
 }
 
 function applyTokenChrome() {
@@ -2698,6 +2712,19 @@ const XRPL = {
   }
 };
 
+// xrpl.to API key — lifts the anonymous daily quota. An EMBEDDED default key ships with the app so charts
+// get richer data for everyone; a device-local key (☰ → API Key) OVERRIDES it so a power user can spend
+// their own per-user quota. When present it's attached BOTH as a Bearer header and an ?api_key= param so
+// whichever form xrpl.to expects works. (Embedded key is public by nature of a client-side app; rotate it
+// at xrpl.to if the shared quota gets abused.)
+const XRPLTO_KEY = 'xrpl_jSTiKbvWUOSSfXS_EtYr6txQdHJbsg52';
+function xrpltoKey() { try { return (lsGet('xrpltoKey', '') || '').trim() || XRPLTO_KEY; } catch (e) { return XRPLTO_KEY; } }
+function xrpltoAuth(url) {
+  const k = xrpltoKey();
+  if (!k) return { url, headers: {} };
+  return { url: url + (url.indexOf('?') >= 0 ? '&' : '?') + 'api_key=' + encodeURIComponent(k), headers: { 'Authorization': 'Bearer ' + k } };
+}
+
 const MarketData = {
   base() { return CONFIG.ohlcBase; },
 
@@ -2733,10 +2760,18 @@ const MarketData = {
   },
 
   async _get(url, retries = 2) {
+    const isXrplto = /api\.xrpl\.to/.test(url);
+    // Share Data's xrpl.to backoff: once the anonymous DAILY quota is exhausted, every call 429s for the rest
+    // of the day, so retrying (3×700ms each) just spams the log and slows every token load. Skip during backoff.
+    if (isXrplto && Data._xrpltoBackoff && now() < Data._xrpltoBackoff) return null;
+    const _a = isXrplto ? xrpltoAuth(url) : { url, headers: {} };
     for (let i = 0; i <= retries; i++) {
       try {
-        const r = await fetch(url, { cache: 'no-store' });
-        if (r.status === 429) { await new Promise(s => setTimeout(s, 700)); continue; }
+        const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers });
+        if (r.status === 429) {
+          if (isXrplto) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} Data._xrpltoBackoff = now() + (daily ? 3600000 : 120000); if (daily) { DBG.warn('xrpl.to DAILY quota exhausted → pausing xrpl.to 60 min (a free API key lifts it)'); return null; } }
+          await new Promise(s => setTimeout(s, 700)); continue;
+        }
         if (!r.ok) { DBG.warn('GET ' + url + ' → ' + r.status); return null; }
         return await r.json();
       } catch (e) { DBG.warn('GET fail ' + url + ': ' + e.message); return null; }
@@ -2998,12 +3033,20 @@ const Data = {
       all = all.concat(this.parseTxList(txs));
       marker = r.result && r.result.marker; guard++;
       if (guard % 6 === 0 && marker) { commit(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
-    } while (marker && guard < 150);   // page all the way to the AMM pool's creation (token birth)
+    } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth); higher cap so busy pools (RLUSD) still reach back several days for the 24h/7d tabs
     const d = commit();
     try { lsSet(lsk, { data: d, ts: now() }); } catch {}
     this[sk] = false;
     const span = d.length ? (new Date(d[0].ts).toISOString().slice(0, 10) + '→' + new Date(d[d.length - 1].ts).toISOString().slice(0, 10)) : '—';
     DBG.info('AMM trades ' + TKSYM() + ': ' + d.length + ' swaps of ' + rawCount + ' txns from ' + short(acct) + ' · ' + span + ' (' + guard + ' pages)' + (marker ? ' [capped]' : ' [reached start]'));
+    // The deep scan just finished — timeframe caches built mid-scan may be shallow. Drop THIS TOKEN's cache
+    // entries (not every token's) and re-arm the preload so its tabs rebuild from the full history. Safe now
+    // that _computeCandles never downgrades: a deeper rebuild replaces, a shallow refetch is ignored.
+    try {
+      const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
+      if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf)) delete Chart._cc[k];
+      Chart._preloadTok = null;
+    } catch (e) {}
     redraw();
     return d;
   },
@@ -3103,11 +3146,18 @@ const Data = {
     const key = slug + '|' + interval + '|' + limit;
     const c = this._ohlcRaw[key];
     if (c && now() - c.ts < 45000) return c.data;
+    // xrpl.to rate-limits (HTTP 429) when we burst requests (preload fires several timeframes at once). After a
+    // 429, BACK OFF for a bit and serve the cache instead of piling on — piling on just extends the throttle.
+    if (this._xrpltoBackoff && now() < this._xrpltoBackoff) return c ? c.data : null;
     let rows = null;
     try {
-      const r = await fetch(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit, { cache: 'no-store', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
+      const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
+      const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) rows = this._normOHLC(j.ohlc); else DBG.warn('OHLC ' + interval + ': OK but no rows'); }
-      else DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' from aggregator');
+      else {
+        DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' from aggregator');
+        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 120000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted → pausing xrpl.to 60 min (anonymous limit; a free API key lifts it)' : 'xrpl.to 429 → backing off 2 min'); }
+      }
     } catch (e) { DBG.warn('OHLC ' + interval + ' fetch failed (CORS/network):', e.message); }
     if (rows && rows.length) this._ohlcRaw[key] = { data: rows, ts: now() };
     return rows && rows.length ? rows : null;
@@ -3115,32 +3165,65 @@ const Data = {
   // PRIMARY OHLC source: OnTheDEX (api.onthedex.live) — purpose-built XRPL DEX+AMM aggregated OHLC,
   // up to 5000 bars, daily/weekly = real lifetime history, free, no key. Returns normalized rows or null.
   async _fetchOTD(tf) {
-    const imap = { '5m': '5', '15m': '15', '1h': '60', '6h': '240', '24h': 'D', '7d': 'W' };
-    const interval = imap[tf] || '60';
+    // OnTheDEX interval form is ambiguous across their versions (minutes vs 'D'/'W' letters). We can't probe
+    // it from this env, so on the DAILY tab try BOTH '1440' and 'D' and take whichever returns bars — robust
+    // to either API contract. Intraday stays on the known-good numeric minutes. (7d fetches daily; see ohlc.)
+    const imap = { '5m': ['5'], '15m': ['15'], '1h': ['60'], '6h': ['240'], '24h': ['1440', 'D'], '7d': ['1440', 'D'] };
+    const ints = imap[tf] || ['60'];
     const iss = TK().issuer;
+    const ck = '_otd_' + iss + '_' + curCode(TK().currency) + '|' + tf;   // 45s result cache: the preload cascade asks for daily twice (24h + 7d) — don't re-hit OnTheDEX and risk a rate-limit
+    this._otdCache = this._otdCache || {};
+    const hit = this._otdCache[ck]; if (hit && now() - hit.ts < 45000) return hit.data;
+    // CIRCUIT BREAKER: OnTheDEX is frequently unreachable from a browser (CORS/timeouts). Each dead call costs
+    // a multi-second timeout that stalls the whole chart AND widens the window where xrpl.to rate-limits us. So
+    // after a few consecutive failures, stop calling it for 5 min and lean on xrpl.to + the on-ledger scan.
+    if (this._otdDownUntil && now() < this._otdDownUntil) return null;
     const bk = '_otdbase_' + iss + '_' + curCode(TK().currency);
     const cands = (this[bk] ? [this[bk]] : [curDisplay(TK().currency), curCode(TK().currency), String(TK().ticker || '').replace(/^\$+/, '')]).filter(Boolean);
-    const sig = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined;  // never hang the chart
-    const attempt = async (cur) => {
+    const sig = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined;  // fail FAST (was 7s) so a dead OnTheDEX can't stall the chart
+    const attempt = async (cur, interval) => {
       const url = 'https://api.onthedex.live/public/v1/ohlc?base=' + encodeURIComponent(cur) + '.' + iss + '&quote=XRP&interval=' + interval + '&bars=5000';
       const r = await fetch(url, { cache: 'no-store', signal: sig() });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const arr = j && j.data && j.data.ohlc;
       if (!arr || !arr.length) throw new Error('no bars');
-      return { cur, arr };
+      return { cur, interval, arr };
     };
+    const combos = []; for (const cur of cands) for (const interval of ints) combos.push(attempt(cur, interval));
     let res = null;
-    try { res = await Promise.any(cands.map(attempt)); }                 // fire all formats at once; first with data wins
-    catch (e) { DBG.warn('OnTheDEX ' + interval + ': no data for any base (' + cands.join(', ') + ') — ' + (e && e.errors ? e.errors.map(x => x.message).join('/') : (e && e.message))); return null; }
+    try { res = await Promise.any(combos); }                             // fire every base×interval combo at once; first with data wins
+    catch (e) {
+      this._otdFails = (this._otdFails || 0) + 1;
+      if (this._otdFails >= 3) { this._otdDownUntil = now() + 300000; DBG.warn('OnTheDEX paused 5 min after ' + this._otdFails + ' consecutive failures'); }
+      DBG.warn('OnTheDEX ' + tf + ': no data for any base×interval (' + cands.join(',') + ' × ' + ints.join(',') + ') — ' + (e && e.errors ? e.errors.map(x => x.message).join('/') : (e && e.message))); return null;
+    }
+    this._otdFails = 0; this._otdDownUntil = 0;                           // a success clears the breaker
     this[bk] = res.cur;
-    DBG.info('OnTheDEX ✓ ' + res.cur + ' ' + interval + ' → ' + res.arr.length + ' bars');
-    return res.arr.map(c => ({ time: Math.floor(new Date(c.t).getTime() / 1000), open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +(c.vq != null ? c.vq : c.vb) || 0 }))
+    DBG.info('OnTheDEX ✓ ' + res.cur + ' int=' + res.interval + ' → ' + res.arr.length + ' bars');
+    const out = res.arr.map(c => ({ time: Math.floor(new Date(c.t).getTime() / 1000), open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: +(c.vq != null ? c.vq : c.vb) || 0 }))
       .filter(c => c.time && c.close != null && c.close > 0).sort((a, b) => a.time - b.time);
+    this._otdCache[ck] = { data: out, ts: now() };
+    return out;
+  },
+  // Resample a DAILY OHLC series into WEEKLY candles (604800s buckets). We fetch daily for the 7d tab and
+  // build weeks ourselves because xrpl.to has no weekly interval and OnTheDEX weekly is unreliable — daily
+  // is universally available and deep (e.g. RLUSD), so a client-side roll-up guarantees the 7d tab fills.
+  _resampleWeekly(rows) {
+    if (!rows || !rows.length) return rows;
+    const WK = 604800, m = new Map();
+    for (const c of rows.slice().sort((a, b) => a.time - b.time)) {
+      const t = Math.floor(c.time / WK) * WK, w = m.get(t);
+      if (!w) m.set(t, { time: t, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume || 0 });
+      else { w.high = Math.max(w.high, c.high); w.low = Math.min(w.low, c.low); w.close = c.close; w.volume += c.volume || 0; }
+    }
+    return [...m.values()].sort((a, b) => a.time - b.time);
   },
   async ohlc(tf) {
-    const map = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1w' };
+    // xrpl.to intervals: no '1w' exists, so the 7d tab fetches DAILY ('1d') and we resample to weekly below.
+    const map = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1h', '6h': '6h', '24h': '1d', '7d': '1d' };
     const interval = map[tf] || '1h';
+    const otdTf = (tf === '7d') ? '24h' : tf;   // OnTheDEX also fetches DAILY for the weekly tab (resampled below)
     const slug = TK().issuer + '_' + curCode(TK().currency);
     const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
     const cached = this.ohlcCache[tf];
@@ -3152,9 +3235,11 @@ const Data = {
     // can never render worse than the previous behaviour.
     const [norm, otd] = await Promise.all([
       this._fetchOHLC(interval, 2000).catch(() => null),
-      (tf !== '1m') ? this._fetchOTD(tf).catch(() => null) : Promise.resolve(null)
+      (tf !== '1m') ? this._fetchOTD(otdTf).catch(() => null) : Promise.resolve(null)
     ]);
-    const best = (otd && otd.length && (!norm || otd.length >= norm.length)) ? otd : norm;
+    let best = (otd && otd.length && (!norm || otd.length >= norm.length)) ? otd : norm;
+    if (tf === '7d' && best && best.length) best = this._resampleWeekly(best);   // daily → weekly for the 7d tab
+    this._ohlcDiag = { tf, xrplto: (norm ? norm.length : 0), otd: (otd ? otd.length : 0), used: (best ? best.length : 0) };   // surfaced in the low-activity banner for on-device diagnosis
     DBG.info('ohlc(' + tf + '): xrpl.to=' + (norm ? norm.length : 0) + ' onthedex=' + (otd ? otd.length : 0) + ' → using ' + (best ? best.length : 0) + ' bars');
     if (best && best.length) {
       this.ohlcCache[tf] = { data: best, ts: now(), slug };
@@ -3274,12 +3359,13 @@ const Chart = {
   setTf(tf) {
     this.tf = tf;
     document.querySelectorAll('#tfSeg button').forEach(x => x.classList.toggle('active', x.dataset.tf === tf));
-    this._clearFindings(); this.render();
+    this._showLoad(); this._clearFindings(); this.render();
   },
+  _showLoad() { const l = $('chartLoad'); if (l) l.classList.remove('hidden'); },
   _clearFindings() { this.markers = null; try { if (this.ind) { this.ind.markers = false; lsSet('chartInd', this.ind); } } catch {} try { if (this.series) this.series.setMarkers([]); } catch {} if (typeof Intel !== 'undefined') Intel.close(); },
-  setType(t) { this.type = t; $('ctCandle').classList.toggle('active', t === 'candle'); $('ctLine').classList.toggle('active', t === 'line'); this.render(); },
-  setPair(p) { this.pair = p; $('pairUSD').classList.toggle('active', p === 'USD'); $('pairXRP').classList.toggle('active', p === 'XRP'); this._clearFindings(); this.render(); },
-  setMetric(m) { this.metric = m; $('modePrice').classList.toggle('active', m === 'price'); $('modeMcap').classList.toggle('active', m === 'mcap'); this._clearFindings(); this.render(); },
+  setType(t) { this.type = t; $('ctCandle').classList.toggle('active', t === 'candle'); $('ctLine').classList.toggle('active', t === 'line'); this._showLoad(); this.render(); },
+  setPair(p) { this.pair = p; $('pairUSD').classList.toggle('active', p === 'USD'); $('pairXRP').classList.toggle('active', p === 'XRP'); this._clearFindings(); this._showLoad(); this.render(); },
+  setMetric(m) { this.metric = m; $('modePrice').classList.toggle('active', m === 'price'); $('modeMcap').classList.toggle('active', m === 'mcap'); this._clearFindings(); this._showLoad(); this.render(); },
   setScale(s) { this.scale = s; $('scaleAuto').classList.toggle('active', s === 'auto'); $('scaleLog').classList.toggle('active', s === 'log'); if (this.inst) this.inst.priceScale('right').applyOptions({ mode: s === 'log' ? 1 : 0 }); },
   settings() {
     const m = this._indState();
@@ -3445,6 +3531,51 @@ const Chart = {
     }
     return out;
   },
+  // How many bars each timeframe OPENS showing — a natural time window per zoom (≈ 1h→a day, 15m→~6h,
+  // 6h→a week, daily→a month, weekly→a year+). Panning / ⤢ still reveals the full history.
+  _showBars() { return ({ '1m': 90, '5m': 72, '15m': 24, '1h': 24, '6h': 28, '24h': 30, '7d': 60 })[this.tf] || 70; },
+  _clearCache() { this._cc = {}; try { DBG.info('Chart: candle cache cleared'); } catch (e) {} },
+  // Drop absurd full-body spike bars (bad reconstructed prices) that would otherwise blow up the Y-axis and
+  // bury the real price — e.g. a stablecoin drawing fake 8–10 XRP candles. Gap-fill re-bridges the hole after.
+  _dropSpikeBars(rows, ref) {
+    if (!rows || rows.length < 3) return rows;   // clean even short long-TF series (24h can be only ~4 bars)
+    const px = c => (c.close != null ? c.close : c.value);
+    // ANCHOR the valid range on the LIVE price when we have it. A percentile-of-the-bars band FAILS exactly
+    // when it's needed most: if 25%+ of reconstructed bars are garbage (RLUSD: 1278 of 4903 trades were
+    // outliers), the 95th percentile sits UP inside the spikes and nothing gets dropped. The live AMM price is
+    // ground truth, so band around it: DROP any bar's body more than DROP× off it, CLAMP wicks to CLAMP×.
+    const cl = rows.map(px).filter(v => v > 0 && isFinite(v)).sort((a, b) => a - b);
+    if (cl.length < 3) return rows;
+    const med = cl[cl.length >> 1];
+    const anchor = (ref > 0) ? ref : med;
+    if (!(anchor > 0)) return rows;
+    const DROP = 6, CLAMP = 3;   // 6× off the live price = garbage (RLUSD spiked ~12×); real memecoin swings within the few-day window stay under it
+    const dropLo = anchor / DROP, dropHi = anchor * DROP, clampLo = anchor / CLAMP, clampHi = anchor * CLAMP;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const out = [];
+    for (const c of rows) {
+      const p = px(c);
+      if (!(p > 0) || !isFinite(p) || p < dropLo || p > dropHi) continue;   // garbage-priced bar → drop
+      const o = (c.open != null ? c.open : p), bh = Math.max(o, p), bl = Math.min(o, p), d = { ...c };
+      if (d.high != null) d.high = Math.max(bh, Math.min(d.high, clampHi));  // clamp a runaway wick into the band
+      if (d.low != null) d.low = Math.min(bl, Math.max(d.low, clampLo));
+      out.push(d);
+    }
+    if (out.length < Math.max(2, rows.length * 0.4)) {
+      // Dropping would nuke most bars — the reconstruction is mostly noise. Rather than return the RAW spikes
+      // (fake candles to 8-10 that blow up the axis), CLAMP every bar tight to the anchor so the axis still fits.
+      return rows.map(c => {
+        const d = { ...c }, f = v => clamp(v, clampLo, clampHi);
+        if (d.open != null) d.open = f(d.open); if (d.close != null) d.close = f(d.close);
+        if (d.value != null) d.value = f(d.value); if (d.high != null) d.high = f(d.high); if (d.low != null) d.low = f(d.low);
+        const bh = Math.max(d.open ?? d.close ?? anchor, d.close ?? d.open ?? anchor), bl = Math.min(d.open ?? d.close ?? anchor, d.close ?? d.open ?? anchor);
+        if (d.high != null) d.high = Math.max(d.high, bh); if (d.low != null) d.low = Math.min(d.low, bl);
+        return d;
+      });
+    }
+    if (out.length !== rows.length) { try { DBG.info('Chart: cleaned ' + (rows.length - out.length) + ' spike bar(s) [anchor ' + anchor.toPrecision(3) + ']'); } catch (e) {} }
+    return out;
+  },
   async render() {
     const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
     this._rendering = true;
@@ -3532,47 +3663,128 @@ const Chart = {
       } catch {}
     } finally { this._liveBusy = false; }
   },
-  async _render() {
-    if (typeof LightweightCharts === 'undefined') { DBG.error('Chart: lightweight-charts not loaded (CDN blocked?)'); return; }
-    this.ensure();
-    if (document.body.classList.contains('cockpit')) { const ch = $('chart').clientHeight; if (ch > 60) this.inst.applyOptions({ height: ch }); }
-    let data = await Data.ohlc(this.tf);
-    this._candleSource = (data && data.length) ? 'live' : null;
+  // Build the FINISHED candle array for a timeframe — aggregator OHLC supplemented with deep on-ledger AMM
+  // history, then cleaned — and warm the per-(tf|token) cache. PURE in `tf` (never touches the live view),
+  // so preload() can warm the OTHER timeframes in the background. Returns { data, src } (data:null = nothing).
+  async _computeCandles(tf, opts) {
+    opts = opts || {};
+    this._cc = this._cc || {};
+    // ledgerOnly (used by preload): skip the external OHLC aggregators entirely and build from the on-ledger
+    // scan only. The aggregators rate-limit us (xrpl.to 429) when the preload bursts 7 timeframes, so warming
+    // the OTHER tabs from the ledger — which is free and already cached after one scan — avoids the throttle.
+    let data = opts.ledgerOnly ? null : await Data.ohlc(tf);
+    let src = (data && data.length) ? 'live' : null;
     const sp = await Data.spotXRP();
     const spot = sp && sp.price;
-    // PRIMARY = xrpl.to OHLC. Supplement with deep on-ledger AMM history when OHLC is missing/shallow,
-    // OR always on the long-range tabs (xrpl.to's daily/weekly is near-empty for micro-caps).
-    const wantDeep = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d');
-    if (!data || data.length < 40 || wantDeep) {
+    // PRIMARY = aggregator OHLC. Supplement with deep on-ledger AMM history only when OHLC is THIN (micro-caps,
+    // whose daily/weekly is near-empty). A RICH aggregator series is authoritative & clean — do NOT merge noisy
+    // AMM reconstruction into it (that re-introduces spike bars). Long tabs still KICK the deep scan so the
+    // history exists if the aggregator has none.
+    const wantDeep = (tf === '6h' || tf === '24h' || tf === '7d');
+    const thin = !data || data.length < 40;
+    if (thin || wantDeep) {
       const acct = (Data.pool && Data.pool.account);
       const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
       if (haveCache) {
         try {
-          const built = await Adapters.loadChartCandlesFromTxHistory(this.tf);
-          if (built && built.length >= 2) {
-            if (!data || !data.length) { data = built; this._candleSource = 'computed'; }
-            else { const before = data.length; const merged = this._mergeCandles(built, data); if (merged.length > before) { data = merged; this._candleSource = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
+          const b = await Adapters.loadChartCandlesFromTxHistory(tf);
+          if (b && b.length >= 2) {
+            if (!data || !data.length) { data = b; src = 'computed'; }
+            else if (thin) { const before = data.length; const merged = this._mergeCandles(b, data); if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
           }
         } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
       } else if (acct && !Data['_scan_' + acct]) {
-        // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads),
-        // and draw immediately with whatever we have so it never looks blank/stuck.
+        // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
         Data.ammTrades();
       }
     }
-    const low = !data || data.length < 6;
-    $('lowact').classList.toggle('hidden', !low);
-    if ((!data || !data.length) && spot) {
+    if (!opts.ledgerOnly && (!data || !data.length) && spot) {   // preload never fabricates a flat demo series (would cache junk for a tab that just has no ledger yet)
       const t = Math.floor(now() / 1000);
       data = []; for (let i = 30; i >= 0; i--) data.push({ time: t - i * 3600, open: spot, high: spot, low: spot, close: spot, volume: 0 });
-      this._candleSource = 'demo';
+      src = 'demo';
       DBG.info('Chart: no OHLC history and no trades → flat line at spot', spot, '(' + (sp.src) + ')');
     }
-    if (!data || !data.length) { DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
-    // make sparse/low-liquidity tokens render continuously instead of as a few stranded candles
-    if (this._candleSource !== 'demo') data = this._gapFill(data, this._tfSec(this.tf));
-    if (this._candleSource !== 'demo') data = this._despike(data);   // trim phantom single-bar wick spikes
+    if (!data || !data.length) return { data: null, src: null };
+    if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
+      data = this._dropSpikeBars(data, spot);        // kill absurd spike bars so the axis fits the real price
+      data = this._gapFill(data, this._tfSec(tf));
+      data = this._despike(data);                    // trim phantom single-bar wick spikes
+    }
+    if (src !== 'demo' && data && data.length) {      // cache the FINISHED series (not demo/flat); prune so it can't balloon
+      const ckey = tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+      const prev = this._cc[ckey];
+      // NEVER DOWNGRADE. History only grows, so a refetch that returns far FEWER bars than we already have is
+      // an aggregator hiccup / rate-limit (worst while switching tokens or on the 60s background refresh), not
+      // real. Keep the richer series — this is what stops the deep chart from "flashing then collapsing to 2
+      // bars": once the full history is in, a bad shallow fetch can't overwrite it.
+      if (prev && prev.data && prev.data.length >= 6 && data.length < prev.data.length * 0.6) {
+        DBG.info('Chart: refresh shallow (' + data.length + '<' + prev.data.length + ') for ' + tf + ' → keep richer cache');
+        return { data: prev.data.map(c => ({ ...c })), src: prev.src };
+      }
+      this._cc[ckey] = { data: data.map(c => ({ ...c })), ts: now(), src };
+      const ks = Object.keys(this._cc); if (ks.length > 40) delete this._cc[ks[0]];
+    }
+    return { data, src };
+  },
+  // Warm the candle cache for EVERY timeframe in the background — DEEPEST FIRST (7d kicks the full deep
+  // ledger scan immediately), then cascade down through 24h/6h/1h/15m/5m/1m — so after the chart opens,
+  // tapping ANY timeframe is already-populated & instant. Stops if the token changes; skips warm tabs.
+  async preload() {
+    if (this._preloading) return;
+    this._preloading = true;
+    const tokOf = () => TK().issuer + '|' + curCode(TK().currency);
+    const start = tokOf();
+    const order = ['7d', '24h', '6h', '1h', '15m', '5m', '1m'];
+    try {
+      for (const tf of order) {
+        if (tokOf() !== start) break;                              // token switched → abandon this cascade
+        if (tf === this.tf) continue;                              // the visible tab is already drawn/cached
+        this._cc = this._cc || {};
+        const ckey = tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+        const cc = this._cc[ckey];
+        if (cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) continue;   // already warm
+        try { await this._computeCandles(tf, { ledgerOnly: true }); } catch (e) {}   // warm from the ledger only — no aggregator calls, so preload can't trigger a 429
+        await new Promise(r => setTimeout(r, 250));                // small yield so the UI stays smooth (no aggregator load now, so no need to space out for rate-limits)
+      }
+    } finally { this._preloading = false; }
+  },
+  async _render() {
+    if (typeof LightweightCharts === 'undefined') { DBG.error('Chart: lightweight-charts not loaded (CDN blocked?)'); return; }
+    this.ensure();
+    if (document.body.classList.contains('cockpit')) { const ch = $('chart').clientHeight; if (ch > 60) this.inst.applyOptions({ height: ch }); }
+    // ── Candle cache: switching timeframes re-fetches OHLC AND re-crunches thousands of on-ledger trades —
+    //    that's the slow part. Cache the FINISHED candle array per (timeframe + token) in memory for a short
+    //    TTL so flipping back and forth is instant; on a cache hit we draw immediately, then kick a quiet
+    //    background refresh so it stays current. Cloned in/out so live ticks can't corrupt it, and capped so
+    //    it can't grow unbounded. Chart._clearCache() wipes it on demand.
+    const ckey = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+    this._cc = this._cc || {};
+    const cc = this._cc[ckey];
+    let data;
+    if (!this._forceFresh && cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) {
+      data = cc.data.map(c => ({ ...c }));            // clone so the live-tick mutation can't corrupt the cache
+      this._candleSource = cc.src || 'cache';
+      // Only kick a background refresh when the cache is actually getting STALE (>90s). Refreshing on every
+      // hit fired a second fetch 60ms after drawing — and if that fetch was rate-limited/shallow it overwrote
+      // the good deep chart (the "flash then collapse to 2 bars"). Fresh hits just draw and stop.
+      if (!this._bgBusy && (now() - cc.ts) > 90000) { this._bgBusy = true; setTimeout(() => { this._forceFresh = true; Promise.resolve(this.render()).catch(() => {}).finally(() => { this._forceFresh = false; this._bgBusy = false; }); }, 60); }
+    } else {
+      const built = await this._computeCandles(this.tf);   // fetch + clean + warm the cache for the current tab
+      if (!built.data) { this._candleSource = null; DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
+      data = built.data; this._candleSource = built.src;
+    }
+    const low = !data || data.length < 6;
+    const la = $('lowact');
+    if (la) {
+      la.classList.toggle('hidden', !low);
+      if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
+        const d = Data._ohlcDiag || {};
+        la.innerHTML = '⚠ Limited history · ' + this.tf +
+          '<br><span style="opacity:.8">src ' + (this._candleSource || 'none') + ' · ' + (data ? data.length : 0) + ' bars</span>' +
+          '<br><span style="opacity:.8">agg xrpl.to ' + (d.xrplto || 0) + ' · onthedex ' + (d.otd || 0) + '</span>';
+      }
+    }
 
     let view = data;
     const xrpUsd = this._xrpUsd || 0;
@@ -3651,7 +3863,7 @@ const Chart = {
           // Open zoomed-IN on the most recent ~70 bars on EVERY timeframe so the price axis fits the current
           // action (not a giant launch spike that flattens everything). Pan left / ⤢ for the full lifespan.
           // Few candles (new token / 1–2 weekly bars) → fixed window so a lone candle stays normal width.
-          const n = view.length, SHOW = 70, MIN_SLOTS = 30;
+          const n = view.length, SHOW = this._showBars(), MIN_SLOTS = Math.min(SHOW, 30);
           if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
           else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
         } catch { try { ts.scrollToRealTime(); } catch {} }
@@ -3666,6 +3878,11 @@ const Chart = {
     try { if (typeof ChartWin !== 'undefined' && ChartWin.isOpen()) ChartWin.draw(); } catch {}   // mirror into the pop-out window if it's open
     this._lastFull = now();
     this.startLive();   // (re)arm the live price ticker now that fresh candles are drawn
+    // Warm the OTHER timeframes in the background (deepest first) so switching tabs is already-open & instant.
+    if (this._candleSource !== 'demo') {
+      const tok = TK().issuer + '|' + curCode(TK().currency);
+      if (this._preloadTok !== tok) { this._preloadTok = tok; setTimeout(() => { try { this.preload(); } catch (e) {} }, 700); }
+    }
   },
   // auto support/resistance from clustered swing pivots (reuses displayed candles)
   _supportResistance(view, look = 2) {
@@ -3789,6 +4006,14 @@ const Adapters = {
     // smeared across the token's whole life). The long tabs use the full deep history.
     const recentDays = { '1m': 2, '5m': 5, '15m': 14, '1h': 45 }[tf];
     if (recentDays && trades.length) { const cut = now() - recentDays * 86400000; const r = trades.filter(t => t.ts >= cut); if (r.length >= 2) trades = r; }
+    // Long tabs on a BUSY pool: the deep scan only pages back ~2-3 days (RLUSD does ~30k txns/day, so 80k
+    // txns ≈ a couple of days). Bucketed at 24h/7d that collapses to 1-3 bars — a misleading stub chart.
+    // If the on-ledger span can't fill even ~3 buckets of this interval, BAIL (return []) so _computeCandles
+    // falls back to aggregator daily/weekly OHLC (which has RLUSD's real deep history) instead of the stub.
+    if ((tf === '24h' || tf === '7d') && trades.length >= 2) {
+      const span = trades[trades.length - 1].ts - trades[0].ts;   // ms (trade ts are epoch-ms)
+      if (span < 3 * (TF_SEC[tf] * 1000)) { DBG.info('Chart: on-ledger span ' + Math.round(span / 86400000) + 'd too short for ' + tf + ' → defer to aggregator OHLC'); return []; }
+    }
     return this.buildOHLCVFromTrades(trades, map[tf] || 3600);
   },
   computeRSI14(candles) {
@@ -3971,7 +4196,7 @@ const ChartWin = {
       ts.applyOptions({ rightOffset: 4, barSpacing: 11, minBarSpacing: 0.5 });
       if (keepView && prevRange) { ts.setVisibleRange(prevRange); }
       else {
-        const n = rows.length, SHOW = 70, MIN_SLOTS = 30;
+        const n = rows.length, SHOW = Chart._showBars(), MIN_SLOTS = Math.min(SHOW, 30);
         if (n <= MIN_SLOTS) ts.setVisibleLogicalRange({ from: -1, to: MIN_SLOTS });
         else ts.setVisibleLogicalRange({ from: n - SHOW, to: n + 4 });
         const ps = this.inst.priceScale('right'); ps.applyOptions({ autoScale: true });
@@ -5440,10 +5665,22 @@ const LimitUI = {
     const st = $('gStepsRow'), rg = $('gRangeRow');
     if (st) st.style.display = l === 'steps' ? '' : 'none';
     if (rg) rg.style.display = l === 'range' ? '' : 'none';
-    if (l === 'range' && this.mkt > 0) { const lo = $('gLow'), hi = $('gHigh'); if (lo && !Number(lo.value)) lo.value = this.fmtPx(this.mkt * 0.9); if (hi && !Number(hi.value)) hi.value = this.fmtPx(this.mkt * 1.1); }
+    if (l === 'range') this._prefillRange();
     this.gridPreview();
   },
-  setGridSide(s) { this.grid.sideMode = s; document.querySelectorAll('.lgp-side button').forEach(b => b.classList.toggle('active', b.dataset.s === s)); this.gridPreview(); },
+  setGridSide(s) { this.grid.sideMode = s; document.querySelectorAll('.lgp-side button').forEach(b => b.classList.toggle('active', b.dataset.s === s)); this._prefillRange(); this.gridPreview(); },
+  // Prefill the range on the correct side of the market for the chosen side — BUY below, SELL above, BOTH
+  // straddling — unless you've already typed your own. Makes a sell range "just work" instead of feeling backwards.
+  _prefillRange() {
+    if (this.grid.layout !== 'range' || !(this.mkt > 0) || this.grid._rangeEdited) return;
+    const lo = $('gLow'), hi = $('gHigh'); if (!lo || !hi) return;
+    const m = this.grid.sideMode; let a, b;
+    if (m === 'buy') { a = this.mkt * 0.80; b = this.mkt * 0.99; }
+    else if (m === 'sell') { a = this.mkt * 1.01; b = this.mkt * 1.20; }
+    else { a = this.mkt * 0.80; b = this.mkt * 1.20; }
+    lo.value = this.fmtPx(a); hi.value = this.fmtPx(b); this.grid.low = a; this.grid.high = b;
+  },
+  _rangeTouched() { this.grid._rangeEdited = true; this.gridPreview(); },
   setGridUnit(u) { this.grid.unit = u; document.querySelectorAll('.lim-unit button').forEach(b => b.classList.toggle('active', b.dataset.u === u)); this.gridPreview(); },
   setGridCount(n) { const el = $('gCount'); if (el) el.value = n; this.gridPreview(); },
   _readGrid() {
@@ -5458,8 +5695,9 @@ const LimitUI = {
     const count = Math.min(g.count, this.MAX_RUNGS), mode = g.sideMode;
     let rungs = [];
     if (g.layout === 'range') {
-      if (!(g.low > 0) || !(g.high > 0) || g.high <= g.low) return { err: 'Set a low and a high price (high > low)' };
-      for (let i = 0; i < count; i++) rungs.push({ px: g.low + (g.high - g.low) * i / (count - 1) });
+      const rlo = Math.min(g.low, g.high), rhi = Math.max(g.low, g.high);   // order-agnostic — type them in either box, either way round
+      if (!(rlo > 0) || !(rhi > 0) || rhi <= rlo) return { err: 'Enter a low and a high price' };
+      for (let i = 0; i < count; i++) rungs.push({ px: rlo + (rhi - rlo) * i / (count - 1) });
       if (mode === 'both') { if (!(this.mkt > 0)) return { err: 'Market price still loading…' }; rungs.forEach(r => r.sd = r.px < this.mkt ? 'buy' : 'sell'); }
       else rungs.forEach(r => r.sd = mode);
     } else {                                        // STEPS — outward from market
@@ -5524,7 +5762,7 @@ const LimitUI = {
       + '<div class="lgp-row"><span class="lim-qlbl">Rungs</span><input id="gCount" class="lim-total" type="number" inputmode="numeric" placeholder="2–100" value="' + (g.count || '') + '" oninput="LimitUI.gridPreview()"></div>'
       + '<div class="lim-quick">' + [10, 20, 50, 100].map(n => '<button class="lim-chip" onclick="LimitUI.setGridCount(' + n + ')">' + n + '</button>').join('') + '</div>'
       + '<div id="gStepsRow" class="lgp-row"' + (g.layout === 'range' ? ' style="display:none"' : '') + '><span class="lim-qlbl">Step</span><div class="lim-spread">' + [1, 2, 5].map(v => '<button class="lim-chip' + (g.step === v ? ' active' : '') + '" data-sp="' + v + '" onclick="LimitUI.setSpread(' + v + ')">' + v + '%</button>').join('') + '</div></div>'
-      + '<div id="gRangeRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><input id="gLow" class="lim-total" type="number" inputmode="decimal" placeholder="low price" value="' + (g.low || '') + '" oninput="LimitUI.gridPreview()"><input id="gHigh" class="lim-total" type="number" inputmode="decimal" placeholder="high price" value="' + (g.high || '') + '" oninput="LimitUI.gridPreview()"></div>'
+      + '<div id="gRangeRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><label class="lim-range-cell"><span class="lim-range-lbl">Low price</span><input id="gLow" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.low || '') + '" oninput="LimitUI._rangeTouched()"></label><label class="lim-range-cell"><span class="lim-range-lbl">High price</span><input id="gHigh" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.high || '') + '" oninput="LimitUI._rangeTouched()"></label></div>'
       + '<div class="lgp-row"><span class="lim-qlbl">Total</span><input id="gTotal" class="lim-total" type="number" inputmode="decimal" placeholder="spread amount (optional)" value="' + (g.total || '') + '" oninput="LimitUI.gridPreview()"><div class="seg lim-unit"><button data-u="token" class="' + (g.unit === 'token' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'token\')">' + sym + '</button><button data-u="xrp" class="' + (g.unit === 'xrp' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'xrp\')">XRP</button></div></div>'
       + '<div id="gPreview" class="lgp-preview"></div>'
       + '<button class="lim-add" style="margin:0" onclick="LimitUI.generateGrid()">⊞ GENERATE LADDER</button>'
@@ -8725,6 +8963,34 @@ const UI = {
   copyCA() { navigator.clipboard.writeText(TK().issuer); toast('CA copied', 'ok'); },
   explorer() { window.open(CONFIG.explorerBase + '/accounts/' + TK().issuer, '_blank'); },
   bell() { Alerts.openSheet(); },
+  apiKey() {
+    let cur = ''; try { cur = (lsGet('xrpltoKey', '') || '').trim(); } catch (e) {}   // the user's OWN override (the app already ships an embedded default)
+    const masked = cur ? (cur.slice(0, 6) + '…' + cur.slice(-4)) : '';
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>🔑 ${t('xrpl.to API Key')}</h2>
+      <p style="opacity:.85;font-size:.9em;line-height:1.55">${t('Optional. A free key from xrpl.to/docs lifts the anonymous daily limit and restores deep chart history, market cap & volume. It is stored ONLY on this device — never uploaded, never shared, never in the app itself.')}</p>
+      ${cur ? `<p style="opacity:.7;font-size:.85em">${t('Current key')}: <code>${masked}</code></p>` : ''}
+      <input id="apiKeyInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="xrpl_…" value="" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--yellow);background:#000;color:var(--yellow);font-size:1em;box-sizing:border-box">
+      <button class="btn btn-neon" style="margin-top:12px" onclick="UI._saveApiKey()">${t('Save key')}</button>
+      ${cur ? `<button class="btn btn-ghost" style="margin-top:8px" onclick="UI._clearApiKey()">${t('Remove key')}</button>` : ''}
+    </div></div>`;
+    setTimeout(() => { const el = $('apiKeyInput'); if (el) el.focus(); }, 120);
+  },
+  _saveApiKey() {
+    const el = $('apiKeyInput'); const v = (el && el.value || '').trim();
+    if (!v) { toast(t('Enter a key first'), 'work'); return; }
+    lsSet('xrpltoKey', v);
+    // a key changes the quota → drop the backoff and cached-empty results so data reloads immediately
+    try { Data._xrpltoBackoff = 0; Data._ohlcRaw = {}; Data.ohlcCache = {}; Data._otdCache = {}; Chart._clearCache(); } catch (e) {}
+    Confirm.close(); toast(t('API key saved — reloading chart data'), 'ok');
+    try { if (App.tab === 'trades') Chart.render(); } catch (e) {}
+  },
+  _clearApiKey() {
+    try { localStorage.removeItem('xrpltoKey'); } catch (e) {}
+    try { Data._ohlcRaw = {}; Data.ohlcCache = {}; Chart._clearCache(); } catch (e) {}
+    Confirm.close(); toast(t('API key removed'), 'ok');
+  },
   menu() {
     const errs = DBG.buf.filter(e => e.level === 'error').length;
     const lk = Lock.state();
@@ -8756,6 +9022,7 @@ const UI = {
       ${lk.enabled ? item('Lock.lockNow()', '🔐', 'Lock now', 'Blur the screen until you enter your PIN') : ''}
 
       <div class="menu-sec">${t('Help')}</div>
+      ${item('UI.apiKey()', '🔑', 'xrpl.to API Key', xrpltoKey() ? 'Key set · richer chart data' : 'Optional — lift the data rate limit')}
       ${item('UI.contactSupport()', '✉️', 'Contact Support', 'Email redcandlekiller@gmail.com')}
 
       <div class="menu-foot">
