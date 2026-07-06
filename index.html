@@ -1406,7 +1406,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.61-xrpman-render-gen';
+const APP_VERSION = 'v2.5.66-xrpman-grid-mc-autoload';
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
 const WHATS_NEW_VER = 'wn-2026-06-27-grid-orders-xaman';
@@ -2452,6 +2452,9 @@ function describeTx(tx, label) {
 function selectToken(meta) {
   if (!meta || !meta.currency || !meta.issuer) return;
   const ticker = meta.ticker || curDisplay(meta.currency);
+  // Trace what identity discovery/search handed us — so we can tell whether a display ticker (e.g. "$XMEME")
+  // is being fed in as the ledger currency (which then forces an AMM currency self-heal).
+  try { DBG.info('Token metadata identity · source=' + (meta.source || '?') + ' rawCurrency=' + meta.currency + ' code=' + curCode(meta.currency) + ' ticker=' + (meta.ticker || '') + ' display=' + (meta.display || '') + ' issuer=' + short(meta.issuer)); } catch (e) {}
   ACTIVE_TOKEN = {
     currency: meta.currency, issuer: meta.issuer, ticker: ticker,
     display: meta.display || ('$' + ticker), icon: meta.icon || '',
@@ -2958,19 +2961,43 @@ const Data = {
     if (!force && active() && this.pool && this.pool._tkey === tkey && now() - this.poolTs < 15000) return this.pool;
     const cached = this._poolByToken[tkey];
     if (!force && cached && now() - cached.ts < 15000) { if (active()) { this.pool = cached.pool; this.poolTs = cached.ts; } return cached.pool; }
-    let a = null, usedRaw = null;
-    for (const raw of this._currencyVariants(curSnap)) {
+    let a = null, usedRaw = null, selBlocked = false;
+    const variants = this._currencyVariants(curSnap);   // [selected, alt] — selected is always tried first
+    for (let vi = 0; vi < variants.length; vi++) {
+      const raw = variants[vi];
       try {
         const r = await XRPL.req({ command: 'amm_info', asset: { currency: curCode(raw), issuer: iss }, asset2: { currency: 'XRP' } });
         if (r && r.result && r.result.amm) { a = r.result.amm; usedRaw = raw; break; }
-      } catch (e) { /* no pool for this variant — try the next */ }
+      } catch (e) {
+        const code = (e && e.data && e.data.error) || '';
+        const emsg = (e && e.data && e.data.error_message) || (e && e.message) || '';
+        if (vi === 0) {
+          try { DBG.info('AMM probe failed · requestedCurrency=' + curCode(curSnap) + ' variant=selected error=' + (code || '(transport)') + ' msg=' + emsg); } catch (x) {}
+          // Fall through to the ALTERNATE currency ONLY on an EXPLICIT "no such AMM/account/entry" answer. A
+          // transport/timeout/overload or any other defined error must NOT self-heal onto a different token/pool
+          // — that's what silently switched XMEME to a shallower pool. Log the exact error and keep our identity.
+          const noPool = /actNotFound|entryNotFound|objectNotFound|ammNotFound|noSuchAmm|noPool/i.test(code);
+          if (!noPool) { selBlocked = true; break; }
+        }
+      }
+    }
+    if (selBlocked) {
+      DBG.warn('amm_info: selected ' + curCode(curSnap) + ' probe failed non-fatally — keeping identity, NOT self-healing to an alternate currency');
+      return active() ? this.pool : ((this._poolByToken[tkey] && this._poolByToken[tkey].pool) || null);
     }
     if (!a) { DBG.warn('amm_info: no AMM pool for ' + curCode(curSnap) + ' — falling back to order book'); if (active()) this.pool = this.pool || null; return active() ? this.pool : null; }
     const tokObj = typeof a.amount === 'object' ? a.amount : a.amount2;
     const tokAmt = Number(tokObj.value);
     const xrpRes = typeof a.amount === 'string' ? Number(a.amount) / 1e6 : Number(a.amount2) / 1e6;
-    const poolObj = { xrp: xrpRes, tok: tokAmt, price: xrpRes / tokAmt, fee: a.trading_fee, lpToken: a.lp_token, account: a.account, raw: a, _tkey: tkey };
-    this._poolByToken[tkey] = { pool: poolObj, ts: now() };
+    // KEY THE POOL BY THE RESOLVED ASSET, not the pre-heal selected one. On a legitimate self-heal ($XMEME →
+    // XMEME) the ACTIVE_TOKEN.currency below changes to `usedRaw`, so the chart will look up the POST-heal key
+    // next render — the pool MUST live there or _computeCandles resolves acct=null right after the heal (the
+    // 1-bar/2-bar deep charts). We also alias it under the originally-selected key for the in-flight caller.
+    const resolvedCur = usedRaw || curSnap;
+    const resolvedTkey = iss + '|' + curCode(resolvedCur);
+    const poolObj = { xrp: xrpRes, tok: tokAmt, price: xrpRes / tokAmt, fee: a.trading_fee, lpToken: a.lp_token, account: a.account, raw: a, _tkey: resolvedTkey };
+    this._poolByToken[resolvedTkey] = { pool: poolObj, ts: now() };
+    if (resolvedTkey !== tkey) this._poolByToken[tkey] = { pool: poolObj, ts: now() };   // compat alias under the originally-selected currency key
     { const pk = Object.keys(this._poolByToken); if (pk.length > 60) delete this._poolByToken[pk[0]]; }   // bound the per-token pool cache
     // ONLY touch active state (self-heal ACTIVE_TOKEN.currency + Data.pool) when THIS token is still selected —
     // otherwise an old-token probe finishing late contaminates the newly-selected token (the "XRPMAN → XMEME
@@ -3113,10 +3140,14 @@ const Data = {
     const ls = lsGet(lsk, null);
     const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
     const lsInterrupted = !!(ls && ls.state === 'interrupted');
-    // Fresh in-memory cache → instant (unless a resume is pending for this token).
-    if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsInterrupted) return this[ck].data;
-    // A COMPLETE / page-cap persistent cache that's still fresh → serve instantly, no rescan.
-    if (lsFresh && !lsInterrupted) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
+    // A busy pool that hit the 200-page cap keeps a marker → it is NOT finished, it is RESUMABLE. Treat page-cap
+    // (with a marker) exactly like interrupted: serve its cache instantly, but keep deepening from the marker.
+    const lsPageCap = !!(ls && ls.state === 'page-cap' && ls.marker);
+    const lsResumable = (lsInterrupted || lsPageCap) && !!(ls && ls.marker);
+    // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
+    if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsResumable) return this[ck].data;
+    // A COMPLETE persistent cache (or a still-fresh non-resumable one) → serve instantly, no rescan.
+    if (lsFresh && !lsResumable) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
     if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan is already running — return what we have
     // Resume cooldown: if we attempted a resume very recently, serve what we have instead of re-scanning. The
     // scan's own redraw() re-invokes this, so without a cooldown a still-down provider would loop resume→fail.
@@ -3126,8 +3157,8 @@ const Data = {
     const existing = (this[ck] && this[ck].data && this[ck].data.length) ? this[ck].data.slice()
                    : (ls && ls.data && ls.data.length) ? ls.data.slice() : [];
     if (existing.length) this[ck] = { data: existing, ts: now() };   // keep it available to concurrent callers during the (re)scan
-    // RESUME (BLOCKER 3): continue an interrupted scan from its last successful marker instead of restarting.
-    const resume = this[rk] || (lsInterrupted && ls.marker ? { marker: ls.marker } : null);
+    // RESUME: continue an interrupted OR page-capped scan from its last successful marker instead of restarting.
+    const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
     const seed = (resume && existing.length) ? existing.slice() : [];   // already-parsed trades to merge back in
     const resuming = !!(resume && resume.marker);
     let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, interrupted = false, failReason = null, markerInvalid = false;
@@ -3189,23 +3220,25 @@ const Data = {
     const grew = merged.length > existing.length;
     const best = grew ? merged : existing;              // keep the RICHER of {new, existing} — a transient failure must never shrink known history
     this[ck] = { data: best, ts: now() };
-    if (state === 'interrupted') {
-      // Marker retention is INDEPENDENT of grew (BLOCKER 1): any interrupted scan with ≥1 successful page and a
-      // non-null marker keeps it for resume. The marker is DROPPED only on an explicit marker-rejection
-      // (BLOCKER 2) — a transport / timeout / overload / connect failure (incl. before page 1 of a resume)
-      // KEEPS the marker. richer-cache-wins is independent: never persist a shallower segment over richer history.
-      if (markerInvalid) { this[rk] = { marker: null, at: now() }; DBG.warn('ammTrades ' + TKSYM() + ': resume marker rejected → fresh restart after cooldown'); }
-      else if (guard > 0 && marker) { this[rk] = { marker, at: now() }; }
-      else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }   // transport-fail before page 1 → KEEP the resume marker
-      else if (!this[rk] && lsInterrupted && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
-      if (grew && !(ls && ls.data && ls.data.length > merged.length)) { try { lsSet(lsk, { data: merged, ts: now(), state: 'interrupted', marker: (this[rk] && this[rk].marker) || null, pages: guard }); } catch (e) {} }
+    if (state === 'complete') {
+      delete this[rk];   // natural end (marker == null) → terminal, no continuation
+      if (grew || !existing.length) { try { lsSet(lsk, { data: best, ts: now(), state: 'complete', marker: null, pages: guard }); } catch (e) {} }
     } else {
-      delete this[rk];   // finished cleanly → no resume pending
-      if (grew || !existing.length) { try { lsSet(lsk, { data: best, ts: now(), state, marker: marker || null, pages: guard }); } catch (e) {} }
+      // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
+      // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
+      if (markerInvalid) { this[rk] = { marker: null, at: now() }; DBG.warn('ammTrades ' + TKSYM() + ': resume marker rejected → fresh restart after cooldown'); }
+      else if (marker) { this[rk] = { marker, at: now() }; }                                    // page-cap always, or interrupted with progress
+      else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }  // transport-fail before page 1 → KEEP the resume marker
+      else if (!this[rk] && lsResumable && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
+      else { delete this[rk]; }   // interrupted with no marker at all (page-1 fail) → nothing to resume
+      // Persist the richer series (best ⊇ existing ⊇ ls, so this never shrinks) PLUS the advanced marker, so the
+      // NEXT chunk continues from here — this is what makes page-cap continuation actually progress.
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard }); } catch (e) {} }
     }
     this[sk] = false;
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
-    const label = state === 'complete' ? '[complete]' : state === 'page-cap' ? '[page-cap]' : ('[interrupted: ' + (failReason || 'transport') + ']');
+    const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
+    const label = state === 'complete' ? '[complete]' : state === 'page-cap' ? ('[page-cap · next marker=' + nextMarker + ']') : ('[interrupted: ' + (failReason || 'transport') + ' · next marker=' + nextMarker + ']');
     // rawCount is only the CURRENT segment — when a richer prior cache won, say so rather than implying best.length came from rawCount txns.
     const seg = (best === merged) ? ('of ' + rawCount + ' txns') : (rawCount + ' new txns this attempt · kept richer cache');
     DBG.info('AMM trades ' + TKSYM() + ': ' + best.length + ' swaps ' + seg + ' from ' + short(acct) + ' · ' + span + ' (' + guard + (resuming ? '+resume' : '') + ' pages) ' + label);
@@ -3217,6 +3250,12 @@ const Data = {
       Chart._preloadTok = null;
     } catch (e) {}
     redraw();
+    // AUTO-CONTINUE: a page-capped / interrupted pool still has a marker → schedule the next chunk just past the
+    // 20s resume cooldown so it deepens on its OWN without user interaction. Bounded: when the scan reaches its
+    // natural end (marker == null → complete → this[rk] cleared), the scheduled kick self-cancels. Chart-tab only.
+    if (this[rk] && this[rk].marker) {
+      try { clearTimeout(this['_cont_' + acct]); this['_cont_' + acct] = setTimeout(() => { try { if (App.tab === 'trades' && !document.hidden && this[rk] && this[rk].marker && !this[sk]) this.ammTrades(); } catch (e) {} }, 21000); } catch (e) {}
+    }
     return best;
   },
 
@@ -3873,6 +3912,7 @@ const Chart = {
     // history exists if the aggregator has none.
     const wantDeep = (tf === '6h' || tf === '24h' || tf === '7d');
     const thin = !data || data.length < 40;
+    let ledgerData = null;   // the exact-account on-ledger candle candidate (kept for the post-clean quality fallback)
     if (thin || wantDeep) {
       // resolve the pool for THIS snapshot token (its own token-keyed entry), never the mutable Data.pool a
       // switch may have replaced — so we never reconstruct another token's history into this token's cache.
@@ -3881,12 +3921,20 @@ const Chart = {
       const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
       if (haveCache) {
         try {
-          const b = await Adapters.loadChartCandlesFromTxHistory(tf);
+          const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur } });
           if (b && b.length >= 2) {
+            ledgerData = b;
             if (!data || !data.length) { data = b; src = 'computed'; }
             else if (thin) { const before = data.length; const merged = this._mergeCandles(b, data); if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
           }
         } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
+        // A page-cap / interrupted history still has a marker → keep deepening past 200 pages in the background.
+        // Self-throttled by ammTrades' 20s resume cooldown + the _scan_ guard, so it's safe to call every render.
+        try {
+          const meta = lsGet('ammhist_' + acct, null);
+          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker);
+          if (resumable && !Data['_scan_' + acct]) Data.ammTrades();
+        } catch (e) {}
       } else if (acct && !Data['_scan_' + acct]) {
         // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
@@ -3901,9 +3949,18 @@ const Chart = {
     }
     if (!data || !data.length) return { data: null, src: null };
     if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
-      data = this._dropSpikeBars(data, spot);        // kill absurd spike bars so the axis fits the real price
-      data = this._gapFill(data, this._tfSec(tf));
-      data = this._despike(data);                    // trim phantom single-bar wick spikes
+      const rawN = data.length;
+      data = this._dropSpikeBars(data, spot); const afterDrop = data.length;   // kill absurd spike bars so the axis fits
+      data = this._gapFill(data, this._tfSec(tf)); const afterGap = data.length;
+      data = this._despike(data); const afterDespike = data.length;            // trim phantom single-bar wick spikes
+      // QUALITY FALLBACK: if the aggregator series COLLAPSED after cleaning (e.g. xrpl.to '6h' returned 266 rows
+      // that clean down to 5) but the exact-account LEDGER candidate is materially deeper, clean & use the ledger
+      // instead — don't ship a 5-bar chart when 117 real ledger bars exist. Never override a HEALTHY aggregator.
+      if (src !== 'computed' && ledgerData && ledgerData.length >= 2 && data.length < 40 && ledgerData.length > data.length * 2) {
+        let ld = this._dropSpikeBars(ledgerData.slice(), spot); ld = this._gapFill(ld, this._tfSec(tf)); ld = this._despike(ld);
+        if (ld.length > data.length) { DBG.info('Chart ' + tf + ': aggregator collapsed after clean → using exact-ledger candidate'); data = ld; src = 'computed'; }
+      }
+      try { DBG.info('Chart ' + tf + ' pipeline rawOHLC=' + rawN + ' afterDropSpike=' + afterDrop + ' afterGapFill=' + afterGap + ' afterDespike=' + afterDespike + ' ledgerCandidate=' + (ledgerData ? ledgerData.length : 0) + ' final=' + data.length + ' src=' + src); } catch (e) {}
     }
     if (src !== 'demo' && data && data.length) {      // cache the FINISHED series (not demo/flat); prune so it can't balloon
       const ckey = tf + '|' + tokIss + '|' + tokCur;   // SNAPSHOT token — never the live TK()
@@ -3916,8 +3973,13 @@ const Chart = {
         DBG.info('Chart: refresh shallow (' + data.length + '<' + prev.data.length + ') for ' + tf + ' → keep richer cache');
         return { data: prev.data.map(c => ({ ...c })), src: prev.src };
       }
-      this._cc[ckey] = { data: data.map(c => ({ ...c })), ts: now(), src };
-      const ks = Object.keys(this._cc); if (ks.length > 40) delete this._cc[ks[0]];
+      // FRAGILE DEEP STUB: a long tab (6h/24h/7d) that produced only a handful of aggregator bars because the
+      // pool history wasn't visible yet (e.g. right after a currency self-heal) must NOT become a 180s warm
+      // cache — that would lock the tab at 1-2 bars and bypass _computeCandles even once ledger history arrives.
+      // Show it once, but don't cache it, so the very next redraw recomputes (and picks up the ledger).
+      const fragileDeep = wantDeep && data.length < 40 && !ledgerData;
+      if (fragileDeep) { DBG.info('Chart ' + tf + ': fragile deep stub (' + data.length + ' bars, no ledger yet) → not cached, will recompute'); }
+      else { this._cc[ckey] = { data: data.map(c => ({ ...c })), ts: now(), src }; const ks = Object.keys(this._cc); if (ks.length > 40) delete this._cc[ks[0]]; }
     }
     return { data, src };
   },
@@ -4208,15 +4270,29 @@ const Adapters = {
     for (const tr of valid) { cur = this.normalizeXrplTradeTxToCandle(tr, map.get(Math.floor(tr.ts / 1000 / intervalSec) * intervalSec), intervalSec); map.set(cur.time, cur); }
     return [...map.values()].sort((a, b) => a.time - b.time);
   },
-  async loadChartCandlesFromTxHistory(tf) {
+  async loadChartCandlesFromTxHistory(tf, opts) {
+    opts = opts || {};
     const map = TF_SEC;
     let trades = [];
-    try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
-    if (!trades.length) { try { trades = await Data.accountTrades(TK().issuer, 400); } catch {} }   // DEX fallback
+    // Build from the EXACT resolved pool account's cached history — never re-resolve through the mutable
+    // Data.pool / TK(), so a currency self-heal or a mid-flight token switch can't feed a DIFFERENT pool's
+    // (shorter) history into this token's candles. This is what kept XMEME's 18-month history from the chart.
+    if (opts.account) {
+      const mem = Data['_ammtr_' + opts.account];
+      trades = (mem && mem.data) || ((lsGet('ammhist_' + opts.account, null) || {}).data) || [];
+      if (!trades.length) { try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); } }   // nothing cached for this exact account yet → let the scanner populate it
+    } else {
+      try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
+    }
+    const issuer = (opts.token && opts.token.issuer) || TK().issuer;
+    if (!trades.length) { try { trades = await Data.accountTrades(issuer, 400); } catch {} }   // DEX fallback
     // Intraday tabs only use recent trades so short-interval charts stay tight (not sparse islands
     // smeared across the token's whole life). The long tabs use the full deep history.
     const recentDays = { '1m': 2, '5m': 5, '15m': 14, '1h': 45 }[tf];
     if (recentDays && trades.length) { const cut = now() - recentDays * 86400000; const r = trades.filter(t => t.ts >= cut); if (r.length >= 2) trades = r; }
+    // history-span diagnostics — makes it impossible for a rich 18-month input to silently become a 38-day
+    // output without the log showing where the span was lost.
+    if (trades.length) { try { DBG.info('Chart history input token=' + ((opts.token && opts.token.currency) || '?') + ' tf=' + tf + ' account=' + short(opts.account || '?') + ' trades=' + trades.length + ' oldest=' + new Date(trades[0].ts).toISOString().slice(0, 10) + ' newest=' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10)); } catch (e) {} }
     // Long tabs on a BUSY pool: the deep scan only pages back ~2-3 days (RLUSD does ~30k txns/day, so 80k
     // txns ≈ a couple of days). Bucketed at 24h/7d that collapses to 1-3 bars — a misleading stub chart.
     // If the on-ledger span can't fill even ~3 buckets of this interval, BAIL (return []) so _computeCandles
@@ -4225,7 +4301,9 @@ const Adapters = {
       const span = trades[trades.length - 1].ts - trades[0].ts;   // ms (trade ts are epoch-ms)
       if (span < 3 * (TF_SEC[tf] * 1000)) { DBG.info('Chart: on-ledger span ' + Math.round(span / 86400000) + 'd too short for ' + tf + ' → defer to aggregator OHLC'); return []; }
     }
-    return this.buildOHLCVFromTrades(trades, map[tf] || 3600);
+    const out = this.buildOHLCVFromTrades(trades, map[tf] || 3600);
+    if (out.length) { try { DBG.info('Chart history output tf=' + tf + ' bars=' + out.length + ' oldest=' + new Date(out[0].time * 1000).toISOString().slice(0, 10) + ' newest=' + new Date(out[out.length - 1].time * 1000).toISOString().slice(0, 10)); } catch (e) {} }
+    return out;
   },
   computeRSI14(candles) {
     if (!candles || candles.length < 15) return null;
@@ -5503,7 +5581,7 @@ const WalletScan = {
   // Tap a token in the dossier → close the scanner and load that token's chart/trade screen.
   loadToken(issuer, cur) {
     this.close();
-    try { selectToken({ currency: cur, issuer: issuer, ticker: curDisplay(cur) }); App.go('trades'); toast('Loaded ' + curDisplay(cur), 'ok'); }
+    try { selectToken({ currency: cur, issuer: issuer, ticker: curDisplay(cur), source: 'loadToken' }); App.go('trades'); toast('Loaded ' + curDisplay(cur), 'ok'); }
     catch (e) { toast('Could not load token', 'err'); }
   },
   async scan(addr) {
@@ -5845,7 +5923,29 @@ const LimitUI = {
     this.mkt = (Data.pool && Data.pool.price) || 0;
     this.render();
     Data.getPool().then(p => { if (p && p.price) { this.mkt = p.price; const e = $('limMkt'); if (e) e.innerHTML = this.mktHtml(); this.gridPreview(); this.recalc(); } }).catch(() => {});
-    this.loadOpen();
+    this.loadOpen($('limOpen'));
+    this._ensureMcData();   // pull supply + XRP/USD so the market-cap→price boxes convert live
+  },
+  // Make sure the two inputs the market-cap converter needs (token supply, XRP/USD) are loaded, even when the
+  // limit sheet is opened without visiting the Chart tab. Fetches on demand (guarded so keystrokes don't spam
+  // it), then re-runs the converter on whatever's typed so the price boxes fill the moment data lands.
+  async _ensureMcData() {
+    if (this._mcBusy) return; this._mcBusy = true;
+    try {
+      if (!(Chart._supply > 0) && typeof TK === 'function' && TK() && TK().issuer) {
+        const gb = await XRPL.req({ command: 'gateway_balances', account: TK().issuer, ledger_index: 'validated' });
+        const obl = (gb.result && gb.result.obligations) || {};
+        const s = Number(obl[curCode(TK().currency)] || obl[curDisplay(TK().currency)] || 0);
+        if (s > 0) Chart._supply = s;
+      }
+      if (!(Chart._xrpUsd > 0)) { try { await App.refreshXrpUsd(); } catch {} }
+    } catch {} finally { this._mcBusy = false; }
+    // recompute any market-cap the user already typed, and refresh the hint now that data may be in
+    const lo = $('gMcLow'), hi = $('gMcHigh');
+    if (lo && lo.value) this._mcInput('low');
+    if (hi && hi.value) this._mcInput('high');
+    const h = $('gMcHint');
+    if (h && Chart._supply > 0 && Chart._xrpUsd > 0 && !(lo && lo.value) && !(hi && hi.value)) h.textContent = 'Type a target market cap and the price + decimals auto-fill.';
   },
   close() { if (this._busy) return; $('overlayRoot').innerHTML = ''; },
   // tidy decimal price string (no exponent), ~trimmed to the meaningful digits
@@ -5873,9 +5973,11 @@ const LimitUI = {
   setGridLayout(l) {
     this.grid.layout = l;
     document.querySelectorAll('.lgp-layout button').forEach(b => b.classList.toggle('active', b.dataset.l === l));
-    const st = $('gStepsRow'), rg = $('gRangeRow');
+    const st = $('gStepsRow'), rg = $('gRangeRow'), mc = $('gMcRow'), mh = $('gMcHint');
     if (st) st.style.display = l === 'steps' ? '' : 'none';
     if (rg) rg.style.display = l === 'range' ? '' : 'none';
+    if (mc) mc.style.display = l === 'range' ? '' : 'none';
+    if (mh) mh.style.display = l === 'range' ? '' : 'none';
     if (l === 'range') this._prefillRange();
     this.gridPreview();
   },
@@ -5945,7 +6047,29 @@ const LimitUI = {
     const res = this._buildRungs();
     if (res.err) { el.innerHTML = '<span class="dim">' + res.err + '</span>'; return; }
     const rungs = res.rungs, nB = rungs.filter(r => r.sd === 'buy').length, nS = rungs.length - nB;
-    el.innerHTML = rungs.length + ' rung' + (rungs.length > 1 ? 's' : '') + (nB && nS ? ' · ' + nB + ' buy + ' + nS + ' sell' : '') + ' · locks <b>' + fmt(this._reserveOwner() * rungs.length, 2) + '</b> XRP reserve';
+    let buyXrp = 0, sellXrp = 0;
+    rungs.forEach(r => { if (r.am > 0 && r.px > 0) { const x = r.am * r.px; if (r.sd === 'buy') buyXrp += x; else sellXrp += x; } });
+    const parts = [rungs.length + ' rung' + (rungs.length > 1 ? 's' : '')];
+    if (nB && nS) parts.push(nB + ' buy + ' + nS + ' sell');
+    if (buyXrp > 0) parts.push('spend ≈ <b>' + fmt(buyXrp, 2) + '</b> XRP');
+    if (sellXrp > 0) parts.push('receive ≈ <b>' + fmt(sellXrp, 2) + '</b> XRP');
+    parts.push('locks <b>' + fmt(this._reserveOwner() * rungs.length, 2) + '</b> XRP reserve');
+    el.innerHTML = parts.join(' · ');
+  },
+  // Convert a target market cap (USD) → XRP price per token, using the live supply + XRP/USD. null if unknown.
+  _mcToPrice(mc) {
+    const supply = (Chart && Chart._supply) || 0, xu = (Chart && Chart._xrpUsd) || 0;
+    if (!(mc > 0) || !(supply > 0) || !(xu > 0)) return null;
+    return mc / (supply * xu);
+  },
+  // typing a target market cap fills the matching price box (auto-decimals via fmtPx) and re-previews
+  _mcInput(which) {
+    const mcEl = $(which === 'low' ? 'gMcLow' : 'gMcHigh'); if (!mcEl) return;
+    const px = this._mcToPrice(Number(mcEl.value) || 0);
+    const pxEl = $(which === 'low' ? 'gLow' : 'gHigh');
+    const h = $('gMcHint');
+    if (px && pxEl) { pxEl.value = this.fmtPx(px); if (h) h.textContent = 'Type a target market cap and the price + decimals auto-fill.'; this._rangeTouched(); }
+    else if (!px && mcEl.value) { if (h) h.textContent = 'Fetching live supply + XRP price…'; this._ensureMcData(); }   // self-heal: pull the data, then this re-runs
   },
   generateGrid() {
     const res = this._buildRungs();
@@ -5974,6 +6098,8 @@ const LimitUI = {
       + '<div class="lim-quick">' + [10, 20, 50, 100].map(n => '<button class="lim-chip" onclick="LimitUI.setGridCount(' + n + ')">' + n + '</button>').join('') + '</div>'
       + '<div id="gStepsRow" class="lgp-row"' + (g.layout === 'range' ? ' style="display:none"' : '') + '><span class="lim-qlbl">Step</span><div class="lim-spread">' + [1, 2, 5].map(v => '<button class="lim-chip' + (g.step === v ? ' active' : '') + '" data-sp="' + v + '" onclick="LimitUI.setSpread(' + v + ')">' + v + '%</button>').join('') + '</div></div>'
       + '<div id="gRangeRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><label class="lim-range-cell"><span class="lim-range-lbl">Low price</span><input id="gLow" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.low || '') + '" oninput="LimitUI._rangeTouched()"></label><label class="lim-range-cell"><span class="lim-range-lbl">High price</span><input id="gHigh" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.high || '') + '" oninput="LimitUI._rangeTouched()"></label></div>'
+      + '<div id="gMcRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><label class="lim-range-cell"><span class="lim-range-lbl">…or low mkt cap ($)</span><input id="gMcLow" class="lim-total" type="number" inputmode="decimal" placeholder="e.g. 500000" oninput="LimitUI._mcInput(\'low\')"></label><label class="lim-range-cell"><span class="lim-range-lbl">…or high mkt cap ($)</span><input id="gMcHigh" class="lim-total" type="number" inputmode="decimal" placeholder="e.g. 2000000" oninput="LimitUI._mcInput(\'high\')"></label></div>'
+      + '<div id="gMcHint" class="lgp-mchint dim" style="font-size:11px;margin:-2px 0 4px' + (g.layout === 'steps' ? ';display:none' : '') + '">Type a target market cap and the price + decimals auto-fill.</div>'
       + '<div class="lgp-row"><span class="lim-qlbl">Total</span><input id="gTotal" class="lim-total" type="number" inputmode="decimal" placeholder="spread amount (optional)" value="' + (g.total || '') + '" oninput="LimitUI.gridPreview()"><div class="seg lim-unit"><button data-u="token" class="' + (g.unit === 'token' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'token\')">' + sym + '</button><button data-u="xrp" class="' + (g.unit === 'xrp' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'xrp\')">XRP</button></div></div>'
       + '<div id="gPreview" class="lgp-preview"></div>'
       + '<button class="lim-add" style="margin:0" onclick="LimitUI.generateGrid()">⊞ GENERATE LADDER</button>'
@@ -6165,10 +6291,11 @@ const LimitUI = {
         toast('Failed rungs kept — fix and PLACE again to retry', 'work', 3200);
       } else rc.innerHTML = this.rowHtml(true);
     }
-    this.recalc(); this.loadOpen();
+    this.recalc(); this.loadOpen($('limOpen'));
   },
-  async loadOpen() {
-    const el = $('limOpen'); if (!el) return;
+  async loadOpen(rootEl) {
+    const el = rootEl || this._ooRoot || $('limOpen'); if (!el) return;   // render into the given container (the LimitUI popup OR the Orders-tab list) and remember it for re-renders
+    this._ooRoot = el;
     if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect a wallet.</p>'; return; }
     try {
       // account_offers returns ONE page + a marker — page through them all so a big grid (40+ orders) shows in
@@ -6214,7 +6341,7 @@ const LimitUI = {
           + '<span class="oo-cnt">' + grp.orders.length + ' · ' + nB + ' buy · ' + nS + ' sell</span></summary>'
           + '<div class="lim-oo-list">' + grp.orders.map(r => this._ooRowHtml(r)).join('') + '</div></details>';
       }
-      el.innerHTML = html + '<div id="limOoBar" class="lim-oo-bar"></div>';
+      el.innerHTML = html + '<div class="lim-oo-bar"></div>';
       this._renderBar();
     } catch (e) { el.innerHTML = '<p class="note">Could not load open orders: ' + e.message + '</p>'; }
   },
@@ -6252,11 +6379,11 @@ const LimitUI = {
   },
   clearQueue() {
     if (this._queue) this._queue.clear();
-    document.querySelectorAll('#limOpen .lim-oo.q').forEach(r => { r.classList.remove('q'); const c = r.querySelector('.oo-check'); if (c) c.textContent = '☐'; });
+    (this._ooRoot || document).querySelectorAll('.lim-oo.q').forEach(r => { r.classList.remove('q'); const c = r.querySelector('.oo-check'); if (c) c.textContent = '☐'; });
     this._renderBar();
   },
   _renderBar() {
-    const bar = $('limOoBar'); if (!bar) return;
+    const bar = this._ooRoot && this._ooRoot.querySelector('.lim-oo-bar'); if (!bar) return;
     const n = this._queue ? this._queue.size : 0, total = this._openTotal || 0;
     let h = '';
     if (n > 0) h += '<button class="btn btn-neon lim-oo-cancelq" onclick="LimitUI.cancelQueued()">Cancel selected (' + n + ')</button>'
@@ -6269,7 +6396,7 @@ const LimitUI = {
     if (this._busy) return;
     const seqs = this._queue ? Array.from(this._queue) : [];
     if (!seqs.length) return;
-    const local = Wallet.walletType === 'local', total = seqs.length, btn = document.querySelector('.lim-oo-cancelq');
+    const local = Wallet.walletType === 'local', total = seqs.length, btn = (this._ooRoot || document).querySelector('.lim-oo-cancelq');
     this._busy = true; this._stopCancel = false;
     let done = 0;
     try {
@@ -6290,7 +6417,7 @@ const LimitUI = {
     setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);
   },
   // ── open-order row feedback: mark a row "working" while its cancel signs, then slide it out on success
-  _ooRow(seq) { return document.querySelector('#limOpen .lim-oo[data-seq="' + seq + '"]'); },
+  _ooRow(seq) { return (this._ooRoot || document).querySelector('.lim-oo[data-seq="' + seq + '"]'); },
   _markOO(seq, working) {
     const row = this._ooRow(seq); if (!row) return;
     row.style.opacity = working ? '.45' : '';
@@ -6660,7 +6787,7 @@ const Swap = {
         return;
       }
       lsSet('pendingBuy', null);   // consume — fire the buy exactly once
-      if (!(TK().issuer === pb.issuer && curCode(TK().currency) === curCode(pb.currency))) { try { selectToken(pb); } catch (e) {} }
+      if (!(TK().issuer === pb.issuer && curCode(TK().currency) === curCode(pb.currency))) { try { selectToken({ ...pb, source: pb.source || 'pending-buy' }); } catch (e) {} }
       this.mode = pb.mode || 'buy';
       if (pb.slipAuto != null) this.slipAuto = pb.slipAuto;
       if (pb.customSlip != null) this.customSlip = pb.customSlip;
@@ -6894,7 +7021,7 @@ const Pools = {
   // Open a discovered pool in the full engine by making it the active token (engine is generic over TK()/XRP).
   openPool(metaEnc) {
     try {
-      const t = JSON.parse(decodeURIComponent(metaEnc));
+      const t = JSON.parse(decodeURIComponent(metaEnc)); t.source = t.source || 'pools';
       this.view = 'xrpman';          // set first so selectToken's re-render lands on the pool view
       selectToken(t);
       this.show('xrpman');
@@ -8191,14 +8318,11 @@ const Tx = {
         ).join('') : '<p class="note">No traders found.</p>';
       } else if (this.sub === 'limit') {
         if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your limit orders.</p>'; return; }
-        const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
-        const offers = r.result.offers || [];
-        el.innerHTML = offers.length ? offers.map(o => {
-          const gets = o.taker_gets, pays = o.taker_pays;
-          const g = typeof gets === 'string' ? fmt(Number(gets) / 1e6, 4) + ' XRP' : fmt(Number(gets.value), 2) + ' ' + curDisplay(gets.currency);
-          const p = typeof pays === 'string' ? fmt(Number(pays) / 1e6, 4) + ' XRP' : fmt(Number(pays.value), 2) + ' ' + curDisplay(pays.currency);
-          return `<div class="row"><span class="k">Seq ${o.seq}</span><span class="v">Gets ${g} · Pays ${p}</span></div>`;
-        }).join('') : '<p class="note">No open limit orders.</p>';
+        // Reuse LimitUI's rich open-orders UI (per-token dropdowns · tap-for-card · ☐ multi-select cancel queue)
+        // — same component as the chart-tab popup, rendered into this tab's own container.
+        const newBtn = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ Place / ladder limit orders</button>';
+        el.innerHTML = newBtn + '<div class="lim-open"><div class="lim-oo-host"><p class="note">Loading…</p></div></div>';
+        try { LimitUI.loadOpen(el.querySelector('.lim-oo-host')); } catch (e) { el.querySelector('.lim-oo-host').innerHTML = '<p class="note">Could not load orders.</p>'; }
       }
     } catch (e) { el.innerHTML = '<p class="note">Could not load: ' + e.message + '</p>'; }
   }
@@ -9781,7 +9905,7 @@ const UI = {
     $('searchResults').innerHTML = `<div class="disco-h">Results</div>` + list.slice(0, 25).map(t => this.tokenRow(t)).join('');
   },
   pickToken(metaEnc) {
-    try { const t = JSON.parse(decodeURIComponent(metaEnc)); Confirm.close(); selectToken(t); App.go('trades'); toast('Loaded ' + (t.display || ('$' + (t.ticker || curDisplay(t.currency)))), 'ok'); }
+    try { const t = JSON.parse(decodeURIComponent(metaEnc)); t.source = t.source || 'search'; Confirm.close(); selectToken(t); App.go('trades'); toast('Loaded ' + (t.display || ('$' + (t.ticker || curDisplay(t.currency)))), 'ok'); }
     catch (e) { toast('Could not select token', 'err'); }
   },
   gotoWallet(addr) { Confirm.close(); viewWallet(addr); },
