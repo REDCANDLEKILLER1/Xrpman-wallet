@@ -429,7 +429,10 @@ html.sign-return #cornVideo,html.sign-return #cornScrim{display:none!important}
 .xrp-strip-inner{display:flex;align-items:center;gap:12px;position:relative}
 #xrpman-avatar{position:relative;flex-shrink:0;width:44px;height:44px;border-radius:50%;border:2px solid #00ff00;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(0,120,0,.8) 0%,rgba(0,20,0,.95) 100%);box-shadow:0 0 16px rgba(0,255,0,.55),inset 0 0 8px rgba(0,255,0,.3)}
 #xrpman-avatar svg{width:24px;height:24px;filter:drop-shadow(0 0 5px #00ff00)}
-#xrpman-avatar img.bot-face,#boot-greeter .bg-avatar img.bot-face{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.bot-face-img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.ai-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.ai-head .bot-face{position:relative;flex-shrink:0;width:40px;height:40px;border-radius:50%;border:2px solid var(--neon);box-shadow:0 0 14px rgba(0,255,0,.5);overflow:hidden}
+.ai-head h3{margin:0}
 #xrpman-dot{position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;background:#00ff00;box-shadow:0 0 8px #00ff00;animation:xrp-dot-pulse 1.6s ease-in-out infinite}
 @keyframes xrp-dot-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .xrp-strip-tx{flex:1;min-width:0}
@@ -783,7 +786,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div id="boot-container">
     <div id="boot-greeter">
       <div class="bg-avatar">
-        <img class="bot-face" src="data:image/jpeg;base64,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" alt="XRPMan" width="176" height="176">
+        <img class="bot-face-img" alt="XRPMan">
         <span class="bg-dot"></span>
       </div>
       <div class="bg-tx">
@@ -821,7 +824,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="xrp-scan"></div>
     <div class="xrp-strip-inner">
       <div id="xrpman-avatar">
-        <img class="bot-face" src="data:image/jpeg;base64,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" alt="XRPMan" width="176" height="176">
+        <img class="bot-face-img" alt="XRPMan">
         <span id="xrpman-dot"></span>
       </div>
       <div class="xrp-strip-tx">
@@ -1305,7 +1308,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <div id="pane-ai" class="tabpane">
   <div class="card">
-    <h3>XRPMan AI Assistant</h3>
+    <div class="ai-head"><div class="bot-face"><img class="bot-face-img" alt="XRPMan"></div><h3>XRPMan AI Assistant</h3></div>
     <div id="aiLog">
       <div class="ai-bubble bot">Welcome to the $XRPMAN terminal. I'm XRPMan — your guide on the Ledger. Ask me how to buy, add liquidity, vote on fees, or stay safe. I never see your seed. Signing happens inside your selected wallet — Xaman.</div>
     </div>
@@ -1407,7 +1410,10 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.67-xrpman-bot-avatar';
+const APP_VERSION = 'v2.5.71-xrpman-talkbot-avatar';
+// XRPMan talk-bot face — embedded round avatar shared by the splash greeter, in-app strip, and AI panel.
+const BOT_FACE = 'data:image/jpeg;base64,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';
+try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.src = BOT_FACE; }); } catch (e) {}
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
 const WHATS_NEW_VER = 'wn-2026-06-27-grid-orders-xaman';
@@ -1491,6 +1497,22 @@ const ageStr = ms => { if (!ms) return '—'; let s = (Date.now() - ms) / 1000; 
   if (h >= 1) return Math.floor(h) + 'h'; if (m >= 1) return Math.floor(m) + 'm'; return Math.floor(s) + 's'; };
 function lsGet(k, def) { try { const v = localStorage.getItem(VKEY + '_' + k); return v == null ? def : JSON.parse(v); } catch { return def; } }
 function lsSet(k, v) { try { localStorage.setItem(VKEY + '_' + k, JSON.stringify(v)); } catch {} }
+// PERSISTED-CACHE SCHEMA: the trade parser stores COMPUTED prices and the OHLC path stores normalized bars, so a
+// cache built by older logic keeps replaying stale data (old-parser price towers, mis-intervaled "6h" OHLC) long
+// after the code is fixed. Bump DATA_CACHE_VER whenever the parser or OHLC handling changes to purge those caches
+// ONCE so the corrected pipeline rebuilds from the ledger. Only history/OHLC caches are dropped — never wallets,
+// PIN vault, settings, or the debug log.
+const DATA_CACHE_VER = 'v2-matched-legs';
+(function migrateDataCache() {
+  try {
+    if (lsGet('dataCacheVer', null) === DATA_CACHE_VER) return;
+    const pfx = VKEY + '_', drop = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k || k.indexOf(pfx) !== 0) continue; const bare = k.slice(pfx.length); if (bare.indexOf('ammhist_') === 0 || bare.indexOf('ohlc_') === 0) drop.push(k); }
+    drop.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    lsSet('dataCacheVer', DATA_CACHE_VER);
+    setTimeout(() => { try { DBG.info('Data cache schema → ' + DATA_CACHE_VER + ' · purged ' + drop.length + ' stale trade/OHLC caches (forces a clean re-scan with matched-leg prices)'); } catch (e) {} }, 0);   // DBG defined later — defer past its TDZ
+  } catch (e) {}
+})();
 // ── i18n (Phase 1): English base + Français / Español for the picker, navigation, menu and all toast
 //    feedback. t(s) returns the active language's translation of the English string, falling back to
 //    English whenever there's no entry — so anything not yet in the dictionary simply stays English and
@@ -3116,7 +3138,7 @@ const Data = {
 
   async accountTrades(addr, limit = 80) {
     const r = await XRPL.req({ command: 'account_tx', account: addr, limit, ledger_index_min: -1, ledger_index_max: -1 });
-    return this.parseTxList(r.result.transactions || []);
+    return this.parseTxList(r.result.transactions || [], { acct: addr });   // match the XRP leg to the scanned account, not the largest unrelated delta
   },
   // ── FUTURE (design note, NOT yet implemented — separate phase) ─────────────────────────────────────────
   // Parallel-history via TWO INDEPENDENT xrpl.Client instances (never the shared singleton), each paginating
@@ -3137,6 +3159,8 @@ const Data = {
     try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
+    const scanCode = curCode(TK().currency), scanIss = TK().issuer;   // PIN parse identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
+    const pdiag = { parsed: 0, priced: 0, accountLeg: 0, deliveredLeg: 0, unresolved: 0, prices: [] };   // parser-stage coverage, BEFORE the positive-price filter
     const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct, rk = '_resume_' + acct;
     const ls = lsGet(lsk, null);
     const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
@@ -3210,7 +3234,7 @@ const Data = {
       }
       throttleRetries = 0;
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
-      all = all.concat(this.parseTxList(txs));
+      all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
       if (guard % 6 === 0 && marker) { commitProgress(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
       if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
@@ -3243,6 +3267,13 @@ const Data = {
     // rawCount is only the CURRENT segment — when a richer prior cache won, say so rather than implying best.length came from rawCount txns.
     const seg = (best === merged) ? ('of ' + rawCount + ' txns') : (rawCount + ' new txns this attempt · kept richer cache');
     DBG.info('AMM trades ' + TKSYM() + ': ' + best.length + ' swaps ' + seg + ' from ' + short(acct) + ' · ' + span + ' (' + guard + (resuming ? '+resume' : '') + ' pages) ' + label);
+    // PARSER-STAGE COVERAGE (before the positive-price filter): proves execution prices came from matched
+    // account legs, not order intent or unrelated deltas. accountLeg+deliveredLeg should == priced;
+    // orderIntent/globalMax fallbacks are gone, so any large `unresolved` = trades we correctly refused to price.
+    try {
+      const pr = pdiag.prices.slice().sort((a, b) => a - b); const med = pr.length ? pr[pr.length >> 1] : null;
+      DBG.info('AMM parser coverage account=' + short(acct) + ' token=' + scanCode + ' parsedTx=' + pdiag.parsed + ' priceableTx=' + pdiag.priced + ' unresolvedPrice=' + pdiag.unresolved + ' accountXrpLeg=' + pdiag.accountLeg + ' deliveredLeg=' + pdiag.deliveredLeg + ' orderIntentFallback=0 globalAccountRootFallback=0' + (pr.length ? ' priceMin=' + pr[0].toPrecision(4) + ' priceMedian=' + (med != null ? med.toPrecision(4) : '?') + ' priceMax=' + pr[pr.length - 1].toPrecision(4) : ''));
+    } catch (e) {}
     // deep scan produced (possibly deeper) history → drop THIS token's chart caches + re-arm preload so its
     // tabs rebuild. Safe: _computeCandles never downgrades (a deeper rebuild replaces, a shallow one is ignored).
     try {
@@ -3260,77 +3291,69 @@ const Data = {
     return best;
   },
 
-  parseTxList(list) {
-    const code = curCode(TK().currency), iss = TK().issuer;
+  // Reconstruct trades from an account_tx page. Identity (token code/issuer + the resolved pool/scanned
+  // account) is PINNED by the caller via ctx and never re-read from live TK() mid-scan (so a token switch
+  // during a long scan can't reinterpret pages). Execution price = the SAME account's matched XRP and token
+  // metadata deltas — never OfferCreate order intent, never the largest unrelated delta.
+  parseTxList(list, ctx) {
+    ctx = ctx || {};
+    const code = ctx.code || curCode(TK().currency), acct = ctx.acct || null, dg = ctx.diag;   // acct = resolved AMM pool (or scanned DEX account)
     const out = [];
     for (const e of list) {
       const tx = e.tx || e.tx_json || e; const meta = e.meta;
       if (!meta || typeof meta !== 'object') continue;
       const tt = tx.TransactionType;
       if (tt !== 'OfferCreate' && tt !== 'Payment' && tt !== 'AMMDeposit' && tt !== 'AMMWithdraw') continue;
-      let dXrp = 0, dTok = 0;
+      const isSwap = (tt === 'Payment' || tt === 'OfferCreate');   // AMMDeposit/AMMWithdraw are liquidity events → no price
+      // ── TOKEN leg: the largest single-node RippleState delta in `code`, PREFERRING the node the resolved
+      // account is a party to (matched to this pool). A trade moves the token between two trustlines by
+      // equal-and-opposite amounts; summing both would double it, so take the max single-node delta.
+      let dTokPool = 0, dTokMax = 0;
       for (const n of (meta.AffectedNodes || [])) {
         const node = n.ModifiedNode || n.CreatedNode || n.DeletedNode;
-        if (!node) continue;
-        if (node.LedgerEntryType === 'RippleState') {
-          const ff = node.FinalFields || node.NewFields || {};
-          const pf = node.PreviousFields || {};
-          const bal = ff.Balance, pbal = pf.Balance;
-          if (bal && (bal.currency === code)) {
-            const after = Number(bal.value), before = pbal ? Number(pbal.value) : 0;
-            // A trade moves the token between TWO trustlines (taker + AMM/maker), so two RippleState nodes
-            // change by equal-and-opposite amounts. Summing both = 2× the real quantity → price comes out
-            // exactly HALVED. Take the largest single-node delta = the actual traded amount.
-            dTok = Math.max(dTok, Math.abs(after - before));
-          }
-        }
+        if (!node || node.LedgerEntryType !== 'RippleState') continue;
+        const ff = node.FinalFields || node.NewFields || {}, pf = node.PreviousFields || {};
+        const bal = ff.Balance, pbal = pf.Balance;
+        if (!bal || bal.currency !== code) continue;
+        const delta = Math.abs(Number(bal.value) - (pbal ? Number(pbal.value) : 0));
+        dTokMax = Math.max(dTokMax, delta);
+        if (acct && ((ff.HighLimit && ff.HighLimit.issuer === acct) || (ff.LowLimit && ff.LowLimit.issuer === acct))) dTokPool = Math.max(dTokPool, delta);
       }
-
-      const dm = meta.delivered_amount || meta.DeliveredAmount;
-      if (typeof dm === 'string') dXrp = Number(dm) / 1e6;
-      else if (tt === 'OfferCreate') {
-
-        const tg = tx.TakerGets, tp = tx.TakerPays;
-        if (typeof tg === 'string') dXrp = Number(tg) / 1e6;
-        else if (typeof tp === 'string') dXrp = Number(tp) / 1e6;
-      }
-      // If the XRP leg still isn't known (a BUY delivers the TOKEN, so delivered_amount is the token — not
-      // XRP), recover it from the largest AccountRoot XRP balance change in the trade: that's the XRP that
-      // actually moved (the network fee is negligible next to the trade). Without this, buys showed the
-      // token amount but "0 XRP / — price".
-      if (dXrp <= 0 && dTok > 0) {
-        let maxDrops = 0;
+      const dTok = dTokPool > 0 ? dTokPool : dTokMax;
+      // ── XRP leg: the RESOLVED account's OWN AccountRoot balance change — matched to the same account and tx
+      // as the token leg. NEVER OfferCreate TakerGets/TakerPays (REQUESTED order amounts, wrong on partial
+      // fills → the 8-XRP RLUSD towers) and NEVER the largest AccountRoot delta anywhere (may be an unrelated
+      // leg). Fallback only to delivered_amount when it's the XRP string (an ACTUAL delivered amount).
+      let dXrp = 0, pxSrc = null;
+      if (acct) {
         for (const n of (meta.AffectedNodes || [])) {
-          const node = n.ModifiedNode || n.CreatedNode || n.DeletedNode;
+          const node = n.ModifiedNode || n.DeletedNode;   // an AMM/maker AccountRoot is modified, never created here
           if (!node || node.LedgerEntryType !== 'AccountRoot') continue;
-          const ff = node.FinalFields || node.NewFields || {}, pf = node.PreviousFields || {};
-          if (ff.Balance != null && pf.Balance != null) {
-            const d = Math.abs(Number(ff.Balance) - Number(pf.Balance));
-            if (d > maxDrops) maxDrops = d;
-          }
+          const ff = node.FinalFields || {}, pf = node.PreviousFields || {};
+          if (ff.Account === acct && ff.Balance != null && pf.Balance != null) { dXrp = Math.abs(Number(ff.Balance) - Number(pf.Balance)) / 1e6; pxSrc = 'account-xrp'; break; }
         }
-        if (maxDrops > 0) dXrp = maxDrops / 1e6;
       }
+      if (dXrp <= 0) { const dm = meta.delivered_amount || meta.DeliveredAmount; if (typeof dm === 'string') { dXrp = Number(dm) / 1e6; pxSrc = 'delivered'; } }
       if (dTok <= 0 && dXrp <= 0) continue;
       const ts = (tx.date != null) ? (tx.date + 946684800) * 1000 : null;
-      // Only real swaps (Payment / OfferCreate) get a price. AMMDeposit/AMMWithdraw are LIQUIDITY events,
-      // not trades — their XRP:token ratio is meaningless and produces absurd prices that wreck the chart.
-      const isSwap = (tt === 'Payment' || tt === 'OfferCreate');
-      const price = (isSwap && dTok > 0 && dXrp > 0) ? dXrp / dTok : null;
-      out.push({
-        ts, hash: tx.hash, maker: tx.Account,
-        side: (tt === 'Payment') ? 'buy' : (typeof tx.TakerPays === 'string' ? 'sell' : 'buy'),
-        priceXRP: price, amountTok: dTok, amountXRP: dXrp, type: tt
-      });
+      const priceable = isSwap && dTok > 0 && dXrp > 0;
+      const price = priceable ? dXrp / dTok : null;
+      if (dg) { dg.parsed++; if (priceable) { dg.priced++; if (pxSrc === 'account-xrp') dg.accountLeg++; else if (pxSrc === 'delivered') dg.deliveredLeg++; if (dg.prices.length < 60000) dg.prices.push(price); } else if (isSwap) dg.unresolved++; }
+      out.push({ ts, hash: tx.hash, maker: tx.Account, side: (tt === 'Payment') ? 'buy' : (typeof tx.TakerPays === 'string' ? 'sell' : 'buy'), priceXRP: price, priceSource: pxSrc, amountTok: dTok, amountXRP: dXrp, type: tt });
     }
     return out.filter(t => t.ts).sort((a, b) => b.ts - a.ts);
   },
 
   ohlcCache: {}, _ohlcRaw: {},
-  _normOHLC(arr) {
+  // seconds vs milliseconds are provider-dependent; blindly dividing by 1000 compresses a seconds payload 1000×
+  // (which is what silently collapsed 284 "6h" rows into ~5 buckets). Detect: epoch-ms for a 2020s date is ~1.7e12,
+  // epoch-sec ~1.7e9, so >1e12 = ms (÷1000), else already seconds.
+  _toSec(raw) { const n = Number(raw); if (!Number.isFinite(n) || n <= 0) return null; return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n); },
+  _normOHLC(arr, meta) {
+    const raw0 = (arr && arr.length) ? (Array.isArray(arr[0]) ? arr[0][0] : (arr[0].time != null ? arr[0].time : arr[0].t)) : null;
     let rows = (arr || []).map(c => Array.isArray(c)
-      ? { time: Math.floor(c[0] / 1000), open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] || 0 }
-      : { time: Math.floor((c.time != null ? c.time : c.t) / 1000), open: c.open != null ? c.open : c.o, high: c.high != null ? c.high : c.h, low: c.low != null ? c.low : c.l, close: c.close != null ? c.close : c.c, volume: c.volume || c.v || 0 }
+      ? { time: this._toSec(c[0]), open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] || 0 }
+      : { time: this._toSec(c.time != null ? c.time : c.t), open: c.open != null ? c.open : c.o, high: c.high != null ? c.high : c.h, low: c.low != null ? c.low : c.l, close: c.close != null ? c.close : c.c, volume: c.volume || c.v || 0 }
     )
       // Drop empty/dust buckets: a bar with a non-positive O/H/L/C (xrpl.to sometimes returns a 0 or
       // partially-formed current bucket) otherwise crashes the price axis to 0.0000 and drags "Last" to 0.
@@ -3347,7 +3370,23 @@ const Data = {
       const kept = rows.filter(c => Math.abs(Math.log(c.close) - med) <= lim);
       if (kept.length >= 2) rows = kept;
     }
+    // timestamp/interval geometry diag — proves whether a payload labelled e.g. 6h is actually spaced at 6h
+    if (meta && meta.sec && rows.length >= 3) { try {
+      const ts = rows.map(c => c.time); const deltas = []; for (let i = 1; i < ts.length; i++) deltas.push(ts[i] - ts[i - 1]);
+      deltas.sort((a, b) => a - b); const medDelta = deltas[deltas.length >> 1];
+      const distinct = new Set(rows.map(c => Math.round(c.time / meta.sec) * meta.sec)).size;
+      DBG.info('OHLC timestamp diag interval=' + meta.interval + ' rawFirst=' + raw0 + ' normFirst=' + ts[0] + ' normLast=' + ts[ts.length - 1] + ' medianDeltaSec=' + medDelta + ' expectedSec=' + meta.sec + ' rows=' + rows.length + ' distinctBuckets=' + distinct);
+    } catch (e) {} }
     return rows;
+  },
+  _ivSec(iv) { return ({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '1d': 86400, '1w': 604800 })[iv] || null; },
+  // A provider OHLC payload is only usable if its rows are actually spaced at ~the requested interval. If many
+  // rows collapse into few buckets when snapped (the proven 284 "6h" rows → 5 buckets bug), the geometry is
+  // wrong — reject the series so the chart falls back to the exact-ledger candidate instead of a fake 5-bar chart.
+  _intervalOK(rows, sec) {
+    if (!rows || rows.length < 20 || !sec) return true;   // too few rows to judge → accept
+    const distinct = new Set(rows.map(c => Math.round(c.time / sec) * sec)).size;
+    return distinct >= rows.length * 0.5;
   },
   // Serialize xrpl.to requests ~350ms apart. On a token load the metadata calls (market cap / volume) and the
   // chart OHLC call fire at the SAME instant — that burst trips the API key's per-second rate limit, which 429'd
@@ -3375,7 +3414,7 @@ const Data = {
       await this._xrpltoSlot();     // stagger so we don't burst xrpl.to's per-second limit
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
       const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
-      if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
+      if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc, { interval, sec: this._ivSec(interval) }); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
       else {
         DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' keyed=' + keyed);
         if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 8000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 (burst) → backing off 8s'); }
@@ -3390,7 +3429,7 @@ const Data = {
     // OnTheDEX interval form is ambiguous across their versions (minutes vs 'D'/'W' letters). We can't probe
     // it from this env, so on the DAILY tab try BOTH '1440' and 'D' and take whichever returns bars — robust
     // to either API contract. Intraday stays on the known-good numeric minutes. (7d fetches daily; see ohlc.)
-    const imap = { '5m': ['5'], '15m': ['15'], '1h': ['60'], '6h': ['240'], '24h': ['1440', 'D'], '7d': ['1440', 'D'] };
+    const imap = { '5m': ['5'], '15m': ['15'], '1h': ['60'], '6h': ['360', '240'], '24h': ['1440', 'D'], '7d': ['1440', 'D'] };   // 6h = 360 min (240 was 4h); keep 240 as a last-resort form, interval guard rejects a mismatch
     const ints = imap[tf] || ['60'];
     const iss = TK().issuer;
     const ck = '_otd_' + iss + '_' + curCode(TK().currency) + '|' + tf;   // 45s result cache: the preload cascade asks for daily twice (24h + 7d) — don't re-hit OnTheDEX and risk a rate-limit
@@ -3459,17 +3498,24 @@ const Data = {
       this._fetchOHLC(interval, 2000).catch(() => null),
       (tf !== '1m') ? this._fetchOTD(otdTf).catch(() => null) : Promise.resolve(null)
     ]);
-    let best = (otd && otd.length && (!norm || otd.length >= norm.length)) ? otd : norm;
+    // INTERVAL VALIDATION: reject a provider series whose rows don't actually line up with the requested
+    // interval (xrpl.to fetched `interval`; OnTheDEX fetched `otdTf`) — a severe snap-collapse means wrong
+    // geometry/units, and accepting it silently produced the 5-bar "6h" chart. Rejected → treated as absent.
+    const normSec = this._ivSec(interval) || TF_SEC[tf], otdSec = TF_SEC[otdTf] || TF_SEC[tf];
+    let normUse = norm, otdUse = otd;
+    if (norm && !this._intervalOK(norm, normSec)) { DBG.warn('ohlc(' + tf + '): xrpl.to series interval-mismatch (' + norm.length + ' rows → ' + new Set(norm.map(c => Math.round(c.time / normSec) * normSec)).size + ' buckets @' + normSec + 's) → rejecting'); normUse = null; }
+    if (otd && !this._intervalOK(otd, otdSec)) { DBG.warn('ohlc(' + tf + '): onthedex series interval-mismatch (' + otd.length + ' rows → ' + new Set(otd.map(c => Math.round(c.time / otdSec) * otdSec)).size + ' buckets @' + otdSec + 's) → rejecting'); otdUse = null; }
+    let best = (otdUse && otdUse.length && (!normUse || otdUse.length >= normUse.length)) ? otdUse : normUse;
     if (tf === '7d' && best && best.length) best = this._resampleWeekly(best);   // daily → weekly for the 7d tab
     this._ohlcDiag = { tf, xrplto: (norm ? norm.length : 0), otd: (otd ? otd.length : 0), used: (best ? best.length : 0) };   // surfaced in the low-activity banner for on-device diagnosis
-    DBG.info('ohlc(' + tf + '): xrpl.to=' + (norm ? norm.length : 0) + ' onthedex=' + (otd ? otd.length : 0) + ' → using ' + (best ? best.length : 0) + ' bars');
+    DBG.info('ohlc(' + tf + '): xrpl.to=' + (norm ? norm.length : 0) + (normUse ? '' : '(rejected)') + ' onthedex=' + (otd ? otd.length : 0) + (otdUse ? '' : '(rejected)') + ' → using ' + (best ? best.length : 0) + ' bars');
     if (best && best.length) {
       this.ohlcCache[tf] = { data: best, ts: now(), slug };
       lsSet(lsKey, { data: best.slice(-400), ts: now() });
       return best;
     }
     const local = lsGet(lsKey, null);
-    if (local && local.data && local.data.length) return local.data;
+    if (local && local.data && local.data.length && this._intervalOK(local.data, TF_SEC[tf])) return local.data;   // never serve a stale mis-intervaled cache back into the pipeline
     return null;
   },
   // multi-year high/low from long-range daily OHLC, cached per token (ATH only rises, ATL only falls → repeat scans free)
@@ -3713,18 +3759,33 @@ const Chart = {
   },
   _tfSec(tf) { return TF_SEC[tf] || 3600; },
   // fill empty interval buckets by carrying the last close forward → thin tokens draw as a continuous chart, not lonely islands
-  _gapFill(rows, sec) {
+  // Max CONSECUTIVE empty buckets we're willing to bridge with flat synthetic candles, per timeframe. A real
+  // token trades in bursts; bridging a few empty buckets keeps a continuous line, but bridging a 7-month-wide
+  // empty span (as the old unbounded fill did — 16 real 24h bars → 213 displayed) fabricates a fake market and
+  // hides that the source coverage is sparse. Deep tabs bridge little/nothing; intraday bridges short lulls.
+  _gapCap(tf) { const m = { '1m': 3, '5m': 3, '15m': 3, '1h': 3, '6h': 2, '24h': 1, '7d': 0 }; return m[tf] != null ? m[tf] : 3; },
+  // Bounded gap fill: bridge ONLY inter-bucket gaps of ≤ maxRun empty buckets, marking fillers synthetic (zero
+  // volume) so nothing downstream mistakes them for real trades. Gaps wider than maxRun are left as genuine
+  // discontinuities — no fabricated continuity across long market-inactive stretches.
+  _gapFill(rows, sec, maxRun) {
     if (!rows || rows.length < 2 || !sec) return rows;
     const s = rows.slice().sort((a, b) => a.time - b.time);
-    const first = Math.round(s[0].time / sec) * sec, last = Math.round(s[s.length - 1].time / sec) * sec;
-    const steps = (last - first) / sec;
-    if (steps < 2 || steps > 2500) return s;   // nothing to fill, or so wide it'd be too many bars → leave as-is
-    const byT = new Map(s.map(c => [Math.round(c.time / sec) * sec, c]));
-    const out = []; let prev = s[0].close != null ? s[0].close : s[0].open;
-    for (let t = first; t <= last; t += sec) {
-      const c = byT.get(t);
-      if (c) { out.push(c); prev = c.close != null ? c.close : prev; }
-      else out.push({ time: t, open: prev, high: prev, low: prev, close: prev, volume: 0 });
+    const cap = (maxRun == null ? 3 : maxRun);
+    const byT = new Map();
+    for (const c of s) byT.set(Math.round(c.time / sec) * sec, c);   // snap to bucket (last write wins on collisions)
+    const realTimes = [...byT.keys()].sort((a, b) => a - b);
+    if (cap <= 0) return realTimes.map(t => byT.get(t));             // deep tab: real occupied buckets only, no bridging
+    const out = []; let prev = null;
+    for (let i = 0; i < realTimes.length; i++) {
+      const t = realTimes[i], c = byT.get(t);
+      out.push(c); prev = (c.close != null ? c.close : (c.open != null ? c.open : prev));
+      if (i + 1 < realTimes.length) {
+        const missing = (realTimes[i + 1] - t) / sec - 1;            // empty buckets strictly between two real ones
+        if (missing > 0 && missing <= cap && prev != null) {
+          for (let k = 1; k <= missing; k++) out.push({ time: t + k * sec, open: prev, high: prev, low: prev, close: prev, volume: 0, synthetic: true });
+        }
+        // gap wider than cap → leave it unfilled (real discontinuity), so sparse coverage stays visible
+      }
     }
     return out;
   },
@@ -3914,6 +3975,7 @@ const Chart = {
     const wantDeep = (tf === '6h' || tf === '24h' || tf === '7d');
     const thin = !data || data.length < 40;
     let ledgerData = null;   // the exact-account on-ledger candle candidate (kept for the post-clean quality fallback)
+    let coverage = null;     // {real, synth, possible, occupancyPct} — how much of the series is real vs synthetic-bridge
     if (thin || wantDeep) {
       // resolve the pool for THIS snapshot token (its own token-keyed entry), never the mutable Data.pool a
       // switch may have replaced — so we never reconstruct another token's history into this token's cache.
@@ -3950,18 +4012,33 @@ const Chart = {
     }
     if (!data || !data.length) return { data: null, src: null };
     if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
-      const rawN = data.length;
+      const rawN = data.length, gcap = this._gapCap(tf), sec = this._tfSec(tf);
       data = this._dropSpikeBars(data, spot); const afterDrop = data.length;   // kill absurd spike bars so the axis fits
-      data = this._gapFill(data, this._tfSec(tf)); const afterGap = data.length;
+      data = this._gapFill(data, sec, gcap); const afterGap = data.length;
       data = this._despike(data); const afterDespike = data.length;            // trim phantom single-bar wick spikes
       // QUALITY FALLBACK: if the aggregator series COLLAPSED after cleaning (e.g. xrpl.to '6h' returned 266 rows
       // that clean down to 5) but the exact-account LEDGER candidate is materially deeper, clean & use the ledger
       // instead — don't ship a 5-bar chart when 117 real ledger bars exist. Never override a HEALTHY aggregator.
       if (src !== 'computed' && ledgerData && ledgerData.length >= 2 && data.length < 40 && ledgerData.length > data.length * 2) {
-        let ld = this._dropSpikeBars(ledgerData.slice(), spot); ld = this._gapFill(ld, this._tfSec(tf)); ld = this._despike(ld);
+        let ld = this._dropSpikeBars(ledgerData.slice(), spot); ld = this._gapFill(ld, sec, gcap); ld = this._despike(ld);
         if (ld.length > data.length) { DBG.info('Chart ' + tf + ': aggregator collapsed after clean → using exact-ledger candidate'); data = ld; src = 'computed'; }
       }
-      try { DBG.info('Chart ' + tf + ' pipeline rawOHLC=' + rawN + ' afterDropSpike=' + afterDrop + ' afterGapFill=' + afterGap + ' afterDespike=' + afterDespike + ' ledgerCandidate=' + (ledgerData ? ledgerData.length : 0) + ' final=' + data.length + ' src=' + src); } catch (e) {}
+      // OCCUPANCY / COVERAGE — computed from the FINAL chosen series (AFTER any ledger-fallback swap), never a
+      // pre-fallback candidate, and occupiedBuckets is DISTINCT snapped real buckets (the same alignment _gapFill
+      // uses), not a raw row count — so the counts can never contradict each other. Low occupancy on a ledger
+      // series = sparse AMM-account coverage, NOT a full market; surfaced so we don't disguise it.
+      const bkt = t => Math.round(t / sec) * sec;
+      const realRows = data.filter(c => !c.synthetic), synthBars = data.length - realRows.length;
+      const snapped = realRows.map(c => bkt(c.time));
+      const occupiedBuckets = new Set(snapped).size;
+      // possibleBuckets from the SAME snapped coordinates as occupiedBuckets (min→max snapped bucket), never the
+      // raw unsnapped endpoint span — otherwise occupied can exceed possible and occupancy reads e.g. 125%.
+      let possible = null, occPct = null;
+      if (snapped.length >= 2) { let mn = snapped[0], mx = snapped[0]; for (const t of snapped) { if (t < mn) mn = t; if (t > mx) mx = t; } possible = Math.round((mx - mn) / sec) + 1; occPct = possible > 0 ? Math.min(100, occupiedBuckets / possible * 100) : null; }
+      else if (snapped.length === 1) { possible = 1; occPct = 100; }
+      coverage = { real: realRows.length, synth: synthBars, occupied: occupiedBuckets, possible, occupancyPct: occPct == null ? null : Math.round(occPct * 10) / 10 };
+      try { DBG.info('Chart ' + tf + ' pipeline rawOHLC=' + rawN + ' afterDropSpike=' + afterDrop + ' afterGapFill=' + afterGap + ' (synth=' + synthBars + ') afterDespike=' + afterDespike + ' ledgerCandidate=' + (ledgerData ? ledgerData.length : 0) + ' final=' + data.length + ' src=' + src); } catch (e) {}
+      try { DBG.info('Chart ' + tf + ' coverage: real=' + realRows.length + ' synth=' + synthBars + ' possibleBuckets=' + possible + ' occupiedBuckets=' + occupiedBuckets + ' occupancy=' + (occPct == null ? '?' : occPct.toFixed(1) + '%') + (src === 'computed' ? ' src=ledger-amm' : ' src=' + src)); } catch (e) {}
     }
     if (src !== 'demo' && data && data.length) {      // cache the FINISHED series (not demo/flat); prune so it can't balloon
       const ckey = tf + '|' + tokIss + '|' + tokCur;   // SNAPSHOT token — never the live TK()
@@ -3972,7 +4049,7 @@ const Chart = {
       // bars": once the full history is in, a bad shallow fetch can't overwrite it.
       if (prev && prev.data && prev.data.length >= 6 && data.length < prev.data.length * 0.6) {
         DBG.info('Chart: refresh shallow (' + data.length + '<' + prev.data.length + ') for ' + tf + ' → keep richer cache');
-        return { data: prev.data.map(c => ({ ...c })), src: prev.src };
+        return { data: prev.data.map(c => ({ ...c })), src: prev.src, coverage: prev.coverage || coverage };
       }
       // FRAGILE DEEP STUB: a long tab (6h/24h/7d) that produced only a handful of aggregator bars because the
       // pool history wasn't visible yet (e.g. right after a currency self-heal) must NOT become a 180s warm
@@ -3980,9 +4057,9 @@ const Chart = {
       // Show it once, but don't cache it, so the very next redraw recomputes (and picks up the ledger).
       const fragileDeep = wantDeep && data.length < 40 && !ledgerData;
       if (fragileDeep) { DBG.info('Chart ' + tf + ': fragile deep stub (' + data.length + ' bars, no ledger yet) → not cached, will recompute'); }
-      else { this._cc[ckey] = { data: data.map(c => ({ ...c })), ts: now(), src }; const ks = Object.keys(this._cc); if (ks.length > 40) delete this._cc[ks[0]]; }
+      else { this._cc[ckey] = { data: data.map(c => ({ ...c })), ts: now(), src, coverage }; const ks = Object.keys(this._cc); if (ks.length > 40) delete this._cc[ks[0]]; }
     }
-    return { data, src };
+    return { data, src, coverage };
   },
   // Warm the candle cache for EVERY timeframe in the background — DEEPEST FIRST (7d kicks the full deep
   // ledger scan immediately), then cascade down through 24h/6h/1h/15m/5m/1m — so after the chart opens,
@@ -4020,29 +4097,39 @@ const Chart = {
     const ckey = tf + '|' + tokIss + '|' + tokCur;
     this._cc = this._cc || {};
     const cc = this._cc[ckey];
-    let data, src;
+    let data, src, coverage = null;   // coverage is render-LOCAL (owned like tf/token) — never a shared mutable that a later render of another token/tf could inherit
     if (!this._forceFresh && cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) {
       data = cc.data.map(c => ({ ...c }));            // clone so the live-tick mutation can't corrupt the cache
       src = cc.src || 'cache';
+      coverage = cc.coverage || null;                // load THIS cache entry's coverage, not the last computed one
       if (!this._bgBusy && (now() - cc.ts) > 90000) { this._bgBusy = true; setTimeout(() => { this._forceFresh = true; Promise.resolve(this.render()).catch(() => {}).finally(() => { this._forceFresh = false; this._bgBusy = false; }); }, 60); }
     } else {
       const built = await this._computeCandles(tf, { token: { issuer: tokIss, currency: tokCur }, gen });   // token-pure: cache key from the snapshot, not the live TK()
       if (stale()) { dropStale('after compute'); return; }
       if (!built.data) { DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
-      data = built.data; src = built.src;
+      data = built.data; src = built.src; coverage = built.coverage || null;
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
     this._candleSource = src;
-    try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src); } catch (e) {}
+    const cov = coverage;
+    try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src + (cov ? ' [real=' + cov.real + ' synth=' + cov.synth + ' occupancy=' + (cov.occupancyPct == null ? '?' : cov.occupancyPct + '%') + ']' : '')); } catch (e) {}
+    // Flag a thin chart (<6 bars) OR a SPARSE one: a ledger-derived series covering <25% of its span is
+    // reconstructed from one AMM account's occupied buckets, not a complete market — say so instead of letting
+    // the (now-bounded) candles imply continuous history. Genuinely dense tokens never trip this.
+    const sparse = cov && src === 'computed' && cov.occupancyPct != null && cov.occupancyPct < 25 && cov.real >= 2;
     const low = !data || data.length < 6;
     const la = $('lowact');
     if (la) {
-      la.classList.toggle('hidden', !low);
+      la.classList.toggle('hidden', !(low || sparse));
       if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
         const d = Data._ohlcDiag || {};
         la.innerHTML = '⚠ Limited history · ' + tf +
           '<br><span style="opacity:.8">src ' + (src || 'none') + ' · ' + (data ? data.length : 0) + ' bars</span>' +
           '<br><span style="opacity:.8">agg xrpl.to ' + (d.xrplto || 0) + ' · onthedex ' + (d.otd || 0) + '</span>';
+      } else if (sparse) {   // enough bars to draw, but sparse AMM coverage — be honest about what it represents
+        la.innerHTML = '⚠ Sparse coverage · ' + tf +
+          '<br><span style="opacity:.8">ledger-AMM · ' + cov.real + ' real bars · ' + cov.occupancyPct + '% of span</span>' +
+          '<br><span style="opacity:.8">gaps left unfilled — not full market history</span>';
       }
     }
 
@@ -4261,15 +4348,33 @@ const Adapters = {
     if (kept.length && kept.length < valid.length) DBG.info('Chart: rejected ' + (valid.length - kept.length) + ' outlier price(s) of ' + valid.length);
     return kept.length >= 2 ? kept : valid;
   },
-  buildOHLCVFromTrades(trades, intervalSec) {
-    let valid = (trades || []).filter(t => t.ts && t.priceXRP != null && t.priceXRP > 0).sort((a, b) => a.ts - b.ts);
+  buildOHLCVFromTrades(trades, intervalSec, diag) {
+    const input = trades || [];
+    const withTs = input.filter(t => t.ts);
+    let valid = withTs.filter(t => t.priceXRP != null && t.priceXRP > 0).sort((a, b) => a.ts - b.ts);
+    const preOutlier = valid.length;
+    const bkt = t => Math.floor(t.ts / 1000 / intervalSec) * intervalSec;
+    const distinctBefore = new Set(valid.map(bkt)).size;   // occupied buckets BEFORE outlier rejection
     // Drop OUTLIER prices (dust / partial-fill / liquidity-event swaps reconstruct as absurd ratios like
     // 30000 vs a real 0.85, which blow out the price axis and crush every real candle to a flat line).
     // Robust median-absolute-deviation in LOG space: tolerates real multi-x trends, kills the spikes.
     valid = this._rejectPriceOutliers(valid);
+    const distinctAfter = new Set(valid.map(bkt)).size;    // occupied buckets AFTER outlier rejection
     const map = new Map(); let cur = null;
     for (const tr of valid) { cur = this.normalizeXrplTradeTxToCandle(tr, map.get(Math.floor(tr.ts / 1000 / intervalSec) * intervalSec), intervalSec); map.set(cur.time, cur); }
-    return [...map.values()].sort((a, b) => a.time - b.time);
+    const out = [...map.values()].sort((a, b) => a.time - b.time);
+    // ADAPTER-STAGE COVERAGE: where do N input trades become M candles? Logs each destructive stage so we can
+    // tell "genuinely sparse AMM activity" from "adapter filtering/bucketing loss" — the post-adapter counts
+    // alone can't. reduce() (not spread) over the ts list so a 10k-trade array can't overflow the call stack.
+    if (diag) { try {
+      const iso = ms => new Date(ms).toISOString().slice(0, 10);
+      const tsL = withTs.map(t => t.ts); const mn = tsL.length ? tsL.reduce((a, b) => b < a ? b : a, tsL[0]) : null, mx = tsL.length ? tsL.reduce((a, b) => b > a ? b : a, tsL[0]) : null;
+      DBG.info('History adapter coverage account=' + short(diag.account || '?') + ' tf=' + diag.tf
+        + ' inputTrades=' + input.length + ' withTimestamp=' + withTs.length + ' withPositivePrice=' + preOutlier + ' invalidPrice=' + (input.length - preOutlier)
+        + ' distinctBucketsBeforeOutlier=' + distinctBefore + ' outlierRejectedTrades=' + (preOutlier - valid.length) + ' distinctBucketsAfterOutlier=' + distinctAfter + ' finalCandles=' + out.length
+        + (mn != null ? ' inputSpan=' + iso(mn) + '→' + iso(mx) : '') + (out.length ? ' finalSpan=' + iso(out[0].time * 1000) + '→' + iso(out[out.length - 1].time * 1000) : ''));
+    } catch (e) {} }
+    return out;
   },
   async loadChartCandlesFromTxHistory(tf, opts) {
     opts = opts || {};
@@ -4302,7 +4407,7 @@ const Adapters = {
       const span = trades[trades.length - 1].ts - trades[0].ts;   // ms (trade ts are epoch-ms)
       if (span < 3 * (TF_SEC[tf] * 1000)) { DBG.info('Chart: on-ledger span ' + Math.round(span / 86400000) + 'd too short for ' + tf + ' → defer to aggregator OHLC'); return []; }
     }
-    const out = this.buildOHLCVFromTrades(trades, map[tf] || 3600);
+    const out = this.buildOHLCVFromTrades(trades, map[tf] || 3600, { tf, account: opts.account });
     if (out.length) { try { DBG.info('Chart history output tf=' + tf + ' bars=' + out.length + ' oldest=' + new Date(out[0].time * 1000).toISOString().slice(0, 10) + ' newest=' + new Date(out[out.length - 1].time * 1000).toISOString().slice(0, 10)); } catch (e) {} }
     return out;
   },
