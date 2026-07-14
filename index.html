@@ -763,6 +763,127 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   body.cockpit .ck-side .seg.side button{padding:8px 18px;font-size:.72em}
   body.cockpit .ck-side .ckpt-exec{padding:13px 20px;font-size:.9em}
 }
+/* ── Portfolio screen ── */
+.pf-total{text-align:center;padding:10px 0 4px}
+.pf-total-val{font-family:'Orbitron',sans-serif;font-weight:700;font-size:2em;line-height:1.1;color:var(--neon)}
+.pf-total-usd{color:var(--text-dim);font-size:.9em;margin-top:2px}
+.pf-total-pnl{margin-top:6px;font-weight:600;font-size:.92em;min-height:1em}
+.pf-total-pnl.up{color:#38e08a}.pf-total-pnl.down{color:#ff5d6c}
+/* ── Bigger Portfolio open-button (Balances card) ── */
+.pf-open-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 14px;margin-bottom:12px;background:linear-gradient(135deg,rgba(255,204,0,.14),rgba(255,204,0,.04));border:1px solid var(--neon);border-radius:14px;cursor:pointer;font-family:inherit;box-shadow:0 0 14px rgba(255,204,0,.12);transition:transform .08s ease,box-shadow .15s ease}
+.pf-open-btn:active{transform:scale(.985)}
+.pf-open-l{display:flex;align-items:center;gap:11px;min-width:0}
+.pf-open-ic{font-size:1.5em;line-height:1}
+.pf-open-tx{display:flex;flex-direction:column;gap:2px;text-align:left;min-width:0}
+.pf-open-t{font-family:'Orbitron',sans-serif;font-weight:700;font-size:.98em;color:var(--text-bright);letter-spacing:.5px}
+.pf-open-s{font-size:.66em;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-open-r{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.pf-open-val{font-family:'Orbitron',sans-serif;font-weight:700;color:var(--neon);font-size:1.32em;line-height:1;text-align:right}
+.pf-open-go{color:var(--neon);font-size:1.5em;line-height:1;opacity:.8}
+/* ── Portfolio grand total (connected + tracked) ── */
+.pf-grand{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding-top:9px;border-top:1px dashed var(--border-light);font-size:.86em;color:var(--text)}
+.pf-grand b{color:var(--neon);font-weight:700}
+/* ── Tracked wallets ── */
+.pf-watch-tag{margin-left:auto;font-size:.62em;letter-spacing:1px;text-transform:uppercase;color:#2a2000;background:var(--neon);border-radius:6px;padding:2px 7px;font-weight:700}
+.pf-addrow{display:flex;flex-direction:column;gap:8px}
+.pf-addrow2{display:flex;gap:8px}
+.pf-in{width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.92em;padding:11px}
+.pf-in:focus{outline:none;border-color:var(--neon)}
+.pf-in-lbl{flex:1;min-width:0}
+.pf-add-btn{width:auto;flex:0 0 auto;padding:0 18px}
+.pf-tw{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--border)}
+.pf-tw:last-child{border-bottom:0}
+.pf-tw-main{flex:1;min-width:0;cursor:pointer}
+.pf-tw-name{font-weight:600;color:var(--text-bright);font-size:.92em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-tw-addr{font-family:'Share Tech Mono',monospace;font-size:.72em;color:var(--text-dim)}
+.pf-tw-val{font-family:'Orbitron',sans-serif;font-weight:700;color:var(--neon);font-size:.9em;text-align:right;white-space:nowrap}
+.pf-tw-btn{flex:0 0 auto;background:var(--bg3);border:1px solid var(--border-light);color:var(--text);width:30px;height:30px;border-radius:8px;font-size:.9em;line-height:1;cursor:pointer}
+.pf-tw-btn.danger{border-color:var(--red);color:#ff8888}
+.pf-tw-btn:active{transform:scale(.92)}
+/* ── Tax export row ── */
+.pf-export{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light)}
+.pf-export-lbl{display:block;font-size:.66em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px}
+.pf-export-btns{display:flex;gap:8px}
+.pf-export-btns .btn{flex:1;padding:10px 6px}
+/* ── Wallet Transactions & P&L ── */
+.pf-daterow{display:flex;gap:8px}
+.pf-dlbl{flex:1;display:flex;flex-direction:column;gap:3px;font-size:.66em;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim)}
+.pf-dlbl input{margin-top:2px}
+.pf-presets{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pf-pl-head{font-size:.72em;color:var(--text-dim);margin-bottom:8px;font-family:'Share Tech Mono',monospace}
+.pf-pl-item{border-bottom:1px solid var(--border)}
+.pf-pl-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;cursor:pointer}
+.pf-pl-row:active{opacity:.7}
+.pf-pl-chev{font-style:normal;color:var(--neon);margin-left:3px}
+.pf-pl-txns{padding:0 0 8px}
+.pf-tx{display:flex;align-items:center;gap:8px;font-size:.72em;padding:4px 0 4px 8px;border-left:2px solid var(--border-light);margin:0 0 0 2px}
+.pf-tx-d{color:var(--text-dim);font-family:'Share Tech Mono',monospace;flex:0 0 auto}
+.pf-tx-s{font-weight:700;flex:0 0 auto;text-transform:uppercase;font-size:.9em}
+.pf-tx-s.up{color:#38e08a}.pf-tx-s.down{color:#ff5d6c}
+.pf-tx-a{flex:1;min-width:0;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-tx-x{color:var(--text-bright);white-space:nowrap;flex:0 0 auto}
+.pf-pl-tk{display:flex;flex-direction:column;min-width:0}
+.pf-pl-tk b{color:var(--text-bright);font-size:.95em}
+.pf-pl-tk span{font-size:.68em;color:var(--text-dim)}
+.pf-pl-nums{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:.78em;text-align:right;white-space:nowrap}
+.pf-pl-nums .up{color:#38e08a}.pf-pl-nums .down{color:#ff5d6c}
+.pf-pl-grand{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:2px solid var(--border-light);font-size:.9em}
+.pf-pl-grand b{font-family:'Orbitron',sans-serif;font-size:1.05em}
+.pf-pl-grand .up{color:#38e08a}.pf-pl-grand .down{color:#ff5d6c}
+/* ── Print-to-PDF surface (hidden on screen; only it prints) ── */
+.pf-print{display:none}
+@media print{
+  body{background:#fff!important}
+  body>*:not(.pf-print){display:none!important}
+  .pf-print{display:block!important;position:static;color:#000;font-family:Georgia,'Times New Roman',serif;padding:0;max-width:100%}
+  .pf-print h1{font-size:19px;margin:0 0 2px}
+  .pf-print .pf-print-sub{color:#555;font-size:11px;margin:0 0 14px}
+  .pf-print table{width:100%;border-collapse:collapse;font-size:11px}
+  .pf-print th,.pf-print td{border:1px solid #bbb;padding:5px 7px;text-align:left}
+  .pf-print th{background:#eee}
+  .pf-print td.num,.pf-print th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .pf-print tr.wsep td{background:#f4f4f4;font-weight:bold}
+  .pf-print tr.grand td{border-top:2px solid #000;font-weight:bold;font-size:12px}
+  .pf-print .pf-print-note{margin-top:14px;color:#666;font-size:10px}
+}
+.pf-alloc{display:flex;height:10px;border-radius:6px;overflow:hidden;margin-top:12px;background:var(--border-light)}
+.pf-seg{display:block;height:100%}
+.pf-seg.xrp{background:linear-gradient(90deg,#8894ff,#5a6bff)}
+.pf-seg.tok{background:linear-gradient(90deg,var(--neon-mid,#ffcc00),var(--neon))}
+.pf-seg.lp{background:linear-gradient(90deg,#38e08a,#1fae66)}
+.pf-seg+.pf-seg{border-left:1px solid rgba(0,0,0,.35)}
+.pf-pos{padding:12px 4px;border-bottom:1px solid var(--border-light);cursor:pointer}
+.pf-pos:last-child{border-bottom:0}
+.pf-pos-top{display:flex;align-items:center;gap:10px}
+.pf-ic{width:30px;height:30px;border-radius:50%;flex:0 0 auto;object-fit:cover}
+.pf-pos-nm{flex:1;min-width:0}
+.pf-pos-nm .t{font-weight:700}.pf-pos-nm .s{font-size:.8em;color:var(--text-dim)}
+.pf-pos-val{text-align:right}
+.pf-pos-val .t{font-weight:700;font-family:'Orbitron',sans-serif}.pf-pos-val .s{font-size:.8em;color:var(--text-dim)}
+.pf-grid{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:3px 8px;margin-top:9px;font-size:.82em;align-items:baseline}
+.pf-grid .k{color:var(--text-dim);text-transform:uppercase;letter-spacing:.5px;font-size:.86em}
+.pf-grid .v{text-align:right}
+.pf-grid .up{color:#38e08a}.pf-grid .down{color:#ff5d6c}.pf-dim{color:var(--text-dim)}
+.pf-heat{overflow-x:auto;padding-bottom:4px}
+.pf-heatgrid{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px;width:max-content}
+.pf-h{width:11px;height:11px;border-radius:2px;display:block;background:var(--border-light)}
+.pf-h.l0{background:var(--border-light)}
+.pf-h.l1{background:rgba(255,204,0,.28)}
+.pf-h.l2{background:rgba(255,204,0,.5)}
+.pf-h.l3{background:rgba(255,204,0,.75)}
+.pf-h.l4{background:var(--neon)}
+.pf-heatlegend{display:flex;align-items:center;gap:4px;justify-content:flex-end;margin-top:8px;font-size:.74em;color:var(--text-dim)}
+.pf-heatlegend .pf-h{width:10px;height:10px}
+.pf-filters{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}
+.pf-chip{background:var(--bg2);border:1px solid var(--border-light);color:var(--text-dim);border-radius:20px;padding:5px 13px;font-size:.8em;font-weight:600;cursor:pointer}
+.pf-chip.active{background:var(--neon);border-color:var(--neon);color:#000}
+.pf-tx{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid var(--border-light);text-decoration:none;color:var(--text);font-size:.84em}
+.pf-tx:last-child{border-bottom:0}
+.pf-tx-t{flex:0 0 auto;font-weight:600;padding:2px 8px;border-radius:5px;background:var(--border-light);font-size:.82em}
+.pf-tx-t.payment{background:rgba(90,107,255,.22)}.pf-tx-t.offer{background:rgba(255,204,0,.2)}
+.pf-tx-t.trust{background:rgba(56,224,138,.2)}.pf-tx-t.nft{background:rgba(255,110,199,.22)}.pf-tx-t.amm{background:rgba(56,224,138,.28)}
+.pf-tx-d{flex:1;color:var(--text-dim)}
+.pf-tx-h{flex:0 0 auto;color:var(--text-dim);font-family:monospace}
 </style>
 </head>
 <body>
@@ -1143,10 +1264,13 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="card lockable" data-tour="balances">
     <h3 data-i18n="Balances">Balances</h3>
     <!-- The headline traders ask for: everything this wallet holds, valued in XRP, always on top. -->
-    <div id="portfolioTotalWrap" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:2px 0 12px;margin-bottom:8px;border-bottom:1px solid var(--border-light)">
-      <span class="k" style="font-size:.72em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim)" data-i18n="Portfolio value">Portfolio value</span>
-      <span id="portfolioTotal" title="XRP + every token & LP position valued at its live XRP price" style="font-family:'Orbitron',sans-serif;font-weight:700;color:var(--neon);font-size:1.45em;line-height:1;text-align:right">—</span>
-    </div>
+    <button type="button" id="portfolioTotalWrap" onclick="App.go('portfolio')" title="Open your full portfolio — PnL, cost basis, activity, tracked wallets & tax export" class="pf-open-btn">
+      <span class="pf-open-l">
+        <span class="pf-open-ic">📊</span>
+        <span class="pf-open-tx"><span class="pf-open-t" data-i18n="Portfolio">Portfolio</span><span class="pf-open-s" data-i18n="PnL · cost basis · transactions & tax">PnL · cost basis · transactions & tax</span></span>
+      </span>
+      <span class="pf-open-r"><span id="portfolioTotal" class="pf-open-val">—</span><span class="pf-open-go">›</span></span>
+    </button>
     <div class="row"><span class="k">XRP (total)</span><span class="v" id="bal_xrp">—</span></div>
     <div class="row"><span class="k" data-i18n="Spendable">Spendable</span><span class="v" id="bal_xrp_spend" title="What you can actually move — after the XRPL network reserve (1 XRP base + 0.2 per trustline/object)">—</span></div>
     <div class="row"><span class="k" data-i18n="Reserve held">Reserve held</span><span class="v" id="bal_xrp_resv" title="Locked by the XRPL network: 1 XRP base + 0.2 XRP per trustline/object you own">—</span></div>
@@ -1181,6 +1305,92 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <button class="btn btn-ghost" style="margin-top:8px" onclick="Xaman.recoverAll()" data-i18n="Recover Pending Sessions">Recover Pending Sessions</button>
   </div>
   <button class="btn btn-neon" onclick="App.go('tx')" data-i18n="Transaction History →">Transaction History →</button>
+</div>
+
+<div id="pane-portfolio" class="tabpane">
+  <div class="card" id="pfHeaderCard">
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="ckpt-ic dim" style="width:auto;padding:2px 10px" onclick="App.go('wallet')" title="Back to wallet">‹</button>
+      <h3 style="margin:0;flex:1">📊 <span data-i18n="Portfolio">Portfolio</span></h3>
+      <button class="btn btn-ghost" style="width:auto;padding:6px 12px" onclick="Portfolio.render(true)" title="Rescan" data-i18n="↻ Refresh">↻ Refresh</button>
+    </div>
+    <div class="pf-total">
+      <div class="pf-total-val" id="pfTotalXRP">—</div>
+      <div class="pf-total-usd" id="pfTotalUSD"></div>
+      <div class="pf-total-pnl" id="pfTotalPnl"></div>
+      <div class="pf-grand" id="pfGrandLine" style="display:none"></div>
+    </div>
+    <div class="pf-alloc" id="pfAlloc"></div>
+    <p class="note" id="pfScanNote" style="display:none;margin-top:8px"></p>
+    <p class="note" style="margin-top:6px;opacity:.7;font-size:.82em" data-i18n="PnL is unrealized, in XRP terms, average-cost. Cost basis is reconstructed from your on-ledger swaps.">PnL is unrealized, in XRP terms, average-cost. Cost basis is reconstructed from your on-ledger swaps.</p>
+  </div>
+
+  <div class="card" id="pfWalletsCard">
+    <div class="row" style="border:0;padding:0;align-items:center">
+      <h3 style="margin:0">👛 <span data-i18n="Tracked Wallets">Tracked Wallets</span></h3>
+      <span class="pf-watch-tag" data-i18n="watch-only">watch-only</span>
+    </div>
+    <p class="note" style="margin:6px 0 9px;opacity:.82" data-i18n="Add any XRPL address to fold its holdings into your combined total — by address, no seed. Nothing here can sign or move funds.">Add any XRPL address to fold its holdings into your combined total — by address, no seed. Nothing here can sign or move funds.</p>
+    <div class="pf-addrow">
+      <input id="pfAddAddr" class="pf-in" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="r… wallet address" data-i18n-ph="r… wallet address" onkeydown="if(event.key==='Enter')Portfolio.addWallet()">
+      <div class="pf-addrow2">
+        <input id="pfAddLabel" class="pf-in pf-in-lbl" type="text" maxlength="40" placeholder="Label (optional)" data-i18n-ph="Label (optional)" onkeydown="if(event.key==='Enter')Portfolio.addWallet()">
+        <button class="btn btn-neon pf-add-btn" onclick="Portfolio.addWallet()" data-i18n="＋ Add">＋ Add</button>
+      </div>
+    </div>
+    <div id="pfTrackedList" style="margin-top:11px"></div>
+    <div class="pf-export">
+      <span class="pf-export-lbl" data-i18n="Export total for taxes">Export total for taxes</span>
+      <div class="pf-export-btns">
+        <button class="btn btn-ghost" onclick="Portfolio.exportTax('csv')" title="Spreadsheet-ready CSV">⬇ CSV</button>
+        <button class="btn btn-ghost" onclick="Portfolio.exportTax('txt')" title="Plain-text summary">⬇ TXT</button>
+        <button class="btn btn-ghost" onclick="Portfolio.exportTax('pdf')" title="Printable PDF (Save as PDF)">🧾 PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="pfPlCard">
+    <h3 style="margin:0 0 6px">📄 <span data-i18n="Wallet Transactions & P&L">Wallet Transactions & P&L</span></h3>
+    <p class="note" style="margin:0 0 9px;opacity:.82" data-i18n="Pick a wallet and a date range for realized &amp; unrealized P&amp;L per token, then export a full transaction report (CSV/PDF) for taxes.">Pick a wallet and a date range for realized &amp; unrealized P&amp;L per token, then export a full transaction report (CSV/PDF) for taxes.</p>
+    <input id="plAddr" class="pf-in" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Wallet address (blank = connected)" data-i18n-ph="Wallet address (blank = connected)" style="margin-bottom:8px">
+    <div class="pf-daterow">
+      <label class="pf-dlbl"><span data-i18n="From">From</span><input id="plFrom" class="pf-in" type="date"></label>
+      <label class="pf-dlbl"><span data-i18n="To">To</span><input id="plTo" class="pf-in" type="date"></label>
+    </div>
+    <div class="pf-presets">
+      <button class="chip" onclick="Portfolio.plPreset('ytd')">YTD</button>
+      <button class="chip" onclick="Portfolio.plPreset('lastyear')" data-i18n="Last yr">Last yr</button>
+      <button class="chip" onclick="Portfolio.plPreset('30d')">30d</button>
+      <button class="chip" onclick="Portfolio.plPreset('all')" data-i18n="All">All</button>
+    </div>
+    <button class="btn btn-neon" id="plGenBtn" style="margin-top:10px" onclick="Portfolio.plGenerate()" data-i18n="Generate report">Generate report</button>
+    <p class="note" id="plNote" style="display:none;margin-top:8px"></p>
+    <div id="plResult" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h3 data-i18n="Positions">Positions</h3>
+    <div id="pfPositions"><p class="note" data-i18n="Connect or view a wallet to see your portfolio.">Connect or view a wallet to see your portfolio.</p></div>
+  </div>
+
+  <div class="card" id="pfHeatCard">
+    <h3><span data-i18n="Activity">Activity</span> <span style="font-weight:400;font-size:.6em;color:var(--text-dim);letter-spacing:1px" data-i18n="— LAST 12 MONTHS">— LAST 12 MONTHS</span></h3>
+    <div id="pfHeat" class="pf-heat"></div>
+    <div class="pf-heatlegend"><span data-i18n="Less">Less</span><i class="pf-h l0"></i><i class="pf-h l1"></i><i class="pf-h l2"></i><i class="pf-h l3"></i><i class="pf-h l4"></i><span data-i18n="More">More</span></div>
+  </div>
+
+  <div class="card">
+    <h3 data-i18n="Transactions">Transactions</h3>
+    <div class="pf-filters" id="pfFilters">
+      <button class="pf-chip active" data-f="all" onclick="Portfolio.setFilter('all')" data-i18n="All">All</button>
+      <button class="pf-chip" data-f="payment" onclick="Portfolio.setFilter('payment')" data-i18n="Payment">Payment</button>
+      <button class="pf-chip" data-f="offer" onclick="Portfolio.setFilter('offer')" data-i18n="Offer">Offer</button>
+      <button class="pf-chip" data-f="trust" onclick="Portfolio.setFilter('trust')" data-i18n="Trustset">Trustset</button>
+      <button class="pf-chip" data-f="nft" onclick="Portfolio.setFilter('nft')" data-i18n="NFT">NFT</button>
+      <button class="pf-chip" data-f="amm" onclick="Portfolio.setFilter('amm')" data-i18n="AMM">AMM</button>
+    </div>
+    <div id="pfTxList"><p class="note">—</p></div>
+  </div>
 </div>
 
 <div id="pane-amm" class="tabpane">
@@ -1432,7 +1642,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.5.77-xrpman-amm-resilience';
+const APP_VERSION = 'v2.6.0-portfolio-pnl';
 // XRPMan talk-bot face — embedded round avatar shared by the splash greeter, in-app strip, and AI panel.
 const BOT_FACE = 'data:image/jpeg;base64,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';
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.src = BOT_FACE; }); } catch (e) {}
@@ -2385,6 +2595,14 @@ Object.assign(I18N.dict.es, {
   'That’s the update': 'Esa es la actualización',
   'Find it all on the <b>Chart</b> tab. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.': 'Encuéntralo todo en la pestaña <b>Gráfico</b>. Repite esto cuando quieras desde <b>☰</b>. Ahora ve a moverte, Comandante.'
 });
+Object.assign(I18N.dict.fr, {"Tracked Wallets": "Portefeuilles suivis", "watch-only": "lecture seule", "Add any XRPL address to fold its holdings into your combined total — by address, no seed. Nothing here can sign or move funds.": "Ajoutez n'importe quelle adresse XRPL pour intégrer ses avoirs à votre total combiné — par adresse, sans seed. Rien ici ne peut signer ni déplacer des fonds.", "＋ Add": "＋ Ajouter", "Export total for taxes": "Exporter le total pour les impôts", "No tracked wallets yet.": "Aucun portefeuille suivi pour l'instant.", "PnL · cost basis · tax export": "PnL · prix de revient · export fiscal", "tracked": "suivis", "Combined": "Combiné", "Connected": "Connecté", "Tracking": "Suivi de", "Removed": "Retiré", "unfunded": "non financé", "Rename": "Renommer", "Remove": "Retirer", "Label for": "Étiquette pour", "Exported": "Exporté", "Export failed": "Échec de l'export", "View this wallet (watch-only)": "Voir ce portefeuille (lecture seule)", "Enter a valid r-address (starts with r).": "Saisissez une adresse r valide (commence par r).", "That’s your connected wallet — already in the total.": "C'est votre portefeuille connecté — déjà dans le total.", "Already tracking that wallet.": "Ce portefeuille est déjà suivi.", "Tracking limit reached (25 wallets).": "Limite atteinte (25 portefeuilles).", "Nothing to export yet — connect or add a wallet.": "Rien à exporter — connectez ou ajoutez un portefeuille.", "Could not open print — try CSV/TXT": "Impression impossible — essayez CSV/TXT"});
+Object.assign(I18N.dict.es, {"Tracked Wallets": "Carteras seguidas", "watch-only": "solo lectura", "Add any XRPL address to fold its holdings into your combined total — by address, no seed. Nothing here can sign or move funds.": "Añade cualquier dirección XRPL para sumar sus tenencias a tu total combinado — por dirección, sin seed. Nada aquí puede firmar ni mover fondos.", "＋ Add": "＋ Añadir", "Export total for taxes": "Exportar total para impuestos", "No tracked wallets yet.": "Aún no hay carteras seguidas.", "PnL · cost basis · tax export": "PnL · coste base · exportación fiscal", "tracked": "seguidas", "Combined": "Combinado", "Connected": "Conectada", "Tracking": "Siguiendo", "Removed": "Eliminada", "unfunded": "sin fondos", "Rename": "Renombrar", "Remove": "Eliminar", "Label for": "Etiqueta para", "Exported": "Exportado", "Export failed": "Error al exportar", "View this wallet (watch-only)": "Ver esta cartera (solo lectura)", "Enter a valid r-address (starts with r).": "Introduce una dirección r válida (empieza por r).", "That’s your connected wallet — already in the total.": "Esa es tu cartera conectada — ya está en el total.", "Already tracking that wallet.": "Ya estás siguiendo esa cartera.", "Tracking limit reached (25 wallets).": "Límite alcanzado (25 carteras).", "Nothing to export yet — connect or add a wallet.": "Nada que exportar — conecta o añade una cartera.", "Could not open print — try CSV/TXT": "No se pudo imprimir — prueba CSV/TXT"});
+Object.assign(I18N.dict.fr, {"r… wallet address": "r… adresse du portefeuille", "Label (optional)": "Libellé (facultatif)"});
+Object.assign(I18N.dict.es, {"r… wallet address": "r… dirección de la cartera", "Label (optional)": "Etiqueta (opcional)"});
+Object.assign(I18N.dict.fr, {"Wallet Transactions & P&L": "Transactions & P&L du portefeuille", "Pick a wallet and a date range for realized & unrealized P&L per token, then export a full transaction report (CSV/PDF) for taxes.": "Choisissez un portefeuille et une plage de dates pour le P&L réalisé et latent par jeton, puis exportez un rapport complet des transactions (CSV/PDF) pour les impôts.", "Wallet address (blank = connected)": "Adresse du portefeuille (vide = connecté)", "From": "Du", "To": "Au", "Last yr": "An dernier", "All": "Tout", "Generate report": "Générer le rapport", "Scanning…": "Analyse…", "txns": "txns", "Realized": "Réalisé", "Unrealized": "Latent", "Grand total P&L": "P&L total", "partial (deep history)": "partiel (historique profond)", "start": "début", "No trades found for that wallet and range.": "Aucune transaction trouvée pour ce portefeuille et cette période.", "Connect or enter a wallet address first.": "Connectez ou saisissez d'abord une adresse.", "Report failed — try again": "Échec du rapport — réessayez", "Generate a report first.": "Générez d'abord un rapport.", "Could not open print — try CSV": "Impression impossible — essayez CSV", "PnL · cost basis · transactions & tax": "PnL · prix de revient · transactions & impôts"});
+Object.assign(I18N.dict.es, {"Wallet Transactions & P&L": "Transacciones y P&L de la cartera", "Pick a wallet and a date range for realized & unrealized P&L per token, then export a full transaction report (CSV/PDF) for taxes.": "Elige una cartera y un rango de fechas para el P&L realizado y no realizado por token, y exporta un informe completo de transacciones (CSV/PDF) para impuestos.", "Wallet address (blank = connected)": "Dirección de cartera (vacío = conectada)", "From": "Desde", "To": "Hasta", "Last yr": "Año ant.", "All": "Todo", "Generate report": "Generar informe", "Scanning…": "Escaneando…", "txns": "txns", "Realized": "Realizado", "Unrealized": "No realizado", "Grand total P&L": "P&L total", "partial (deep history)": "parcial (historial profundo)", "start": "inicio", "No trades found for that wallet and range.": "No se encontraron operaciones para esa cartera y rango.", "Connect or enter a wallet address first.": "Conecta o introduce primero una dirección.", "Report failed — try again": "Fallo del informe — inténtalo de nuevo", "Generate a report first.": "Genera primero un informe.", "Could not open print — try CSV": "No se pudo imprimir — prueba CSV", "PnL · cost basis · transactions & tax": "PnL · coste base · transacciones e impuestos"});
+Object.assign(I18N.dict.fr, {"Buy": "Achat", "Sell": "Vente", "No transactions in range (held from before).": "Aucune transaction dans la période (détenu auparavant).", "Earliest buys are beyond scan depth — realized may be overstated": "Les premiers achats dépassent la profondeur d'analyse — le réalisé peut être surestimé"});
+Object.assign(I18N.dict.es, {"Buy": "Compra", "Sell": "Venta", "No transactions in range (held from before).": "Sin transacciones en el rango (tenido de antes).", "Earliest buys are beyond scan depth — realized may be overstated": "Las primeras compras superan la profundidad de escaneo — el realizado puede estar sobreestimado"});
 function toast(msg, type = 'ok', ms = 2600) {
   try { msg = I18N.t(msg); } catch {}   // translate known static messages (untranslated → English)
   let wrap = document.getElementById('toastWrap');
@@ -3645,6 +3863,7 @@ const App = {
     if (tab === 'info') Info.render();
     if (tab === 'tx') Tx.render();
     if (tab === 'amm') Pools.render();
+    if (tab === 'portfolio') Portfolio.render();
     if (tab === 'wallet') { Wallet.render(); try { PWA.refreshUI(); } catch {} }
   },
   // Live XRP/USD — drives the always-visible header chip AND the chart's USD pair (Chart._xrpUsd).
@@ -9355,6 +9574,7 @@ const Alerts = {
 const Portfolio = {
   _busy: false,
   fmtXRP(v) { return (v >= 1000 ? fmt(v, 2) : fmt(v, 4)) + ' XRP'; },
+  reset() { const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
   // Run async work with a small concurrency cap (instead of one big Promise.all burst) so valuing a wallet
   // with many tokens doesn't hammer the price API all at once and trip its rate limit (429).
   async _mapLimit(arr, limit, fn) {
@@ -9365,15 +9585,20 @@ const Portfolio = {
     await Promise.all(workers);
     return out;
   },
-  reset() { const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
 
+  // Value the wallet from a fresh account_lines snapshot: render per-asset XRP values into the
+  // holdings rows and the big total at the top of the Balances card.
   async update(lines) {
+    this._lines = lines;   // cache for an instant Portfolio-screen snapshot (no re-fetch)
+    if (App.tab === 'portfolio') { try { await this._snapshot(Wallet.addr, lines); } catch {} }
     if (this._busy) return; this._busy = true;
     const el = $('portfolioTotal');
     try {
       const xrp = Number(Wallet._xrpBal) || 0;
       const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
 
+      // token holdings, priced with a small concurrency cap (cached so repeated refreshes are cheap) — a
+      // gentle 4-at-a-time fan-out instead of one big burst, so the price API doesn't rate-limit us (429)
       const valued = await this._mapLimit(held, 4, async l => {
         let price = null;
         try { price = await this._priceXRP(l.currency, l.account); } catch {}
@@ -9382,10 +9607,12 @@ const Portfolio = {
       });
       const tokenVal = valued.reduce((s, t) => s + (t.value || 0), 0);
 
+      // LP positions valued via amm_info (XRP side × 2 × ownership share). Best-effort per line.
       let lpVal = 0;
       const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
       for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
 
+      // re-render holdings WITH their XRP values now that prices are in (value-sorted)
       const hl = $('holdingsList');
       if (hl && valued.length) {
         hl.innerHTML = valued
@@ -9399,10 +9626,9 @@ const Portfolio = {
     } finally { this._busy = false; }
   },
 
-  // XRP price for a held token. The on-ledger AMM pool is the source of truth (the same source the header
-  // & chart use — works for any AMM-traded token, even ones xrpl.to doesn't index such as $XRPMAN / CORN);
-  // xrpl.to `exch` is only a fallback. Cached ~45s, and only a REAL price is cached so a transient miss
-  // retries on the next refresh instead of showing "no value" for 45s.
+  // XRP price for a held token. The on-ledger AMM pool is the source of truth (the same source the
+  // header & chart use — works for any AMM-traded token); xrpl.to `exch` is only a fallback. Cached
+  // ~45s so repeated balance refreshes don't re-hit the ledger for every asset.
   _pc: {},
   async _priceXRP(currency, issuer) {
     const key = issuer + '_' + curCode(currency);
@@ -9418,10 +9644,11 @@ const Portfolio = {
       }
     } catch {}
     if (price == null) { try { price = await MarketData.tokenPriceXRP(currency, issuer); } catch {} }
-    if (price > 0) this._pc[key] = { p: price, ts: now() };
+    if (price > 0) this._pc[key] = { p: price, ts: now() };   // cache only a real price — a transient miss retries next refresh instead of showing "no value" for 45s
     return price;
   },
 
+  // XRP value of one LP trustline = ownership share × (XRP reserve × 2). XRP-paired pools only.
   async _lpValue(lpLine) {
     const r = await XRPL.req({ command: 'amm_info', amm_account: lpLine.account });
     const amm = r && r.result && r.result.amm; if (!amm) return 0;
@@ -9431,6 +9658,608 @@ const Portfolio = {
     if (!xrpSide) return 0;
     const share = Number(lpLine.balance) / supply;
     return share * (Number(xrpSide) / 1e6) * 2;
+  },
+
+  // ══════════════════ FULL PORTFOLIO SCREEN — holdings · cost basis · PnL · activity · history ══════════════════
+  _txRaw: null, _txAddr: null, _txFilter: 'all', _scanning: false, _exhausted: false, _positions: null,
+  _lines: null, _total: 0, _lpVal: 0, _totalPnl: null, _totalCost: 0,
+  _esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
+  _rippleMs(d) { return d == null ? 0 : (d + 946684800) * 1000; },
+  _px(v) { return v == null ? '—' : (v >= 1 ? fmt(v, 4) : fmt(v, 8)) + ' XRP'; },
+  _ago(ts) {
+    if (!ts) return '';
+    const days = Math.max(0, Math.floor((now() - ts) / 86400000));
+    if (days < 1) return t('today');
+    if (days < 31) return days + t('d');
+    const mo = Math.floor(days / 30.44);
+    if (mo < 12) return mo + t('mo');
+    const y = Math.floor(mo / 12), m = mo % 12; return y + t('y') + (m ? ' ' + m + t('mo') : '');
+  },
+
+  // Entry point (App.go('portfolio')): INSTANT snapshot from account_lines, then a background account_tx
+  // scan fills cost basis / PnL / "held since", the 12-month activity heatmap, and the filterable history.
+  render(force) {
+    const addr = Wallet.addr;
+    this.renderTracked();                         // paint the tracked-wallet list right away (cached values)
+    if (!addr) {
+      this._empty();
+      if (this.tracked().length) this._refreshTracked(); else this._applyGrandTotal();
+      return;
+    }
+    (async () => {
+      let lines = this._lines;
+      if (!lines) { try { lines = (await Data.account(addr)).lines || []; } catch { lines = []; } this._lines = lines; }
+      await this._snapshot(addr, lines);
+      if (this.tracked().length) this._refreshTracked(); else this._applyGrandTotal();
+      if (force || this._txAddr !== addr || !this._txRaw) { this._txAddr = addr; this._scan(addr); }
+      else { this._renderHeat(); this._renderTxList(); }
+    })();
+  },
+  // ══════════════════ TRACKED WALLETS (watch-only) + TAX EXPORT — v1.10.87 ══════════════════
+  // Track extra wallets by ADDRESS only — never a seed, never a signing wallet. Persisted locally.
+  // Each is valued read-only (XRP + tokens + LP) and summed with your connected wallet into a
+  // combined total, and every holding is exportable to CSV / TXT / printable-PDF for taxes.
+  _wKey: 'pfTrackedWallets',
+  _twVals: {},
+  _isAddr(a) { return /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(String(a == null ? '' : a).trim()); },
+  tracked() { try { const a = lsGet(this._wKey, []); return Array.isArray(a) ? a.filter(w => w && this._isAddr(w.addr)) : []; } catch { return []; } },
+  _saveTracked(a) { try { lsSet(this._wKey, a); } catch (e) {} },
+  addWallet() {
+    const inEl = $('pfAddAddr'), lbEl = $('pfAddLabel');
+    const addr = (inEl && inEl.value || '').trim();
+    const label = (lbEl && lbEl.value || '').trim().slice(0, 40);
+    if (!this._isAddr(addr)) { toast(t('Enter a valid r-address (starts with r).'), 'err'); return; }
+    if (addr === Wallet.addr) { toast(t('That’s your connected wallet — already in the total.'), 'work', 3500); return; }
+    const list = this.tracked();
+    if (list.some(w => w.addr === addr)) { toast(t('Already tracking that wallet.'), 'work'); return; }
+    if (list.length >= 25) { toast(t('Tracking limit reached (25 wallets).'), 'work'); return; }
+    list.push({ addr, label }); this._saveTracked(list);
+    if (inEl) inEl.value = ''; if (lbEl) lbEl.value = '';
+    toast(t('Tracking') + ' ' + short(addr) + ' · ' + t('watch-only'), 'ok');
+    this.renderTracked(); this._refreshTracked(addr);
+  },
+  removeWallet(addr) {
+    this._saveTracked(this.tracked().filter(w => w.addr !== addr));
+    if (this._twVals) delete this._twVals[addr];
+    toast(t('Removed') + ' ' + short(addr), 'ok', 1500);
+    this.renderTracked(); this._applyGrandTotal();
+  },
+  relabel(addr) {
+    const w = this.tracked().find(x => x.addr === addr); if (!w) return;
+    let v; try { v = prompt(t('Label for') + ' ' + short(addr), w.label || ''); } catch (e) { return; }
+    if (v == null) return;
+    const list = this.tracked().map(x => x.addr === addr ? { addr: x.addr, label: String(v).trim().slice(0, 40) } : x);
+    this._saveTracked(list); this.renderTracked();
+  },
+  // Read-only valuation of ONE address: XRP balance + token holdings (in XRP) + LP. Reuses the price cache.
+  async _valueAddr(addr) {
+    const out = { addr, xrp: 0, tokens: [], lp: 0, total: 0, error: null };
+    let acct; try { acct = await Data.account(addr); } catch (e) { out.error = 'net'; return out; }
+    if (acct.unfunded) { out.error = 'unfunded'; return out; }
+    if (acct.partial || acct.infoError) out.error = 'partial';   // a leg failed transiently → total is an undercount; flag for retry, don't present a wrong 0
+    out.xrp = (acct.info && acct.info.Balance != null) ? Number(acct.info.Balance) / 1e6 : 0;
+    const held = (acct.lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
+    out.tokens = await this._mapLimit(held, 4, async l => {
+      let price = null; try { price = await this._priceXRP(l.currency, l.account); } catch {}
+      const bal = Number(l.balance);
+      return { currency: l.currency, issuer: l.account, code: curCode(l.currency), ticker: curDisplay(l.currency), balance: bal, price, value: price != null ? price * bal : null };
+    });
+    const lpLines = (acct.lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
+    for (const lp of lpLines) { try { out.lp += await this._lpValue(lp); } catch {} }
+    out.total = out.xrp + out.tokens.reduce((s, tk) => s + (tk.value || 0), 0) + out.lp;
+    return out;
+  },
+  // The connected wallet is valued as the PRIMARY portfolio — never ALSO count it as a tracked wallet
+  // (persist it in the list either way, so it reappears the moment that wallet is disconnected again).
+  _trackedActive() { const me = Wallet.addr; return this.tracked().filter(w => w.addr !== me); },
+  // value all tracked wallets (or just one), gently, then re-render + fold into the combined total
+  async _refreshTracked(onlyAddr) {
+    const list = this._trackedActive();
+    if (!list.length) { this.renderTracked(); this._applyGrandTotal(); return; }
+    const todo = onlyAddr ? list.filter(w => w.addr === onlyAddr) : list;
+    await this._mapLimit(todo, 3, async w => {
+      let r; try { r = await this._valueAddr(w.addr); } catch (e) { r = { addr: w.addr, xrp: 0, tokens: [], lp: 0, total: 0, error: 'net' }; }
+      if (r.error === 'partial') { await new Promise(res => setTimeout(res, 700)); try { const r2 = await this._valueAddr(w.addr); if (!r2.error) r = r2; } catch (e) {} }   // one gentle retry on a transient leg failure
+      this._twVals[w.addr] = r;
+    });
+    this.renderTracked(); this._applyGrandTotal();
+  },
+  _trackedTotal() { return this._trackedActive().reduce((s, w) => { const v = this._twVals[w.addr]; return s + (v && !v.error ? v.total : 0); }, 0); },
+  _applyGrandTotal() {
+    const el = $('pfGrandLine'); if (!el) return;
+    const list = this._trackedActive();
+    if (!list.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+    const primary = Wallet.addr ? (Number(this._total) || 0) : 0;
+    const grand = primary + this._trackedTotal();
+    const xu = (typeof Chart !== 'undefined' && Chart._xrpUsd) || 0;
+    const usd = xu ? ' · ~$' + fmt(grand * xu, 2) : '';
+    el.style.display = '';
+    el.innerHTML = '<span>＋ ' + list.length + ' ' + t('tracked') + '</span><span><b>' + t('Combined') + ':</b> ' + this.fmtXRP(grand) + usd + '</span>';
+  },
+  renderTracked() {
+    const box = $('pfTrackedList'); if (!box) return;
+    const list = this._trackedActive();
+    if (!list.length) { box.innerHTML = '<p class="note" style="margin:0">' + t('No tracked wallets yet.') + '</p>'; return; }
+    box.innerHTML = list.map(w => {
+      const v = this._twVals[w.addr];
+      const val = v ? (v.error === 'unfunded' ? t('unfunded') : v.error === 'partial' ? '↻' : v.error ? '…' : this.fmtXRP(v.total)) : '…';
+      const name = this._esc(w.label || short(w.addr));
+      return '<div class="pf-tw">' +
+        '<div class="pf-tw-main" onclick="viewWallet(\'' + w.addr + '\')" title="' + t('View this wallet (watch-only)') + '">' +
+          '<div class="pf-tw-name">' + name + '</div>' +
+          '<div class="pf-tw-addr">' + short(w.addr) + '</div>' +
+        '</div>' +
+        '<div class="pf-tw-val">' + val + '</div>' +
+        '<button class="pf-tw-btn" title="' + t('Rename') + '" onclick="event.stopPropagation();Portfolio.relabel(\'' + w.addr + '\')">✎</button>' +
+        '<button class="pf-tw-btn danger" title="' + t('Remove') + '" onclick="event.stopPropagation();Portfolio.removeWallet(\'' + w.addr + '\')">🗑</button>' +
+      '</div>';
+    }).join('');
+  },
+  // ── Tax / accounting export — every holding across connected + tracked wallets, valued in XRP & USD ──
+  _taxRows() {
+    const rows = [];
+    const pushWallet = (label, addr, xrp, tokens, lp) => {
+      if (xrp > 0) rows.push({ wallet: label, addr, asset: 'XRP', issuer: '', balance: xrp, priceXrp: 1, valueXrp: xrp });
+      (tokens || []).forEach(tk => { if (tk.balance > 0) rows.push({ wallet: label, addr, asset: tk.ticker, issuer: tk.issuer, balance: tk.balance, priceXrp: tk.price, valueXrp: tk.value }); });
+      if (lp > 0) rows.push({ wallet: label, addr, asset: 'LP positions', issuer: '', balance: '', priceXrp: '', valueXrp: lp });
+    };
+    if (Wallet.addr) pushWallet(t('Connected'), Wallet.addr, Number(Wallet._xrpBal) || 0, this._positions || [], this._lpVal || 0);
+    this._trackedActive().forEach(w => { const v = this._twVals[w.addr]; if (v && !v.error) pushWallet(w.label || short(w.addr), w.addr, v.xrp, v.tokens, v.lp); });
+    return rows;
+  },
+  exportTax(kind) {
+    const rows = this._taxRows();
+    if (!rows.length) { toast(t('Nothing to export yet — connect or add a wallet.'), 'work', 3500); return; }
+    const grand = rows.reduce((s, r) => s + (Number(r.valueXrp) || 0), 0);
+    const xu = (typeof Chart !== 'undefined' && Chart._xrpUsd) || 0;
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+    if (kind === 'csv') return this._dl(this._taxCsv(rows, grand, xu, stamp), 'text/csv', 'csv');
+    if (kind === 'txt') return this._dl(this._taxTxt(rows, grand, xu, stamp), 'text/plain', 'txt');
+    if (kind === 'pdf') return this._taxPrint(rows, grand, xu, stamp);
+  },
+  _dl(text, mime, ext) {
+    try {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: mime + ';charset=utf-8' }));
+      a.download = (CONFIG.brand || 'Terminal') + '-portfolio-' + new Date().toISOString().slice(0, 10) + '.' + ext;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
+      toast(t('Exported') + ' ' + ext.toUpperCase(), 'ok');
+    } catch (e) { toast(t('Export failed'), 'err'); }
+  },
+  _csvCell(v) { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; },
+  _n6(v) { return (v == null || v === '' || isNaN(v)) ? '' : Number(v).toFixed(6); },
+  _taxCsv(rows, grand, xu, stamp) {
+    const head = ['Wallet', 'Address', 'Asset', 'Issuer', 'Balance', 'Price (XRP)', 'Value (XRP)', 'Value (USD)'];
+    const out = [head.join(',')];
+    rows.forEach(r => {
+      const usd = (xu && Number(r.valueXrp)) ? (Number(r.valueXrp) * xu).toFixed(2) : '';
+      out.push([r.wallet, r.addr, r.asset, r.issuer, this._n6(r.balance) || r.balance, this._n6(r.priceXrp), this._n6(r.valueXrp), usd].map(c => this._csvCell(c)).join(','));
+    });
+    out.push('');
+    out.push(['TOTAL', '', '', '', '', '', grand.toFixed(6), xu ? (grand * xu).toFixed(2) : ''].map(c => this._csvCell(c)).join(','));
+    out.push('');
+    out.push(this._csvCell('Generated ' + stamp + ' · ' + (CONFIG.brand || '') + ' Terminal ' + APP_VERSION + (xu ? ' · XRP/USD ' + xu : '') + ' · snapshot at current market, not tax advice'));
+    return out.join('\r\n');
+  },
+  _taxTxt(rows, grand, xu, stamp) {
+    let s = (CONFIG.brand || '') + ' TERMINAL — PORTFOLIO / TAX SUMMARY\n';
+    s += 'Generated: ' + stamp + '\n' + (xu ? 'XRP/USD rate: ' + xu + '\n' : '') + 'Version: ' + APP_VERSION + '\n';
+    s += '\nNOTE: A holdings snapshot valued at the current market — NOT tax advice. Verify with your accountant.\n';
+    s += '\n' + '='.repeat(54) + '\n';
+    let curA = null;
+    rows.forEach(r => {
+      if (r.addr !== curA) { curA = r.addr; s += '\n' + r.wallet + '  (' + r.addr + ')\n'; }
+      const v = Number(r.valueXrp);
+      const usd = (xu && v) ? '  (~$' + (v * xu).toFixed(2) + ')' : '';
+      const valStr = (r.valueXrp !== '' && r.valueXrp != null) ? v.toFixed(6) + ' XRP' + usd : '';
+      s += '  ' + String(r.asset).padEnd(14) + ' ' + String(this._n6(r.balance) || r.balance).padEnd(20) + valStr + '\n';
+    });
+    s += '\n' + '='.repeat(54) + '\n';
+    s += 'COMBINED TOTAL: ' + grand.toFixed(6) + ' XRP' + (xu ? '  (~$' + (grand * xu).toFixed(2) + ')' : '') + '\n';
+    return s;
+  },
+  _taxPrint(rows, grand, xu, stamp) {
+    let host = $('pfPrintArea');
+    if (!host) { host = document.createElement('div'); host.id = 'pfPrintArea'; host.className = 'pf-print'; document.body.appendChild(host); }
+    const cell = (v, num) => '<td' + (num ? ' class="num"' : '') + '>' + this._esc(v) + '</td>';
+    let body = '', curA = null;
+    rows.forEach(r => {
+      if (r.addr !== curA) { curA = r.addr; body += '<tr class="wsep"><td colspan="5">' + this._esc(r.wallet) + ' — ' + this._esc(r.addr) + '</td></tr>'; }
+      const v = Number(r.valueXrp);
+      const usd = (xu && v) ? '$' + (v * xu).toFixed(2) : '';
+      body += '<tr>' + cell(r.asset) + cell(this._n6(r.balance) || r.balance, true) + cell(this._n6(r.priceXrp), true) + cell((r.valueXrp !== '' && r.valueXrp != null) ? v.toFixed(6) : '', true) + cell(usd, true) + '</tr>';
+    });
+    body += '<tr class="grand"><td>COMBINED TOTAL</td><td class="num"></td><td class="num"></td><td class="num">' + grand.toFixed(6) + ' XRP</td><td class="num">' + (xu ? '$' + (grand * xu).toFixed(2) : '') + '</td></tr>';
+    host.innerHTML =
+      '<h1>' + this._esc(CONFIG.brand || 'Terminal') + ' — Portfolio / Tax Summary</h1>' +
+      '<p class="pf-print-sub">Generated ' + this._esc(stamp) + (xu ? ' · XRP/USD ' + xu : '') + ' · ' + this._esc(APP_VERSION) + '</p>' +
+      '<table><thead><tr><th>Asset</th><th class="num">Balance</th><th class="num">Price (XRP)</th><th class="num">Value (XRP)</th><th class="num">Value (USD)</th></tr></thead><tbody>' + body + '</tbody></table>' +
+      '<p class="pf-print-note">A holdings snapshot valued at the current market — not tax advice. Verify with your accountant. Use your browser’s “Save as PDF”.</p>';
+    try { window.print(); } catch (e) { toast(t('Could not open print — try CSV/TXT'), 'err'); }
+  },
+  // ══════════════ WALLET TRANSACTIONS & P&L — date-range report (realized + unrealized) ══════════════
+  // Reuses the on-ledger trade parser (_walletTrades) + price cache. Windowed realized P&L attributes each
+  // sell's gain to WHEN it happened, using average cost accumulated from ALL prior buys (even before the
+  // window); unrealized is on whatever's still held, at the current price. Read-only; works for any address.
+  _plReport: null, _plBusy: false,
+  _plWallet() { const el = $('plAddr'); const v = (el && el.value || '').trim(); if (v) return this._isAddr(v) ? v : '__bad__'; return Wallet.addr || null; },
+  _plRange() {
+    const f = $('plFrom'), tEl = $('plTo');
+    let fromMs = (f && f.value) ? Date.parse(f.value + 'T00:00:00Z') : 0;
+    let toMs = (tEl && tEl.value) ? Date.parse(tEl.value + 'T23:59:59Z') : now();
+    if (isNaN(fromMs)) fromMs = 0; if (isNaN(toMs)) toMs = now();
+    return { fromMs, toMs };
+  },
+  plPreset(kind) {
+    const iso = ms => new Date(ms).toISOString().slice(0, 10);
+    const y = new Date().getUTCFullYear();
+    const set = (fromV, toV) => { const f = $('plFrom'), tEl = $('plTo'); if (f) f.value = fromV; if (tEl) tEl.value = toV; };
+    if (kind === 'ytd') set(y + '-01-01', iso(now()));
+    else if (kind === 'lastyear') set((y - 1) + '-01-01', (y - 1) + '-12-31');
+    else if (kind === '30d') set(iso(now() - 30 * 86400000), iso(now()));
+    else if (kind === 'all') set('', iso(now()));
+  },
+  // page account_tx for ANY address (read-only) — like _scan but not tied to the connected wallet
+  async _scanTxFor(addr, note) {
+    const all = []; let marker = null, pages = 0; const MAXP = 30;   // user-triggered report → scan deeper (~6000 tx) for cost basis
+    do {
+      const req = { command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false };
+      if (marker) req.marker = marker;
+      let r; try { r = await XRPL.req(req); } catch (e) { break; }
+      const txs = (r && r.result && r.result.transactions) || [];
+      all.push(...txs); marker = (r && r.result && r.result.marker) || null; pages++;
+      if (note) note.textContent = t('Scanning…') + ' ' + all.length;
+    } while (marker && pages < MAXP);
+    return { raw: all, exhausted: !marker };
+  },
+  // every token (code+issuer) the wallet traded with an XRP leg — includes tokens fully sold (realized-only)
+  _allTradedTokens(raw, addr) {
+    const seen = {};
+    for (const e of (raw || [])) {
+      const meta = e.meta, tx = e.tx || e.tx_json || e;
+      if (!meta || typeof meta !== 'object') continue;
+      const tt = tx.TransactionType; if (tt !== 'Payment' && tt !== 'OfferCreate') continue;
+      for (const n of (meta.AffectedNodes || [])) {
+        const node = n.ModifiedNode || n.CreatedNode || n.DeletedNode; if (!node || node.LedgerEntryType !== 'RippleState') continue;
+        const ff = node.FinalFields || node.NewFields || {}; const bal = ff.Balance;
+        if (!bal || !bal.currency || isLPCurrency(bal.currency)) continue;
+        const hi = ff.HighLimit && ff.HighLimit.issuer, lo = ff.LowLimit && ff.LowLimit.issuer;
+        if (hi !== addr && lo !== addr) continue;
+        const issuer = (hi === addr) ? lo : hi; if (!issuer) continue;
+        const key = bal.currency + '|' + issuer;
+        if (!seen[key]) seen[key] = { code: bal.currency, issuer, ticker: curDisplay(bal.currency) };
+      }
+    }
+    return Object.values(seen);
+  },
+  async plGenerate() {
+    if (this._plBusy) return;
+    const addr = this._plWallet();
+    if (addr === '__bad__') { toast(t('Enter a valid r-address (starts with r).'), 'err'); return; }
+    if (!addr) { toast(t('Connect or enter a wallet address first.'), 'work', 3500); return; }
+    this._plBusy = true;
+    const note = $('plNote'); if (note) { note.style.display = ''; note.textContent = t('Scanning…'); }
+    const btn = $('plGenBtn'); if (btn) btn.disabled = true;
+    const res = $('plResult'); if (res) res.innerHTML = '';
+    try {
+      const scan = await this._scanTxFor(addr, note);
+      const raw = scan.raw, exhausted = scan.exhausted;
+      const rng = this._plRange(), fromMs = rng.fromMs, toMs = rng.toMs;
+      const xu = (typeof Chart !== 'undefined' && Chart._xrpUsd) || 0;
+      // Real current balances (account_lines) so UNREALIZED uses the actual held amount, not a trade-derived
+      // qty that a capped scan can undercount. Cost basis still comes from the (possibly partial) trade history.
+      const balMap = {}; try { const acct = await Data.account(addr); (acct.lines || []).forEach(l => { if (Number(l.balance) > 0 && !isLPCurrency(l.currency)) balMap[l.currency + '|' + l.account] = Number(l.balance); }); } catch (e) {}
+      const rows = [];
+      for (const tk of this._allTradedTokens(raw, addr)) {
+        const trades = this._walletTrades(raw, addr, tk.code, tk.issuer).sort((a, b) => a.ts - b.ts);
+        let qty = 0, cost = 0, realized = 0, basisMissing = false; const txns = [];
+        for (const tr of trades) {
+          const inR = tr.ts >= fromMs && tr.ts <= toMs;
+          if (tr.side === 'buy') { qty += tr.amountTok; cost += tr.amountXRP; }
+          else {
+            const avg = qty > 0 ? cost / qty : 0, q = Math.min(tr.amountTok, qty);
+            if (tr.amountTok > qty + 1e-9) basisMissing = true;   // sold more than the scan saw us buy → early buys are beyond scan depth; realized here is overstated
+            if (inR) realized += tr.amountXRP - avg * q;
+            qty = Math.max(0, qty - tr.amountTok); cost = Math.max(0, cost - avg * q);
+          }
+          if (inR) txns.push(tr);
+        }
+        const heldReal = balMap[tk.code + '|' + tk.issuer];
+        const held = heldReal != null ? heldReal : qty;   // prefer the real on-ledger balance
+        let price = null; try { price = await this._priceXRP(tk.code, tk.issuer); } catch (e) {}
+        // Unrealized = current market VALUE − the XRP still actually invested (remaining `cost`), NOT
+        // avgNow×held — that would fabricate cost basis for airdropped / transferred / token-swapped units
+        // the XRP history never paid for. Those units correctly carry zero cost (full value = gain).
+        const unreal = (price != null && cost > 1e-9 && held > 1e-9) ? (price * held - cost) : null;
+        if (!txns.length && unreal == null) continue;   // no in-range activity and no computable unrealized → nothing to report
+        rows.push({ ticker: tk.ticker, issuer: tk.issuer, code: tk.code, txns: txns, realized: realized, unrealized: unreal, held: held, avg: (held > 0 ? cost / held : 0), price: price, basisMissing: basisMissing });
+      }
+      rows.sort((a, b) => (Math.abs(b.realized) + Math.abs(b.unrealized || 0)) - (Math.abs(a.realized) + Math.abs(a.unrealized || 0)));
+      this._plReport = { addr: addr, fromMs: fromMs, toMs: toMs, rows: rows, exhausted: exhausted, xu: xu, at: now() };
+      this._renderPlReport();
+    } catch (e) { DBG.warn('P&L report failed: ' + (e && e.message)); toast(t('Report failed — try again'), 'err'); }
+    finally { this._plBusy = false; if (btn) btn.disabled = false; if (note) note.style.display = 'none'; }
+  },
+  _plRangeLabel(rep) { const d = ms => new Date(ms).toISOString().slice(0, 10); return (rep.fromMs ? d(rep.fromMs) : t('start')) + ' → ' + d(rep.toMs); },
+  _plMoney(v, xu) { return v == null ? '—' : (v >= 0 ? '+' : '−') + this.fmtXRP(Math.abs(v)) + (xu ? ' ($' + (Math.abs(v) * xu).toFixed(2) + ')' : ''); },
+  _renderPlReport() {
+    const res = $('plResult'); const rep = this._plReport; if (!res || !rep) return;
+    if (!rep.rows.length) { res.innerHTML = '<p class="note">' + t('No trades found for that wallet and range.') + '</p>'; return; }
+    const xu = rep.xu; let gr = 0, gu = 0, anyU = false;
+    const body = rep.rows.map((r, i) => {
+      gr += r.realized; if (r.unrealized != null) { gu += r.unrealized; anyU = true; }
+      const rc = r.realized >= 0 ? 'up' : 'down', uc = (r.unrealized || 0) >= 0 ? 'up' : 'down';
+      const txDetail = r.txns.length
+        ? r.txns.slice().sort((a, b) => b.ts - a.ts).map(tr => '<div class="pf-tx"><span class="pf-tx-d">' + new Date(tr.ts).toISOString().slice(0, 10) + '</span>' +
+            '<span class="pf-tx-s ' + (tr.side === 'buy' ? 'down' : 'up') + '">' + t(tr.side === 'buy' ? 'Buy' : 'Sell') + '</span>' +
+            '<span class="pf-tx-a">' + fmt(tr.amountTok, 4) + ' ' + this._esc(r.ticker) + '</span>' +
+            '<span class="pf-tx-x">' + this.fmtXRP(tr.amountXRP) + (xu ? ' · $' + (tr.amountXRP * xu).toFixed(2) : '') + '</span></div>').join('')
+        : '<p class="note" style="margin:0 0 0 8px">' + t('No transactions in range (held from before).') + '</p>';
+      return '<div class="pf-pl-item"><div class="pf-pl-row" onclick="Portfolio.plToggle(' + i + ')">' +
+        '<div class="pf-pl-tk"><b>' + this._esc(r.ticker) + '</b><span>' + r.txns.length + ' ' + t('txns') + ' <i class="pf-pl-chev" id="plChev' + i + '">▸</i></span></div>' +
+        '<div class="pf-pl-nums"><span class="' + rc + '">' + t('Realized') + ' ' + this._plMoney(r.realized, xu) + (r.basisMissing ? ' <span title="' + t('Earliest buys are beyond scan depth — realized may be overstated') + '">⚠</span>' : '') + '</span>' +
+        (r.unrealized != null ? '<span class="' + uc + '">' + t('Unrealized') + ' ' + this._plMoney(r.unrealized, xu) + '</span>' : '') + '</div></div>' +
+        '<div class="pf-pl-txns" id="plTx' + i + '" style="display:none">' + txDetail + '</div></div>';
+    }).join('');
+    const total = gr + (anyU ? gu : 0);
+    res.innerHTML = '<div class="pf-pl-head">' + short(rep.addr) + ' · ' + this._plRangeLabel(rep) + (rep.exhausted ? '' : ' · <span class="dim">' + t('partial (deep history)') + '</span>') + '</div>' + body +
+      '<div class="pf-pl-grand"><span>' + t('Grand total P&L') + '</span><b class="' + (total >= 0 ? 'up' : 'down') + '">' + this._plMoney(total, xu) + '</b></div>' +
+      '<div class="pf-export-btns" style="margin-top:10px"><button class="btn btn-ghost" onclick="Portfolio.exportPl(\'csv\')">⬇ CSV</button><button class="btn btn-ghost" onclick="Portfolio.exportPl(\'pdf\')">\U0001f9fe PDF</button></div>';
+  },
+  plToggle(i) {
+    const el = $('plTx' + i), ch = $('plChev' + i); if (!el) return;
+    const open = el.style.display === 'none';
+    el.style.display = open ? '' : 'none';
+    if (ch) ch.textContent = open ? '▾' : '▸';
+  },
+  exportPl(kind) {
+    const rep = this._plReport; if (!rep || !rep.rows.length) { toast(t('Generate a report first.'), 'work'); return; }
+    if (kind === 'csv') return this._dl(this._plCsv(rep), 'text/csv', 'csv');
+    if (kind === 'pdf') return this._plPrint(rep);
+  },
+  // Structured CSV (Ryan): per token → all txns in range → token P&L subtotal → repeat → grand total P&L
+  _plCsv(rep) {
+    const xu = rep.xu, out = []; const usd = v => (xu && v != null) ? (v * xu).toFixed(2) : '';
+    out.push(this._csvCell((CONFIG.brand || '') + ' — Wallet Transactions & P&L'));
+    out.push(this._csvCell('Wallet ' + rep.addr + ' · Range ' + this._plRangeLabel(rep) + ' · Generated ' + new Date(rep.at).toISOString().slice(0, 19).replace('T', ' ') + ' UTC' + (xu ? ' · XRP/USD ' + xu : '')));
+    out.push('');
+    let gr = 0, gu = 0, anyU = false;
+    for (const r of rep.rows) {
+      out.push(this._csvCell('=== ' + r.ticker + ' (' + r.issuer + ') ==='));
+      out.push(['Date (UTC)', 'Side', 'Token amount', 'XRP amount', 'Price (XRP)', 'Value (USD)'].join(','));
+      for (const tr of r.txns) out.push([new Date(tr.ts).toISOString().slice(0, 19).replace('T', ' '), tr.side, this._n6(tr.amountTok), this._n6(tr.amountXRP), this._n6(tr.priceXRP), usd(tr.amountXRP)].map(c => this._csvCell(c)).join(','));
+      out.push(this._csvCell('Realized P&L (' + r.ticker + ', range): ' + r.realized.toFixed(6) + ' XRP' + (xu ? ' ($' + usd(r.realized) + ')' : '') + (r.basisMissing ? '  [WARNING: may be OVERSTATED — earliest buys are beyond scan depth, cost basis incomplete]' : '')));
+      if (r.unrealized != null) out.push(this._csvCell('Unrealized P&L (' + r.ticker + ', held ' + this._n6(r.held) + '): ' + r.unrealized.toFixed(6) + ' XRP' + (xu ? ' ($' + usd(r.unrealized) + ')' : '')));
+      out.push('');
+      gr += r.realized; if (r.unrealized != null) { gu += r.unrealized; anyU = true; }
+    }
+    out.push(this._csvCell('GRAND TOTAL Realized P&L: ' + gr.toFixed(6) + ' XRP' + (xu ? ' ($' + usd(gr) + ')' : '')));
+    if (anyU) out.push(this._csvCell('GRAND TOTAL Unrealized P&L: ' + gu.toFixed(6) + ' XRP' + (xu ? ' ($' + usd(gu) + ')' : '')));
+    out.push(this._csvCell('GRAND TOTAL P&L: ' + (gr + (anyU ? gu : 0)).toFixed(6) + ' XRP' + (xu ? ' ($' + usd(gr + (anyU ? gu : 0)) + ')' : '')));
+    out.push('');
+    out.push(this._csvCell('Average-cost basis, XRP terms, from on-ledger XRP-paired swaps' + (rep.exhausted ? '' : ' — PARTIAL: history exceeds scan depth, so realized on [WARNING] tokens may be OVERSTATED (earliest buys missing)') + '. Token↔token swaps & airdrops carry no XRP cost basis (counted as zero-cost). Snapshot, not tax advice.'));
+    return out.join('\r\n');
+  },
+  _plPrint(rep) {
+    let host = $('pfPrintArea');
+    if (!host) { host = document.createElement('div'); host.id = 'pfPrintArea'; host.className = 'pf-print'; document.body.appendChild(host); }
+    const xu = rep.xu; const usd = v => (xu && v != null) ? '$' + (v * xu).toFixed(2) : '';
+    let gr = 0, gu = 0, anyU = false, sections = '';
+    for (const r of rep.rows) {
+      let trs = '';
+      for (const tr of r.txns) trs += '<tr><td>' + new Date(tr.ts).toISOString().slice(0, 10) + '</td><td>' + tr.side + '</td><td class="num">' + this._n6(tr.amountTok) + '</td><td class="num">' + this._n6(tr.amountXRP) + '</td><td class="num">' + this._n6(tr.priceXRP) + '</td><td class="num">' + usd(tr.amountXRP) + '</td></tr>';
+      sections += '<h2>' + this._esc(r.ticker) + '</h2><div class="pf-print-sub">' + this._esc(r.issuer) + '</div>' +
+        '<table><thead><tr><th>Date</th><th>Side</th><th class="num">Token</th><th class="num">XRP</th><th class="num">Price</th><th class="num">USD</th></tr></thead><tbody>' + trs +
+        '<tr class="grand"><td colspan="3">Realized P&L (range)' + (r.basisMissing ? ' ⚠ may be overstated' : '') + '</td><td class="num" colspan="3">' + r.realized.toFixed(6) + ' XRP ' + usd(r.realized) + '</td></tr>' +
+        (r.unrealized != null ? '<tr class="grand"><td colspan="3">Unrealized P&L (held ' + this._n6(r.held) + ')</td><td class="num" colspan="3">' + r.unrealized.toFixed(6) + ' XRP ' + usd(r.unrealized) + '</td></tr>' : '') +
+        '</tbody></table>';
+      gr += r.realized; if (r.unrealized != null) { gu += r.unrealized; anyU = true; }
+    }
+    const tot = gr + (anyU ? gu : 0);
+    host.innerHTML = '<h1>' + this._esc(CONFIG.brand || 'Terminal') + ' — Wallet Transactions & P&L</h1>' +
+      '<p class="pf-print-sub">' + this._esc(rep.addr) + ' · ' + this._esc(this._plRangeLabel(rep)) + (xu ? ' · XRP/USD ' + xu : '') + (rep.exhausted ? '' : ' · PARTIAL (deep history)') + '</p>' + sections +
+      '<table><tbody><tr class="grand"><td>GRAND TOTAL Realized</td><td class="num">' + gr.toFixed(6) + ' XRP ' + usd(gr) + '</td></tr>' +
+      (anyU ? '<tr class="grand"><td>GRAND TOTAL Unrealized</td><td class="num">' + gu.toFixed(6) + ' XRP ' + usd(gu) + '</td></tr>' : '') +
+      '<tr class="grand"><td>GRAND TOTAL P&L</td><td class="num">' + tot.toFixed(6) + ' XRP ' + usd(tot) + '</td></tr></tbody></table>' +
+      '<p class="pf-print-note">Average-cost, XRP terms, from on-ledger swaps. Snapshot — not tax advice.</p>';
+    try { window.print(); } catch (e) { toast(t('Could not open print — try CSV'), 'err'); }
+  },
+  _empty() {
+    const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+    set('pfTotalXRP', '—'); set('pfTotalUSD', '');
+    const pe = $('pfTotalPnl'); if (pe) { pe.textContent = ''; pe.className = 'pf-total-pnl'; }
+    const p = $('pfPositions'); if (p) p.innerHTML = '<p class="note">' + t('Connect or view a wallet to see your portfolio.') + '</p>';
+    ['pfHeat', 'pfTxList', 'pfAlloc'].forEach(id => { const e = $(id); if (e) e.innerHTML = ''; });
+    const n = $('pfScanNote'); if (n) n.style.display = 'none';
+  },
+
+  // value every held token in XRP (cached, 4-at-a-time) → position rows + header + allocation bar
+  async _snapshot(addr, lines) {
+    const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
+    const valued = await this._mapLimit(held, 4, async l => {
+      let price = null; try { price = await this._priceXRP(l.currency, l.account); } catch {}
+      const bal = Number(l.balance);
+      return { currency: l.currency, issuer: l.account, code: curCode(l.currency), ticker: curDisplay(l.currency),
+               balance: bal, price, value: price != null ? price * bal : null, cb: null };
+    });
+    let lpVal = 0; const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
+    for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+    valued.sort((a, b) => (b.value || 0) - (a.value || 0) || b.balance - a.balance);
+    if (this._positions) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot
+    this._positions = valued; this._lpVal = lpVal;
+    this._total = (Number(Wallet._xrpBal) || 0) + valued.reduce((s, p) => s + (p.value || 0), 0) + lpVal;
+    this._recomputeTotals(); this._renderHeader(); this._renderPositions(); this._applyGrandTotal();
+  },
+  _recomputeTotals() {
+    let pnl = 0, cost = 0, any = false;
+    for (const p of (this._positions || [])) if (p.cb && p.cb.avg > 0 && p.price != null) { pnl += (p.price - p.cb.avg) * p.balance; cost += p.cb.avg * p.balance; any = true; }
+    this._totalPnl = any ? pnl : null; this._totalCost = cost;
+  },
+  _renderHeader() {
+    const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+    const total = this._total || 0, usd = Chart._xrpUsd ? total * Chart._xrpUsd : null;
+    set('pfTotalXRP', this.fmtXRP(total));
+    set('pfTotalUSD', usd != null ? '≈ $' + fmt(usd, 2) : '');
+    const pe = $('pfTotalPnl');
+    if (pe) {
+      if (this._totalPnl == null) { pe.textContent = ''; pe.className = 'pf-total-pnl'; }
+      else { const pct = this._totalCost > 0 ? this._totalPnl / this._totalCost * 100 : 0, up = this._totalPnl >= 0;
+        pe.textContent = (up ? '▲ +' : '▼ −') + this.fmtXRP(Math.abs(this._totalPnl)) + '  (' + (up ? '+' : '−') + fmt(Math.abs(pct), 1) + '%) ' + t('unrealized');
+        pe.className = 'pf-total-pnl ' + (up ? 'up' : 'down'); }
+    }
+    const al = $('pfAlloc');
+    if (al) {
+      const segs = [{ label: 'XRP', v: Number(Wallet._xrpBal) || 0, cls: 'xrp' }];
+      for (const p of (this._positions || [])) segs.push({ label: p.ticker, v: p.value || 0, cls: 'tok' });
+      if (this._lpVal) segs.push({ label: 'LP', v: this._lpVal, cls: 'lp' });
+      const tot = segs.reduce((s, x) => s + x.v, 0) || 1;
+      al.innerHTML = segs.filter(s => s.v > 0).map(s => '<span class="pf-seg ' + s.cls + '" style="width:' + (s.v / tot * 100).toFixed(2) + '%" title="' + this._esc(s.label) + ' ' + (s.v / tot * 100).toFixed(1) + '%"></span>').join('');
+    }
+  },
+  _renderPositions() {
+    const el = $('pfPositions'); if (!el) return;
+    const pos = this._positions || [];
+    if (!pos.length) { el.innerHTML = '<p class="note">' + t('No token positions in this wallet — just XRP.') + '</p>'; return; }
+    const totVal = this._total || 1;
+    el.innerHTML = pos.map(p => {
+      const pct = p.value != null ? p.value / totVal * 100 : null;
+      const icon = (typeof Registry !== 'undefined' && Registry.iconHtml) ? Registry.iconHtml(p.issuer, p.currency, 'pf-ic') : '';
+      const meta = encodeURIComponent(JSON.stringify({ currency: p.currency, issuer: p.issuer, ticker: p.ticker }));
+      let pnl = '<span class="pf-dim">' + t('scanning…') + '</span>', avg = '—', held = '—';
+      if (p.cb) {
+        held = p.cb.firstTs ? this._ago(p.cb.firstTs) : '—';
+        if (p.cb.avg > 0 && p.price != null) {
+          const u = (p.price - p.cb.avg) * p.balance, pc = (p.price / p.cb.avg - 1) * 100, up = u >= 0;
+          pnl = '<span class="' + (up ? 'up' : 'down') + '">' + (up ? '+' : '−') + fmt(Math.abs(u), 2) + ' XRP · ' + (up ? '+' : '−') + fmt(Math.abs(pc), 1) + '%</span>';
+          avg = this._px(p.cb.avg);
+        } else if (p.cb.partial) pnl = '<span class="pf-dim">' + t('history beyond scan') + '</span>';
+        else pnl = '<span class="pf-dim">—</span>';
+      }
+      return '<div class="pf-pos tap" onclick="UI.pickToken(\'' + meta + '\')">'
+        + '<div class="pf-pos-top">' + icon
+        + '<div class="pf-pos-nm"><div class="t">' + this._esc(p.ticker) + '</div><div class="s">' + fmt(p.balance, 4) + '</div></div>'
+        + '<div class="pf-pos-val"><div class="t">' + (p.value != null ? this.fmtXRP(p.value) : '—') + '</div><div class="s">' + (pct != null ? fmt(pct, 1) + '%' : '') + '</div></div></div>'
+        + '<div class="pf-grid">'
+        + '<span class="k">' + t('Avg buy') + '</span><span class="v">' + avg + '</span>'
+        + '<span class="k">' + t('Price') + '</span><span class="v">' + this._px(p.price) + '</span>'
+        + '<span class="k">' + t('P&L') + '</span><span class="v">' + pnl + '</span>'
+        + '<span class="k">' + t('Held') + '</span><span class="v">' + held + '</span>'
+        + '</div></div>';
+    }).join('');
+  },
+
+  // page the wallet's OWN account_tx (newest→oldest, capped) → cost basis + activity heatmap + history list
+  async _scan(addr) {
+    if (this._scanning) return; this._scanning = true;
+    const note = $('pfScanNote'); if (note) { note.style.display = ''; note.textContent = t('Scanning your history…'); }
+    try {
+      const all = []; let marker = null, pages = 0; const MAXP = 12;   // ~2400 txns; deeper wallets flag "beyond scan"
+      do {
+        const req = { command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false };
+        if (marker) req.marker = marker;
+        let r; try { r = await XRPL.req(req); } catch (e) { break; }
+        const txs = (r && r.result && r.result.transactions) || [];
+        all.push(...txs); marker = (r && r.result && r.result.marker) || null; pages++;
+        if (addr !== Wallet.addr) return;   // wallet switched mid-scan → abandon
+        if (note) note.textContent = t('Scanning your history…') + ' ' + all.length;
+      } while (marker && pages < MAXP);
+      this._txRaw = all; this._exhausted = !marker;
+      this._applyCostBasis(addr); this._renderHeat(); this._renderTxList();
+      if (note) { if (this._exhausted) note.style.display = 'none'; else note.textContent = t('Cost basis from your last ') + all.length + t(' transactions — older history isn\'t counted yet.'); }
+    } catch (e) { DBG.warn('Portfolio scan failed: ' + (e && e.message)); if (note) note.style.display = 'none'; }
+    finally { this._scanning = false; }
+  },
+
+  // Buys/sells of ONE token from the wallet's raw txns. Direction from the wallet's OWN XRP flow (fee-removed):
+  // spent XRP on the swap = buy, received XRP = sell — unambiguous, unlike parseTxList's pool-oriented sign.
+  _walletTrades(raw, addr, code, issuer) {
+    const out = [];
+    for (const e of (raw || [])) {
+      const tx = e.tx || e.tx_json || e, meta = e.meta;
+      if (!meta || typeof meta !== 'object') continue;
+      const tt = tx.TransactionType; if (tt !== 'Payment' && tt !== 'OfferCreate') continue;
+      let dTok = 0, dXrp = 0;
+      for (const n of (meta.AffectedNodes || [])) {
+        const node = n.ModifiedNode || n.CreatedNode || n.DeletedNode; if (!node) continue;
+        const ff = node.FinalFields || node.NewFields || {}, pf = node.PreviousFields || {};
+        if (node.LedgerEntryType === 'RippleState' && ff.Balance && ff.Balance.currency === code) {
+          const hi = ff.HighLimit && ff.HighLimit.issuer, lo = ff.LowLimit && ff.LowLimit.issuer;
+          const isMine = (hi === addr || lo === addr), other = (hi === addr) ? lo : hi;   // filter by the token's ISSUER so two tokens sharing a currency code (e.g. two "USD") don't merge
+          if (isMine && (!issuer || other === issuer)) { const d = Math.abs(Number(ff.Balance.value) - (pf.Balance ? Number(pf.Balance.value) : 0)); if (d > dTok) dTok = d; }
+        } else if (node.LedgerEntryType === 'AccountRoot' && ff.Account === addr && ff.Balance != null && pf.Balance != null) {
+          dXrp += (Number(ff.Balance) - Number(pf.Balance)) / 1e6;
+        }
+      }
+      if (!(dTok > 1e-12)) continue;   // this tx didn't move THIS token on the wallet's own trustline
+      const fee = (Number(tx.Fee) || 0) / 1e6;
+      const tradeXrp = dXrp + (tx.Account === addr ? fee : 0);   // add the fee back so it can't distort a buy's cost / a sell's proceeds
+      if (Math.abs(tradeXrp) < 0.000001) continue;               // token↔token swap (no XRP leg) → not part of XRP cost basis
+      const ms = this._rippleMs(tx.date); if (!ms) continue;
+      out.push({ ts: ms, side: tradeXrp < 0 ? 'buy' : 'sell', amountTok: dTok, amountXRP: Math.abs(tradeXrp), priceXRP: Math.abs(tradeXrp) / dTok });
+    }
+    return out;
+  },
+  // AVERAGE-COST basis per held token, applied oldest→newest, merged onto each position.
+  _applyCostBasis(addr) {
+    const raw = this._txRaw || [];
+    for (const p of (this._positions || [])) {
+      const trades = this._walletTrades(raw, addr, p.code, p.issuer).sort((a, b) => a.ts - b.ts);
+      let qty = 0, cost = 0, realized = 0, firstTs = 0, buys = 0;
+      for (const tr of trades) {
+        if (tr.side === 'buy') { qty += tr.amountTok; cost += tr.amountXRP; buys++; if (!firstTs || tr.ts < firstTs) firstTs = tr.ts; }
+        else { const avg = qty > 0 ? cost / qty : 0, q = Math.min(tr.amountTok, qty); realized += tr.amountXRP - avg * q; qty = Math.max(0, qty - tr.amountTok); cost = Math.max(0, cost - avg * q); }
+      }
+      p.cb = { avg: qty > 0 ? cost / qty : 0, qty, realized, firstTs, buys, partial: buys === 0 && !this._exhausted };
+    }
+    this._recomputeTotals(); this._renderHeader(); this._renderPositions();
+  },
+
+  _txCat(tx) {
+    const tt = tx.TransactionType || '';
+    if (tt.indexOf('NFToken') === 0) return 'nft';
+    if (tt.indexOf('AMM') === 0) return 'amm';
+    if (tt === 'Payment') return 'payment';
+    if (tt === 'OfferCreate' || tt === 'OfferCancel') return 'offer';
+    if (tt === 'TrustSet') return 'trust';
+    return 'other';
+  },
+  setFilter(f) { this._txFilter = f; document.querySelectorAll('#pfFilters .pf-chip').forEach(b => b.classList.toggle('active', b.dataset.f === f)); this._renderTxList(); },
+  _renderTxList() {
+    const el = $('pfTxList'); if (!el) return;
+    const raw = this._txRaw || [];
+    if (!raw.length) { el.innerHTML = '<p class="note">' + (this._scanning ? t('Loading…') : t('No transactions found.')) + '</p>'; return; }
+    const f = this._txFilter || 'all', rows = [];
+    for (const e of raw) {
+      const tx = e.tx || e.tx_json || e, cat = this._txCat(tx);
+      if (f !== 'all' && cat !== f) continue;
+      const ms = this._rippleMs(tx.date), date = ms ? new Date(ms).toISOString().slice(0, 10) : '';
+      const hash = e.hash || tx.hash || '', ok = e.meta && e.meta.TransactionResult === 'tesSUCCESS';
+      rows.push('<a class="pf-tx" href="https://xrpscan.com/tx/' + hash + '" target="_blank" rel="noopener">'
+        + '<span class="pf-tx-t ' + cat + '">' + this._esc(tx.TransactionType || '?') + '</span>'
+        + '<span class="pf-tx-d">' + date + '</span>'
+        + '<span class="pf-tx-h">' + (ok ? '' : '⚠ ') + short(hash) + ' ↗</span></a>');
+      if (rows.length >= 250) break;
+    }
+    el.innerHTML = rows.length ? rows.join('') : '<p class="note">' + t('No matching transactions.') + '</p>';
+  },
+  _renderHeat() {
+    const el = $('pfHeat'); if (!el) return;
+    const raw = this._txRaw || [];
+    if (!raw.length) { el.innerHTML = ''; return; }
+    const byDay = {};
+    const dkey = d => d.getUTCFullYear() + '-' + (d.getUTCMonth() + 1) + '-' + d.getUTCDate();
+    for (const e of raw) { const tx = e.tx || e.tx_json || e, ms = this._rippleMs(tx.date); if (!ms) continue; const k = dkey(new Date(ms)); byDay[k] = (byDay[k] || 0) + 1; }
+    let max = 1; for (const k in byDay) if (byDay[k] > max) max = byDay[k];
+    const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+    const start = new Date(today); start.setUTCDate(start.getUTCDate() - 364); start.setUTCDate(start.getUTCDate() - start.getUTCDay());
+    const cells = [];
+    for (let d = new Date(start); d <= today; d.setUTCDate(d.getUTCDate() + 1)) {
+      const n = byDay[dkey(d)] || 0;
+      const lvl = n === 0 ? 0 : (n >= max * 0.66 ? 4 : n >= max * 0.33 ? 3 : n >= 2 ? 2 : 1);
+      cells.push('<i class="pf-h l' + lvl + '" title="' + dkey(d) + ': ' + n + '"></i>');
+    }
+    el.innerHTML = '<div class="pf-heatgrid">' + cells.join('') + '</div>';
   }
 };
 
