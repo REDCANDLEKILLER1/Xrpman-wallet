@@ -1186,6 +1186,8 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="row"><span class="k" data-i18n="LP Burnt">LP Burnt</span><span class="v" id="md_lpburnt">Yes</span></div>
     <div class="row"><span class="k" data-i18n="Blackholed">Blackholed</span><span class="v" id="md_blackholed">Yes</span></div>
     <div class="row"><span class="k" data-i18n="Whale Free">Whale Free</span><span class="v" id="md_whale">—</span></div>
+    <div class="row"><span class="k" data-i18n="Transfer Fee">Transfer Fee</span><span class="v" id="md_transferfee">—</span></div>
+    <div class="row"><span class="k" data-i18n="AMM Fee">AMM Fee</span><span class="v" id="md_ammfee">—</span></div>
     <div class="row"><span class="k" data-i18n="Creator Rewards">Creator Rewards</span><span class="v" id="md_rewards">—</span></div>
     <div class="row"><span class="k" data-i18n="Launched">Launched</span><span class="v" id="md_launched">2025-01-21 23:25:18</span></div>
     <div style="display:flex;gap:8px;margin-top:12px">
@@ -1656,7 +1658,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.10-buy-xrp-quiet-log';
+const APP_VERSION = 'v2.6.14-batch-orders';
 // XRPMan talk-bot face — embedded round avatar shared by the splash greeter, in-app strip, and AI panel.
 const BOT_FACE = 'data:image/jpeg;base64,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';
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.src = BOT_FACE; }); } catch (e) {}
@@ -2621,6 +2623,8 @@ Object.assign(I18N.dict.fr, {"My Wallets": "Mes portefeuilles", "Save any XRPL w
 Object.assign(I18N.dict.es, {"My Wallets": "Mis carteras", "Save any XRPL wallet by its address and give it a name — kept on this device only, watch-only (it can never sign or move funds). Each saved wallet folds into your combined total.": "Guarda cualquier cartera XRPL por su dirección y ponle un nombre — se guarda solo en este dispositivo, de solo lectura (nunca puede firmar ni mover fondos). Cada cartera guardada se suma a tu total combinado.", "Name (e.g. Cold wallet)": "Nombre (ej. Cartera fría)", "＋ Save": "＋ Guardar", "Reports & Exports": "Informes y exportaciones", "Current holdings — every wallet, for taxes": "Tenencias actuales — cada cartera, para impuestos", "Transaction P&L report": "Informe de P&L de transacciones", "Realized & unrealized P&L per token for one wallet over a date range — export CSV/PDF for taxes. Pick a saved wallet or paste an address.": "P&L realizado y no realizado por token para una cartera en un rango de fechas — exporta CSV/PDF para impuestos. Elige una cartera guardada o pega una dirección.", "Wallet address (or pick one above)": "Dirección de cartera (o elige una arriba)", "P&L report": "Informe P&L", "Connected": "Conectada", "No saved wallets yet — add one above to fold it into your total and pull reports.": "Aún no hay carteras guardadas — añade una arriba para sumarla a tu total y generar informes.", "📊 Your Portfolio": "📊 Tu cartera", "Tap the big <b>Portfolio</b> button on the Wallet tab for your full tracker — combined holdings, PnL, cost basis, a 12-month activity heatmap and history, all in one place.": "Toca el gran botón <b>Cartera</b> en la pestaña Cartera para tu seguimiento completo — tenencias combinadas, PnL, coste base, un mapa de actividad de 12 meses y el historial, todo en un solo lugar.", "👛 Save & name your wallets": "👛 Guarda y nombra tus carteras", "Portfolio is now a proper <b>wallet system</b>: save <b>any XRPL address</b>, give it a name, and it’s kept on this device (watch-only — no seed, ever). Each folds into your combined total. On a saved wallet: tap to <b>view</b>, <b>📄</b> for its P&L report, <b>✎</b> rename, <b>🗑</b> remove.": "La Cartera es ahora un verdadero <b>sistema de carteras</b>: guarda <b>cualquier dirección XRPL</b>, ponle un nombre y se queda en este dispositivo (solo lectura — nunca una seed). Cada una se suma a tu total combinado. En una cartera guardada: toca para <b>ver</b>, <b>📄</b> para su informe P&L, <b>✎</b> renombrar, <b>🗑</b> quitar.", "🧾 Reports & Exports — one place": "🧾 Informes y exportaciones — en un solo lugar", "All your downloads moved into their own card: export <b>combined holdings</b> (CSV / TXT / printable PDF) for taxes, or generate a per-token <b>P&L report</b> for any saved wallet over a date range. (PnL history reconstructs from your <b>connected</b> wallet’s on-ledger swaps — snapshot at current market, not tax advice.)": "Todas tus descargas reunidas en su propia tarjeta: exporta tus <b>tenencias combinadas</b> (CSV / TXT / PDF imprimible) para impuestos, o genera un <b>informe P&L</b> por token para cualquier cartera guardada en un rango de fechas. (El historial de PnL se reconstruye desde los swaps on-ledger de tu cartera <b>conectada</b> — instantánea al mercado actual, no es asesoramiento fiscal.)", "📈 Deeper chart history": "📈 Historial de gráfico más profundo", "The <b>7-day</b> chart now digs through a token’s <b>full on-ledger history</b> — up to a year or more for established tokens — instead of just a few recent weeks, and it fills in faster when you switch tokens.": "El gráfico de <b>7 días</b> ahora recorre todo el <b>historial on-ledger</b> de un token — hasta un año o más para tokens establecidos — en lugar de solo unas semanas recientes, y se rellena más rápido al cambiar de token.", "That’s the update": "Esa es la actualización", "Your Portfolio": "Tu cartera", "Tap the big <b>Portfolio</b> button for your whole-account tracker: combined holdings, PnL &amp; cost basis, a 12-month activity heatmap and full history. <b>👛 My Wallets</b> saves &amp; names any address (watch-only) to fold into your total, and <b>🧾 Reports &amp; Exports</b> hands you CSV / TXT / PDF for taxes plus per-wallet P&L reports.": "Toca el gran botón <b>Cartera</b> para el seguimiento de toda tu cuenta: tenencias combinadas, PnL &amp; coste base, un mapa de actividad de 12 meses y el historial completo. <b>👛 Mis carteras</b> guarda &amp; nombra cualquier dirección (solo lectura) para sumarla a tu total, y <b>🧾 Informes &amp; Exportaciones</b> te da CSV / TXT / PDF para impuestos más informes P&L por cartera.", "A streamlined <b>Portfolio</b> (save & name wallets, one Reports card) and <b>deeper charts</b>. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.": "Una <b>Cartera</b> simplificada (guarda y nombra carteras, una sola tarjeta de Informes) y <b>gráficos más profundos</b>. Repite esto cuando quieras desde <b>☰</b>. Ve a hacer tus jugadas, Comandante."});
 Object.assign(I18N.dict.fr, {"All transactions — every type": "Toutes les transactions — tous les types", "Your connected wallet’s full history — Payments, Offers, Trustlines, NFTs, AMM and more — with dates, amounts, fees and hashes.": "L’historique complet de votre portefeuille connecté — Paiements, Offres, Lignes de confiance, NFT, AMM et plus — avec dates, montants, frais et hashes.", "No transactions to export — open Portfolio with a connected wallet so it can scan your history first.": "Aucune transaction à exporter — ouvrez le Portefeuille avec un portefeuille connecté pour qu’il analyse d’abord votre historique.", "transactions": "transactions", "Exported": "Exporté", "Export failed — try again": "Échec de l’export — réessayez"});
 Object.assign(I18N.dict.es, {"All transactions — every type": "Todas las transacciones — cada tipo", "Your connected wallet’s full history — Payments, Offers, Trustlines, NFTs, AMM and more — with dates, amounts, fees and hashes.": "El historial completo de tu cartera conectada — Pagos, Ofertas, Líneas de confianza, NFT, AMM y más — con fechas, importes, comisiones y hashes.", "No transactions to export — open Portfolio with a connected wallet so it can scan your history first.": "No hay transacciones para exportar — abre la Cartera con una cartera conectada para que primero escanee tu historial.", "transactions": "transacciones", "Exported": "Exportado", "Export failed — try again": "Fallo al exportar — inténtalo de nuevo"});
+Object.assign(I18N.dict.fr, {"Transfer Fee": "Frais de transfert", "AMM Fee": "Frais AMM", "Free": "Gratuit"});
+Object.assign(I18N.dict.es, {"Transfer Fee": "Comisión de transferencia", "AMM Fee": "Comisión AMM", "Free": "Gratis"});
 function toast(msg, type = 'ok', ms = 2600) {
   try { msg = I18N.t(msg); } catch {}   // translate known static messages (untranslated → English)
   let wrap = document.getElementById('toastWrap');
@@ -3392,8 +3396,8 @@ const Data = {
   async orderBook() {
     const tok = { currency: curCode(TK().currency), issuer: TK().issuer };
     const [bids, asks] = await Promise.all([
-      XRPL.req({ command: 'book_offers', taker_gets: tok, taker_pays: { currency: 'XRP' }, limit: 12 }),
-      XRPL.req({ command: 'book_offers', taker_gets: { currency: 'XRP' }, taker_pays: tok, limit: 12 })
+      XRPL.req({ command: 'book_offers', taker_gets: tok, taker_pays: { currency: 'XRP' }, limit: 60 }),
+      XRPL.req({ command: 'book_offers', taker_gets: { currency: 'XRP' }, taker_pays: tok, limit: 60 })
     ]);
     return { bids: bids.result.offers || [], asks: asks.result.offers || [] };
   },
@@ -5110,10 +5114,14 @@ const OrderBookWin = {
       const bidRows = (asks || []).map(o => ({ px: (Number(o.TakerGets) / 1e6) / Number(o.TakerPays.value), amt: Number(o.TakerPays.value), own: me && o.Account === me, seq: o.Sequence })).filter(r => r.px > 0 && r.amt > 0).sort((a, b) => b.px - a.px);
       const sym = TKSYM();
       if (!askRows.length && !bidRows.length) { body.innerHTML = '<p class="note" style="text-align:center;margin-top:20px">No resting DEX orders for ' + sym + ' / XRP right now.<br><span class="dim">(This token trades mainly through its AMM pool.)</span></p>'; return; }
-      const N = 10;
-      const asksTop = askRows.slice(0, N), bidsTop = bidRows.slice(0, N);
-      let cum = 0; const askOut = asksTop.map(r => { cum += r.amt; return { ...r, cum }; }); const askMax = cum || 1;
-      cum = 0; const bidOut = bidsTop.map(r => { cum += r.amt; return { ...r, cum }; }); const bidMax = cum || 1;
+      const N = 20;
+      // Show the top-N price levels per side, but NEVER hide one of YOUR OWN orders — so every limit order you set
+      // stays visible (★) even when it sits deep in the book. filter() keeps price order so the depth totals stay monotonic.
+      const topRows = rows => rows.filter((r, i) => i < N || r.own);
+      const asksTop = topRows(askRows), bidsTop = topRows(bidRows);
+      // TOTAL column = cumulative XRP (running Σ price × size), so the right column reads XRP depth, not a token count
+      let cum = 0; const askOut = asksTop.map(r => { cum += r.amt * r.px; return { ...r, cum }; }); const askMax = cum || 1;
+      cum = 0; const bidOut = bidsTop.map(r => { cum += r.amt * r.px; return { ...r, cum }; }); const bidMax = cum || 1;
       const px = v => LimitUI.fmtPx(v);   // 12-dp no-exponent price formatter (shared with limit orders)
       // Each row is tappable: your own orders (★) → cancel; anyone else's level → open a limit order at that price
       // (tap an ask to BUY into it, a bid to SELL into it). fmtPx keeps the passed price non-exponential.
@@ -5126,7 +5134,7 @@ const OrderBookWin = {
       let spreadHtml = '';
       if (bestAsk != null && bestBid != null) { const sp = bestAsk - bestBid, mid = (bestAsk + bestBid) / 2; spreadHtml = '<div class="ob-spread"><span>spread ' + px(sp) + '</span><span>·</span><span>' + (mid ? (sp / mid * 100).toFixed(2) : '0') + '%</span></div>'; }
       const mine = askRows.some(r => r.own) || bidRows.some(r => r.own);
-      body.innerHTML = '<div class="ob-hd"><span>Price (XRP)</span><span>Size (' + sym + ')</span><span>Total</span></div>'
+      body.innerHTML = '<div class="ob-hd"><span>Price (XRP)</span><span>Size (' + sym + ')</span><span>Total (XRP)</span></div>'
         + askOut.slice().reverse().map(r => row(r, 'ask', askMax)).join('')
         + spreadHtml
         + bidOut.map(r => row(r, 'bid', bidMax)).join('')
@@ -5694,6 +5702,66 @@ const LocalAdapter = {
       if (code === 'tesSUCCESS') { if (!quiet) { toast('Submitted ✓ ' + short(hash), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); } return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' }; }
       DBG.warn('Local tx result:', code || '(none)'); if (!quiet) toast(txResultMsg(code), 'err', 6000); return { signed: false, txid: hash, code };
     } catch (e) { DBG.error('Local sign/submit failed:', e && e.message); toast('Sign failed: ' + (e && e.message), 'err', 5000); return { signed: false }; }
+  },
+  // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
+  // Pre-sign EVERY tx locally with sequential Sequence numbers + one shared LastLedgerSequence + one fee, then
+  // fire them all at the node WITHOUT a per-order submitAndWait, so they land in the SAME ledger (~4s) instead
+  // of one ledger EACH. Confirms against the validated ledger — cancels: the offer's seq disappears from
+  // account_offers; places: each tx hash validates tesSUCCESS. It NEVER re-submits, so a place can't double-fill;
+  // stragglers (node queue full) just come back as "failed" and the user taps again. Returns
+  // { ok, done:[ctx], failed:[ctx], stopped } — or null if it can't even start (caller then uses the serial path).
+  // items: [{ tx, ...ctx }]  ·  opts: { isCancel, onProgress(done,total), stop()->bool }
+  async signSubmitBatch(items, opts = {}) {
+    if (Lock.locked || !this.wallet || !Array.isArray(items) || !items.length) return null;
+    const stop = () => { try { return !!(opts.stop && opts.stop()); } catch (e) { return false; } };
+    const prog = d => { try { opts.onProgress && opts.onProgress(d, items.length); } catch (e) {} };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let client, baseSeq, curLedger;
+    try {
+      client = await XRPL.get();
+      const ai = await client.request({ command: 'account_info', account: this.addr, ledger_index: 'current' });
+      baseSeq = ai.result.account_data.Sequence; curLedger = ai.result.ledger_current_index || 0;
+    } catch (e) { DBG.warn('batch: account_info failed, falling back to serial — ' + (e.message || e)); return null; }
+    const lastLedger = curLedger ? curLedger + Math.min(60, 12 + Math.ceil(items.length / 5)) : undefined;   // expiry window scales with batch size
+    let fee = '15';
+    try { const f = await client.request({ command: 'fee' }); const open = Number(f.result && f.result.drops && f.result.drops.open_ledger_fee) || 0, base = Number(f.result && f.result.drops && f.result.drops.base_fee) || 10; fee = String(Math.min(500, Math.max(base, Math.ceil((open || base) * 1.15)))); } catch (e) {}
+    // sign all locally — CONTIGUOUS sequences (a sign failure consumes no sequence, so it can't leave a gap that strands the rest)
+    let n = 0; const batch = []; const failedCtx = [];
+    for (const ctx of items) {
+      const tx = { ...ctx.tx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
+      if (lastLedger) tx.LastLedgerSequence = lastLedger;
+      try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, blob: s.tx_blob }); n++; }
+      catch (e) { failedCtx.push(ctx); }
+    }
+    if (!batch.length) return { ok: 0, done: [], failed: failedCtx, stopped: false };
+    // fire in Sequence order (no submitAndWait); honor Stop between sends
+    let fired = 0;
+    for (const b of batch) { if (stop()) break; try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); } catch (e) {} fired++; prog(fired); }
+    const firedBatch = batch.slice(0, fired);
+    const unfired = batch.slice(fired).map(b => b.ctx);   // Stop cut the batch short — these never went out
+    // confirm against the VALIDATED ledger (definitive — no re-submitting)
+    const done = [];
+    if (opts.isCancel) {
+      const pend = new Map(firedBatch.map(b => [b.ctx.seq, b]));   // ctx.seq = the offer being cancelled
+      for (let poll = 0; poll < 8 && pend.size && !stop(); poll++) {
+        await sleep(poll === 0 ? 4000 : 2500);
+        let live; try { const r = await client.request({ command: 'account_offers', account: this.addr, ledger_index: 'validated' }); live = new Set((r.result.offers || []).map(o => o.seq)); } catch (e) { continue; }
+        for (const [seq, b] of Array.from(pend)) if (!live.has(seq)) { done.push(b.ctx); pend.delete(seq); prog(done.length); }
+      }
+      for (const b of pend.values()) failedCtx.push(b.ctx);
+    } else {
+      const pend = new Map(firedBatch.map(b => [b.hash, b]));
+      for (let poll = 0; poll < 10 && pend.size && !stop(); poll++) {
+        await sleep(poll === 0 ? 4000 : 2500);
+        let cur = 0; try { cur = (await client.request({ command: 'ledger_current' })).result.ledger_current_index || 0; } catch (e) {}
+        for (const [hash, b] of Array.from(pend)) {
+          try { const r = await client.request({ command: 'tx', transaction: hash }); if (r.result && r.result.validated) { const code = r.result.meta && r.result.meta.TransactionResult; (code === 'tesSUCCESS' ? done : failedCtx).push(b.ctx); pend.delete(hash); prog(done.length); } } catch (e) {}
+        }
+        if (cur && lastLedger && cur > lastLedger + 1) { for (const b of pend.values()) failedCtx.push(b.ctx); pend.clear(); }   // window passed → never applied
+      }
+      for (const b of pend.values()) failedCtx.push(b.ctx);
+    }
+    return { ok: done.length, done, failed: failedCtx.concat(unfired), stopped: fired < batch.length };
   }
 };
 
@@ -6597,11 +6665,14 @@ const LimitUI = {
       if (!(Chart._xrpUsd > 0)) { try { await App.refreshXrpUsd(); } catch {} }
     } catch {} finally { this._mcBusy = false; }
     // recompute any market-cap the user already typed, and refresh the hint now that data may be in
-    const lo = $('gMcLow'), hi = $('gMcHigh');
+    const lo = $('gMcLow'), hi = $('gMcHigh'), plo = $('gLow'), phi = $('gHigh');
+    const haveData = Chart._supply > 0 && Chart._xrpUsd > 0;
     if (lo && lo.value) this._mcInput('low');
+    else if (haveData && plo && plo.value) this._pxInput('low');    // a price typed before data landed → now fill its market cap
     if (hi && hi.value) this._mcInput('high');
+    else if (haveData && phi && phi.value) this._pxInput('high');
     const h = $('gMcHint');
-    if (h && Chart._supply > 0 && Chart._xrpUsd > 0 && !(lo && lo.value) && !(hi && hi.value)) h.textContent = 'Type a target market cap and the price + decimals auto-fill.';
+    if (h && haveData && !(lo && lo.value) && !(hi && hi.value) && !(plo && plo.value) && !(phi && phi.value)) h.textContent = 'Market cap and price auto-fill each other — edit either one.';
   },
   close() { if (this._busy) return; $('overlayRoot').innerHTML = ''; },
   // tidy decimal price string (no exponent), ~trimmed to the meaningful digits
@@ -6724,8 +6795,28 @@ const LimitUI = {
     const px = this._mcToPrice(Number(mcEl.value) || 0);
     const pxEl = $(which === 'low' ? 'gLow' : 'gHigh');
     const h = $('gMcHint');
-    if (px && pxEl) { pxEl.value = this.fmtPx(px); if (h) h.textContent = 'Type a target market cap and the price + decimals auto-fill.'; this._rangeTouched(); }
+    if (px && pxEl) { pxEl.value = this.fmtPx(px); if (h) h.textContent = 'Market cap and price auto-fill each other — edit either one.'; this._rangeTouched(); }
     else if (!px && mcEl.value) { if (h) h.textContent = 'Fetching live supply + XRP price…'; this._ensureMcData(); }   // self-heal: pull the data, then this re-runs
+  },
+  // Inverse of _mcToPrice: an XRP price per token → its market cap in USD (live supply × XRP/USD). null if unknown.
+  _priceToMc(px) {
+    const supply = (Chart && Chart._supply) || 0, xu = (Chart && Chart._xrpUsd) || 0;
+    if (!(px > 0) || !(supply > 0) || !(xu > 0)) return null;
+    return px * supply * xu;
+  },
+  // tidy the market-cap box: whole dollars for normal caps, a couple of decimals for tiny ones, never exponential
+  _fmtMc(mc) { if (!(mc > 0)) return ''; return mc >= 100 ? String(Math.round(mc)) : Number(mc.toFixed(2)).toString(); },
+  // editing a price fills the matching market-cap box so the two stay in LOCKSTEP (the reverse of _mcInput)
+  _pxInput(which) {
+    const pxEl = $(which === 'low' ? 'gLow' : 'gHigh'); if (!pxEl) return;
+    const mcEl = $(which === 'low' ? 'gMcLow' : 'gMcHigh');
+    if (mcEl) {
+      const mc = this._priceToMc(Number(pxEl.value) || 0);
+      if (mc != null) mcEl.value = this._fmtMc(mc);          // price → its market cap
+      else if (!pxEl.value) mcEl.value = '';                 // cleared price → clear its market cap
+      else this._ensureMcData();                             // price typed but supply/XRP-USD not loaded → fetch, then re-sync
+    }
+    this._rangeTouched();
   },
   generateGrid() {
     const res = this._buildRungs();
@@ -6753,9 +6844,9 @@ const LimitUI = {
       + '<div class="lgp-row"><span class="lim-qlbl">Rungs</span><input id="gCount" class="lim-total" type="number" inputmode="numeric" placeholder="2–100" value="' + (g.count || '') + '" oninput="LimitUI.gridPreview()"></div>'
       + '<div class="lim-quick">' + [10, 20, 50, 100].map(n => '<button class="lim-chip" onclick="LimitUI.setGridCount(' + n + ')">' + n + '</button>').join('') + '</div>'
       + '<div id="gStepsRow" class="lgp-row"' + (g.layout === 'range' ? ' style="display:none"' : '') + '><span class="lim-qlbl">Step</span><div class="lim-spread">' + [1, 2, 5].map(v => '<button class="lim-chip' + (g.step === v ? ' active' : '') + '" data-sp="' + v + '" onclick="LimitUI.setSpread(' + v + ')">' + v + '%</button>').join('') + '</div></div>'
-      + '<div id="gRangeRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><label class="lim-range-cell"><span class="lim-range-lbl">Low price</span><input id="gLow" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.low || '') + '" oninput="LimitUI._rangeTouched()"></label><label class="lim-range-cell"><span class="lim-range-lbl">High price</span><input id="gHigh" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.high || '') + '" oninput="LimitUI._rangeTouched()"></label></div>'
+      + '<div id="gRangeRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><label class="lim-range-cell"><span class="lim-range-lbl">Low price</span><input id="gLow" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.low || '') + '" oninput="LimitUI._pxInput(\'low\')"></label><label class="lim-range-cell"><span class="lim-range-lbl">High price</span><input id="gHigh" class="lim-total" type="number" inputmode="decimal" placeholder="0.0" value="' + (g.high || '') + '" oninput="LimitUI._pxInput(\'high\')"></label></div>'
       + '<div id="gMcRow" class="lim-range-row"' + (g.layout === 'steps' ? ' style="display:none"' : '') + '><label class="lim-range-cell"><span class="lim-range-lbl">…or low mkt cap ($)</span><input id="gMcLow" class="lim-total" type="number" inputmode="decimal" placeholder="e.g. 500000" oninput="LimitUI._mcInput(\'low\')"></label><label class="lim-range-cell"><span class="lim-range-lbl">…or high mkt cap ($)</span><input id="gMcHigh" class="lim-total" type="number" inputmode="decimal" placeholder="e.g. 2000000" oninput="LimitUI._mcInput(\'high\')"></label></div>'
-      + '<div id="gMcHint" class="lgp-mchint dim" style="font-size:11px;margin:-2px 0 4px' + (g.layout === 'steps' ? ';display:none' : '') + '">Type a target market cap and the price + decimals auto-fill.</div>'
+      + '<div id="gMcHint" class="lgp-mchint dim" style="font-size:11px;margin:-2px 0 4px' + (g.layout === 'steps' ? ';display:none' : '') + '">Market cap and price auto-fill each other — edit either one.</div>'
       + '<div class="lgp-row"><span class="lim-qlbl">Total</span><input id="gTotal" class="lim-total" type="number" inputmode="decimal" placeholder="spread amount (optional)" value="' + (g.total || '') + '" oninput="LimitUI.gridPreview()"><div class="seg lim-unit"><button data-u="token" class="' + (g.unit === 'token' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'token\')">' + sym + '</button><button data-u="xrp" class="' + (g.unit === 'xrp' ? 'active' : '') + '" onclick="LimitUI.setGridUnit(\'xrp\')">XRP</button></div></div>'
       + '<div id="gPreview" class="lgp-preview"></div>'
       + '<button class="lim-add" style="margin:0" onclick="LimitUI.generateGrid()">⊞ GENERATE LADDER</button>'
@@ -6923,7 +7014,16 @@ const LimitUI = {
     if (!xaman) this._blocker(true);   // seed wallet burst-signs on-device — block the screen so nothing is tapped mid-place (Xaman shows its own approve sheet, so don't cover it)
     let ok = 0; const failed = [];
     try { window.xrpmanReact && window.xrpmanReact(nSell && !nBuy ? 'sell' : 'buy'); } catch {}
-    for (let i = 0; i < orders.length; i++) {
+    // FAST PATH: loaded seed + multiple orders → pre-sign the whole batch and fire it into one ledger (no per-order wait)
+    let batched = null;
+    if (!xaman && orders.length > 1) {
+      batched = await LocalAdapter.signSubmitBatch(orders.map(o => ({ o, tx: mk(o) })), {
+        isCancel: false, stop: () => this._cancel,
+        onProgress: (d, tot) => this._blk('Placing ' + d + ' of ' + tot + '…<br><span class="lim-stopbtn" onclick="LimitUI._cancel=true">Stop</span>')
+      });
+      if (batched) { ok = batched.ok; batched.failed.forEach(x => failed.push(x.o)); }
+    }
+    if (!batched) for (let i = 0; i < orders.length; i++) {
       if (this._cancel) break;
       const msg = (xaman ? 'Approve order ' : 'Placing order ') + (i + 1) + ' of ' + orders.length + '…';
       const stopChip = orders.length > 1 ? ' <button class="lim-cancelbtn" onclick="LimitUI._cancel=true">Stop</button>' : '';
@@ -7056,7 +7156,19 @@ const LimitUI = {
     this._busy = true; this._stopCancel = false;
     let done = 0;
     try {
-      for (const seq of seqs) {
+      // FAST PATH: loaded seed + more than one → batch-sign every OfferCancel and fire them into one ledger
+      let batched = null;
+      if (local && seqs.length > 1) {
+        const live = seqs.filter(seq => this._offers[seq]);
+        live.forEach(seq => this._markOO(seq, true));
+        batched = await LocalAdapter.signSubmitBatch(live.map(seq => ({ seq, tx: { TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq } })), {
+          isCancel: true, stop: () => this._stopCancel,
+          onProgress: (d) => { if (btn) btn.innerHTML = 'Cancelling ' + d + ' of ' + total + '… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; }
+        });
+        if (batched) { batched.done.forEach(it => { this._queue.delete(it.seq); this._removeOO(it.seq); done++; }); batched.failed.forEach(it => this._markOO(it.seq, false)); }
+        else live.forEach(seq => this._markOO(seq, false));   // batch couldn't start → un-mark; the serial path re-marks
+      }
+      if (!batched) for (const seq of seqs) {
         if (this._stopCancel) break;
         if (!this._offers[seq]) { this._queue.delete(seq); continue; }
         if (btn) btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : '');
@@ -7114,7 +7226,18 @@ const LimitUI = {
     this._busy = true; this._stopCancel = false;
     let done = 0;
     try {
-      for (const o of offers) {
+      // FAST PATH: loaded seed + more than one → batch-sign every OfferCancel and fire them into one ledger
+      let batched = null;
+      if (local && offers.length > 1) {
+        offers.forEach(o => this._markOO(o.seq, true));
+        batched = await LocalAdapter.signSubmitBatch(offers.map(o => ({ seq: o.seq, tx: { TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq } })), {
+          isCancel: true, stop: () => this._stopCancel,
+          onProgress: (d) => { if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + d + ' of ' + total + '… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; } }
+        });
+        if (batched) { batched.done.forEach(it => { this._removeOO(it.seq); done++; }); batched.failed.forEach(it => this._markOO(it.seq, false)); }
+        else offers.forEach(o => this._markOO(o.seq, false));   // batch couldn't start → un-mark; the serial path re-marks
+      }
+      if (!batched) for (const o of offers) {
         if (this._stopCancel) break;
         if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : ''); }
         this._markOO(o.seq, true);
@@ -8896,10 +9019,13 @@ const Info = {
     const soc = [['soc_x', TK().twitter], ['soc_tg', TK().telegram], ['soc_web', TK().website]];
     soc.forEach(([id, url]) => { const e = $(id); if (!e) return; if (url) { e.href = url; e.style.display = ''; } else { e.style.display = 'none'; } });
 
+    // reset the live per-token trust signals so one token's status never lingers onto the next
+    ['md_blackholed', 'md_whale', 'md_transferfee', 'md_ammfee'].forEach(id => this._set(id, '—'));
     const pool = await Data.getPool();
     if (pool) {
       this._set('m_price', fmt(pool.price, 8) + ' XRP');
       this._set('m_liq', fmt(pool.xrp * 2, 0) + ' XRP');
+      if (pool.fee != null) { const f = pool.fee / 1000; this._set('md_ammfee', (Number.isInteger(f) ? f : +f.toFixed(3)) + '%'); }   // XRPL AMM trading_fee units: 1000 = 1%
     }
 
     let supply = 0;
@@ -8909,6 +9035,21 @@ const Info = {
       supply = Number(obl[curCode(TK().currency)] || obl[curDisplay(TK().currency)] || 0);
       if (supply) { Chart._supply = supply; this._set('md_total', fmt(supply, 0)); this._set('md_circ', fmt(supply, 0)); if (pool) this._set('m_mcap', fmt(supply * pool.price, 0) + ' XRP'); }
     } catch {}
+
+    // Live issuer trust signals: blackholed = issuer can no longer mint more or change the rules (master key off,
+    // no usable regular key, no signer list). Transfer fee = what the issuer skims on every transfer (0 = free).
+    try {
+      const ai = await XRPL.req({ command: 'account_info', account: TK().issuer, ledger_index: 'validated', signer_lists: true });
+      const ad = (ai.result && ai.result.account_data) || {};
+      const masterOff = !!((Number(ad.Flags) || 0) & 0x00100000);   // lsfDisableMaster
+      const BLACKHOLE = ['rrrrrrrrrrrrrrrrrrrrrhoLvTp', 'rrrrrrrrrrrrrrrrrrrrBZbvji', 'rrrrrrrrrrrrrrrrrNAMEtGwWf'];   // known burn / name-reservation addresses
+      const noKey = !ad.RegularKey || BLACKHOLE.includes(ad.RegularKey);
+      const noSigner = !(Array.isArray(ad.signer_lists) && ad.signer_lists.length);
+      this._set('md_blackholed', (masterOff && noKey && noSigner) ? 'Yes ✓' : 'No');
+      const tr = Number(ad.TransferRate) || 0;   // absent or 1e9 = no fee; else fee = (rate/1e9 − 1)
+      const feePct = tr > 1e9 ? (tr / 1e9 - 1) * 100 : 0;
+      this._set('md_transferfee', feePct <= 0 ? t('Free') + ' (0%)' : (+feePct.toFixed(4)) + '%');
+    } catch (e) { DBG.warn('Token info: issuer account_info failed — ' + ((e.data && e.data.error) || e.message)); }
 
     let t = null; try { t = await MarketData.tokenDetail(); } catch {}
     if (t) {
