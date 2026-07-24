@@ -1262,7 +1262,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       </div>
       <button class="btn btn-neon" style="margin-top:8px" onclick="Wallets.open()" data-i18n="🗂 My Wallets — switch / add / remove">🗂 My Wallets — switch / add / remove</button>
       <button class="btn btn-ghost" style="margin-top:8px" onclick="Wallet.importSheet()" data-i18n="🔑 Load a different key (seed / phrase / numbers)">🔑 Load a different key (seed / phrase / numbers)</button>
-      <p class="note" id="pinNudge" style="margin-top:8px;display:none">🔒 This device has <b>no app lock</b>. <a href="#" onclick="Lock.setup();return false" style="color:var(--neon)">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.</p>
+      <p class="note" id="pinNudge" style="margin-top:8px;display:none" data-i18n-html="🔒 This device has <b>no app lock</b>. <a href=&quot;#&quot; onclick=&quot;Lock.setup();return false&quot; style=&quot;color:var(--neon)&quot;>Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.">🔒 This device has <b>no app lock</b>. <a href="#" onclick="Lock.setup();return false" style="color:var(--neon)">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.</p>
     </div>
   </div>
 
@@ -1659,7 +1659,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.24-i18n-deep';
+const APP_VERSION = 'v2.6.25-i18n-complete';
 // XRPMan talk-bot face — embedded round avatar shared by the splash greeter, in-app strip, and AI panel.
 const BOT_FACE = 'data:image/jpeg;base64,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';
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.src = BOT_FACE; }); } catch (e) {}
@@ -2689,6 +2689,15 @@ Object.assign(I18N.dict.es, {"You pay":"Pagas","Cost":"Costo","Token":"Token","A
 Object.assign(I18N.dict.ja, {"Mcap":"時価総額","Log":"対数","Est. LP":"推定 LP","Est. XRP out":"受取 XRP（概算）","Current fee":"現在の手数料","Your LP tokens":"保有 LP トークン","Est. $CORN out":"受取 $CORN（概算）","Est. $V4X out":"受取 $V4X（概算）","Est. $XRPMAN out":"受取 $XRPMAN（概算）","Install the app":"アプリをインストール","Add CORN to your home screen — fullscreen, faster, one tap to open.":"ホーム画面に CORN を追加 — 全画面・高速・ワンタップで起動。","Add V4X to your home screen — fullscreen, faster, one tap to open.":"ホーム画面に V4X を追加 — 全画面・高速・ワンタップで起動。","Add XRPMan to your home screen — fullscreen, faster, one tap to open.":"ホーム画面に XRPMan を追加 — 全画面・高速・ワンタップで起動。","no app lock":"アプリロックなし","Set a PIN":"PINを設定","🌐 Website":"🌐 ウェブサイト"});
 Object.assign(I18N.dict.fr, {"Mcap":"Cap.","Log":"Log","Est. LP":"LP est.","Est. XRP out":"XRP à recevoir (est.)","Current fee":"Frais actuels","Your LP tokens":"Vos jetons LP","Est. $CORN out":"$CORN à recevoir (est.)","Est. $V4X out":"$V4X à recevoir (est.)","Est. $XRPMAN out":"$XRPMAN à recevoir (est.)","Install the app":"Installer l'application","Add CORN to your home screen — fullscreen, faster, one tap to open.":"Ajoutez CORN à votre écran d'accueil — plein écran, plus rapide, un appui pour ouvrir.","Add V4X to your home screen — fullscreen, faster, one tap to open.":"Ajoutez V4X à votre écran d'accueil — plein écran, plus rapide, un appui pour ouvrir.","Add XRPMan to your home screen — fullscreen, faster, one tap to open.":"Ajoutez XRPMan à votre écran d'accueil — plein écran, plus rapide, un appui pour ouvrir.","no app lock":"pas de verrou","Set a PIN":"Définir un PIN","🌐 Website":"🌐 Site web"});
 Object.assign(I18N.dict.es, {"Mcap":"Cap.","Log":"Log","Est. LP":"LP est.","Est. XRP out":"XRP a recibir (est.)","Current fee":"Comisión actual","Your LP tokens":"Tus tokens LP","Est. $CORN out":"$CORN a recibir (est.)","Est. $V4X out":"$V4X a recibir (est.)","Est. $XRPMAN out":"$XRPMAN a recibir (est.)","Install the app":"Instalar la app","Add CORN to your home screen — fullscreen, faster, one tap to open.":"Agrega CORN a tu pantalla de inicio — pantalla completa, más rápido, un toque para abrir.","Add V4X to your home screen — fullscreen, faster, one tap to open.":"Agrega V4X a tu pantalla de inicio — pantalla completa, más rápido, un toque para abrir.","Add XRPMan to your home screen — fullscreen, faster, one tap to open.":"Agrega XRPMan a tu pantalla de inicio — pantalla completa, más rápido, un toque para abrir.","no app lock":"sin bloqueo","Set a PIN":"Crear un PIN","🌐 Website":"🌐 Sitio web"});
+Object.assign(I18N.dict.ja, {"Alert set for {sym}":"{sym} のアラートを設定しました","Cancel failed: {msg}":"キャンセルに失敗: {msg}","Check declined ✔":"小切手を辞退しました ✔","Check cancelled ✔":"小切手をキャンセルしました ✔","Connected {x}":"{x} に接続しました","Couldn’t fill {sym} after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.":"数回試しても {sym} を約定できませんでした — このサイズで到達できるオンチェーンの流動性が注文に対して不足しています。数量を減らすか、指値注文をご利用ください。","Insufficient {sym} balance / no trustline":"{sym} の残高不足／トラストラインがありません","Ladder built · {n} rungs":"ラダーを作成 · {n} 段","Loaded {x}":"{x} を読み込みました","Loaded {x} / XRP pool":"{x} / XRP プールを読み込みました","Log downloaded · {n} lines":"ログをダウンロード · {n} 行","Order #{seq} cancelled ✓":"注文 #{seq} をキャンセルしました ✓","Pinned {n} events on the chart":"チャートに {n} 件のイベントをピン留めしました","Re-checking {n} session(s)…":"{n} 件のセッションを再確認中…","Row {x} looks mistyped (checksum mismatch) — recheck it against Xaman":"{x} 行目が誤入力のようです（チェックサム不一致）— Xaman と照合し直してください","Setting {sym} trustline…":"{sym} のトラストラインを設定中…","Sign failed: {msg}":"署名に失敗: {msg}","Submitted ✓ {x}":"送信しました ✓ {x}","Up to {n} orders at a time":"一度に最大 {n} 件の注文","Viewing {x} (watch-only)":"{x} を表示中（閲覧のみ）","Wallet loaded · {x}":"ウォレットを読み込みました · {x}","Wallet restored ✓ · {x}":"ウォレットを復元しました ✓ · {x}","Watching {x}":"{x} を監視中","⚠ {x} did not succeed on-ledger":"⚠ {x} は台帳上で成功しませんでした","✅ {x} successful":"✅ {x} が成功しました","Cost basis from your last ":"過去"," transactions — older history isn't counted yet.":"件の取引から取得原価を算出 — それ以前の履歴はまだ含まれていません。"});
+Object.assign(I18N.dict.fr, {"Alert set for {sym}":"Alerte définie pour {sym}","Cancel failed: {msg}":"Échec de l'annulation : {msg}","Check declined ✔":"Chèque refusé ✔","Check cancelled ✔":"Chèque annulé ✔","Connected {x}":"Connecté à {x}","Couldn’t fill {sym} after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.":"Impossible d'exécuter {sym} après plusieurs tentatives — la liquidité on-chain accessible pour cette taille est inférieure à votre ordre. Essayez un montant plus petit ou passez un ordre limité.","Insufficient {sym} balance / no trustline":"Solde {sym} insuffisant / pas de trustline","Ladder built · {n} rungs":"Échelle créée · {n} échelons","Loaded {x}":"{x} chargé","Loaded {x} / XRP pool":"Pool {x} / XRP chargé","Log downloaded · {n} lines":"Journal téléchargé · {n} lignes","Order #{seq} cancelled ✓":"Ordre #{seq} annulé ✓","Pinned {n} events on the chart":"{n} événements épinglés sur le graphique","Re-checking {n} session(s)…":"Revérification de {n} session(s)…","Row {x} looks mistyped (checksum mismatch) — recheck it against Xaman":"La ligne {x} semble mal saisie (somme de contrôle incorrecte) — revérifiez-la avec Xaman","Setting {sym} trustline…":"Définition de la trustline {sym}…","Sign failed: {msg}":"Échec de la signature : {msg}","Submitted ✓ {x}":"Envoyé ✓ {x}","Up to {n} orders at a time":"Jusqu'à {n} ordres à la fois","Viewing {x} (watch-only)":"Affichage de {x} (lecture seule)","Wallet loaded · {x}":"Portefeuille chargé · {x}","Wallet restored ✓ · {x}":"Portefeuille restauré ✓ · {x}","Watching {x}":"Surveillance de {x}","⚠ {x} did not succeed on-ledger":"⚠ {x} n'a pas abouti sur le ledger","✅ {x} successful":"✅ {x} réussi","Cost basis from your last ":"Coût de base sur vos "," transactions — older history isn't counted yet.":" dernières transactions — l'historique plus ancien n'est pas encore compté."});
+Object.assign(I18N.dict.es, {"Alert set for {sym}":"Alerta configurada para {sym}","Cancel failed: {msg}":"Error al cancelar: {msg}","Check declined ✔":"Cheque rechazado ✔","Check cancelled ✔":"Cheque cancelado ✔","Connected {x}":"Conectado a {x}","Couldn’t fill {sym} after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.":"No se pudo completar {sym} tras varios intentos — la liquidez on-chain disponible para este tamaño es menor que tu orden. Prueba una cantidad menor o coloca una orden límite.","Insufficient {sym} balance / no trustline":"Saldo de {sym} insuficiente / sin trustline","Ladder built · {n} rungs":"Escalera creada · {n} escalones","Loaded {x}":"{x} cargado","Loaded {x} / XRP pool":"Pool {x} / XRP cargado","Log downloaded · {n} lines":"Registro descargado · {n} líneas","Order #{seq} cancelled ✓":"Orden #{seq} cancelada ✓","Pinned {n} events on the chart":"{n} eventos fijados en el gráfico","Re-checking {n} session(s)…":"Revisando {n} sesión(es)…","Row {x} looks mistyped (checksum mismatch) — recheck it against Xaman":"La fila {x} parece mal escrita (suma de verificación no coincide) — revísala con Xaman","Setting {sym} trustline…":"Estableciendo la trustline de {sym}…","Sign failed: {msg}":"Error al firmar: {msg}","Submitted ✓ {x}":"Enviado ✓ {x}","Up to {n} orders at a time":"Hasta {n} órdenes a la vez","Viewing {x} (watch-only)":"Viendo {x} (solo lectura)","Wallet loaded · {x}":"Billetera cargada · {x}","Wallet restored ✓ · {x}":"Billetera restaurada ✓ · {x}","Watching {x}":"Observando {x}","⚠ {x} did not succeed on-ledger":"⚠ {x} no se completó en el ledger","✅ {x} successful":"✅ {x} exitoso","Cost basis from your last ":"Base de costo de tus últimas "," transactions — older history isn't counted yet.":" transacciones — el historial más antiguo aún no se cuenta."});
+Object.assign(I18N.dict.ja, {"Buy {sym} (pay XRP)":"{sym} を購入（XRP で支払い）","Sell {sym} (receive XRP)":"{sym} を売却（XRP を受取）","🔑 Seed":"🔑 シード","🔒 This device has <b>no app lock</b>. <a href=\"#\" onclick=\"Lock.setup();return false\" style=\"color:var(--neon)\">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.":"🔒 このデバイスには<b>アプリロックがありません</b>。<a href=\"#\" onclick=\"Lock.setup();return false\" style=\"color:var(--neon)\">PINを設定</a>すれば、この端末を手にした人に読み込み済みのウォレットを開かれる心配がありません。"});
+Object.assign(I18N.dict.fr, {"Buy {sym} (pay XRP)":"Acheter {sym} (payer en XRP)","Sell {sym} (receive XRP)":"Vendre {sym} (recevoir des XRP)","🔑 Seed":"🔑 Seed","🔒 This device has <b>no app lock</b>. <a href=\"#\" onclick=\"Lock.setup();return false\" style=\"color:var(--neon)\">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.":"🔒 Cet appareil n'a <b>aucun verrou</b>. <a href=\"#\" onclick=\"Lock.setup();return false\" style=\"color:var(--neon)\">Définissez un PIN</a> pour que votre portefeuille chargé ne puisse pas être ouvert par quiconque récupère cet appareil."});
+Object.assign(I18N.dict.es, {"Buy {sym} (pay XRP)":"Comprar {sym} (pagar en XRP)","Sell {sym} (receive XRP)":"Vender {sym} (recibir XRP)","🔑 Seed":"🔑 Seed","🔒 This device has <b>no app lock</b>. <a href=\"#\" onclick=\"Lock.setup();return false\" style=\"color:var(--neon)\">Set a PIN</a> so your loaded wallet can't be opened by anyone who picks up this device.":"🔒 Este dispositivo no tiene <b>bloqueo</b>. <a href=\"#\" onclick=\"Lock.setup();return false\" style=\"color:var(--neon)\">Crea un PIN</a> para que tu billetera cargada no pueda ser abierta por quien tome este dispositivo."});
+Object.assign(I18N.dict.ja, {"No {sym} trustline yet — tap Buy to set it first.":"{sym} のトラストラインがまだありません — まず「買い」をタップして設定してください。"});
+Object.assign(I18N.dict.fr, {"No {sym} trustline yet — tap Buy to set it first.":"Pas encore de trustline {sym} — appuyez d'abord sur Acheter pour la définir."});
+Object.assign(I18N.dict.es, {"No {sym} trustline yet — tap Buy to set it first.":"Aún no hay trustline de {sym} — toca Comprar primero para configurarla."});
 function toast(msg, type = 'ok', ms = 2600) {
   try { msg = I18N.t(msg); } catch {}   // translate known static messages (untranslated → English)
   let wrap = document.getElementById('toastWrap');
@@ -2856,8 +2865,8 @@ function applyTokenChrome() {
   set('amm_tok_lbl', sym + ' ' + t('Reserve'));
   set('infoTitle', sym);
   set('execBtn', (typeof Swap !== 'undefined' && Swap.mode === 'sell') ? ('Quick Sell ' + sym) : ('Quick Buy ' + sym));
-  set('swapOptBuy', 'Buy ' + sym + '  (pay XRP)');
-  set('swapOptSell', 'Sell ' + sym + ' (receive XRP)');
+  set('swapOptBuy', I18N.t('Buy {sym} (pay XRP)').replace('{sym}', () => sym));
+  set('swapOptSell', I18N.t('Sell {sym} (receive XRP)').replace('{sym}', () => sym));
   // cockpit chrome
   set('ckptTicker', tick);
   set('ckptTokBalLbl', sym);
@@ -2872,7 +2881,7 @@ function viewWallet(addr) {
   if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(addr)) { toast('Invalid r-address', 'err'); return; }
   Wallet._setConnected(addr, 'watch');
   App.go('wallet');
-  toast('Viewing ' + short(addr) + ' (watch-only)', 'ok');
+  toast(I18N.t('Viewing {x} (watch-only)').replace('{x}', () => short(addr)), 'ok');
 }
 
 const DBG = {
@@ -2967,7 +2976,7 @@ const DBG = {
       a.download = 'terminal-log-' + APP_VERSION + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
-      toast('Log downloaded · ' + this.buf.length + ' lines', 'ok', 3000);
+      toast(I18N.t('Log downloaded · {n} lines').replace('{n}', () => this.buf.length), 'ok', 3000);
     } catch (e) { toast('Download failed — try Copy instead', 'err'); }
   },
   _persistSoon() { if (this._saveT) return; this._saveT = setTimeout(() => { this._saveT = null; this._persist(); }, 3000); },
@@ -4041,7 +4050,7 @@ const App = {
       const sp = await Data.spotXRP();
       const setP = (txt) => { const a = $('hdrPrice'); if (a) a.textContent = txt; const b = $('ckptPrice'); if (b) b.textContent = txt; };
       if (sp && sp.price) { setP(fmt(sp.price, 8) + ' XRP'); Alerts.check(sp.price); }
-      else { setP(t('no market')); DBG.warn('No price source (no AMM pool and no DEX offers).'); }
+      else { setP(I18N.t('no market')); DBG.warn('No price source (no AMM pool and no DEX offers).'); }
     } catch (e) { DBG.error('refreshHeaderPrice failed:', e.message); }
   },
   async refreshHeaderChange() {
@@ -4870,7 +4879,7 @@ const Chart = {
     const html = '<div class="find-h">🧠 ' + sym + ' — ' + rows.length + ' ' + rangeLbl + ' · ' + trades.length + ' trades scanned</div>' +
       find.map(([i, l, d]) => `<div class="find-row"><span class="fi">${i}</span><span class="fl">${l}</span><span class="fd">${d}</span></div>`).join('');
     Intel.open(html);
-    toast('Pinned ' + markers.length + ' events on the chart', 'ok');
+    toast(I18N.t('Pinned {n} events on the chart').replace('{n}', () => markers.length), 'ok');
   }
 };
 
@@ -5609,7 +5618,7 @@ const Xaman = {
     const rec = this.pending()[cid] || {};
     const acct = s.response?.account;
     // sign-in / connect returns an account but NO txid — log the user in here
-    if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast('Connected ' + short(acct), 'ok'); }
+    if (acct && !Wallet.addr) { Wallet._setConnected(acct, 'xaman'); toast(I18N.t('Connected {x}').replace('{x}', () => short(acct)), 'ok'); }
     const id = txidFromUrl || s.response?.txid || '';
     const label = rec.label || rec.txType || 'Transaction';
     const isTrade = /^(buy|sell)_/.test(cid || '');
@@ -5618,8 +5627,8 @@ const Xaman = {
     lsSet('signReturnGrace', 0);   // resolved — let normal splash/lock resume on later opens
     if (id) {
       this.verifyLedger(id).then(ok => {
-        if (ok) toast('✅ ' + label + ' successful', 'ok', 6000);
-        else if (ok === false) toast('⚠ ' + label + ' did not succeed on-ledger', 'err', 6000);
+        if (ok) toast(I18N.t('✅ {x} successful').replace('{x}', () => label), 'ok', 6000);
+        else if (ok === false) toast(I18N.t('⚠ {x} did not succeed on-ledger').replace('{x}', () => label), 'err', 6000);
         else toast(label + ' submitted — confirming…', 'work', 5000);
         try { Wallet.refresh(); } catch (e) {}
         if (isTrade) this._showMyTrades();
@@ -5687,7 +5696,7 @@ const Xaman = {
   async recoverAll() {
     const p = this.pending(); const keys = Object.keys(p).filter(k => p[k] && p[k].uuid && !p[k].resolved);
     if (!keys.length) { toast('No pending sessions', 'work'); return; }
-    toast('Re-checking ' + keys.length + ' session(s)…', 'work');
+    toast(I18N.t('Re-checking {n} session(s)…').replace('{n}', () => keys.length), 'work');
     for (const cid of keys) {
       const s = await this.status(this.pending()[cid].uuid);
       if (s?.meta?.signed) this._resolveSigned(cid, s, '');
@@ -5797,9 +5806,9 @@ const LocalAdapter = {
       const r = res && res.result;
       const code = r && r.meta && r.meta.TransactionResult;
       const hash = (r && r.hash) || (signed && signed.hash);
-      if (code === 'tesSUCCESS') { if (!quiet) { toast('Submitted ✓ ' + short(hash), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); } return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' }; }
+      if (code === 'tesSUCCESS') { if (!quiet) { toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); } return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' }; }
       DBG.warn('Local tx result:', code || '(none)'); if (!quiet) toast(txResultMsg(code), 'err', 6000); return { signed: false, txid: hash, code };
-    } catch (e) { DBG.error('Local sign/submit failed:', e && e.message); toast('Sign failed: ' + (e && e.message), 'err', 5000); return { signed: false }; }
+    } catch (e) { DBG.error('Local sign/submit failed:', e && e.message); toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (e && e.message)), 'err', 5000); return { signed: false }; }
   },
   // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
   // Pre-sign EVERY tx locally with sequential Sequence numbers + one shared LastLedgerSequence + one fee, then
@@ -5939,7 +5948,7 @@ const Wallet = {
     return Busy.run('connect', null, null, async () => {
       try {
         const res = await Xaman.signAndWait({ TransactionType: 'SignIn' }, { cid: Xaman.newCid('signin'), label: 'Sign In' });
-        if (res.signed && res.account) { this.use('xaman', res.account, true); toast('Connected ' + short(this.addr), 'ok'); }
+        if (res.signed && res.account) { this.use('xaman', res.account, true); toast(I18N.t('Connected {x}').replace('{x}', () => short(this.addr)), 'ok'); }
         else toast('Sign-in not completed', 'err');
       } catch (e) { DBG.error('Wallet.connectXaman failed:', e.message); toast(e.message, 'err', 4000); }
     }, 180000);
@@ -5948,7 +5957,7 @@ const Wallet = {
     const a = ((addr || prompt('Enter an XRPL r-address to watch (read-only, no signing):')) || '').trim();
     if (!a) return;
     if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(a)) { toast('That does not look like an r-address', 'err'); return; }
-    this._setConnected(a, 'watch'); toast('Watching ' + short(a), 'ok');
+    this._setConnected(a, 'watch'); toast(I18N.t('Watching {x}').replace('{x}', () => short(a)), 'ok');
   },
   // Bring-your-own-wallet import sheet
   importSheet() {
@@ -6012,7 +6021,7 @@ const Wallet = {
     for (let i = 0; i < 8; i++) { const el = $('sn_' + i); rows.push((el ? el.value : '').replace(/\D/g, '')); }
     if (rows.some(r => r.length !== 6)) { toast('Fill all 8 rows — 6 digits each (A–H)', 'work', 4000); return; }
     const bad = rows.map((r, i) => Wallet._snRowValid(r, i) ? null : String.fromCharCode(65 + i)).filter(Boolean);
-    if (bad.length) { toast('Row ' + bad.join(', ') + ' looks mistyped (checksum mismatch) — recheck it against Xaman', 'err', 6000); return; }
+    if (bad.length) { toast(I18N.t('Row {x} looks mistyped (checksum mismatch) — recheck it against Xaman').replace('{x}', () => bad.join(', ')), 'err', 6000); return; }
     Wallet.connectLocal(rows.join(' '));
   },
   _byoFile(ev) {
@@ -6030,7 +6039,7 @@ const Wallet = {
     LocalAdapter.set(w); LocalAdapter._raw = String(raw).trim();
     this.use('local', w.classicAddress, false);   // tears down others; on-device persistence handled by the PIN vault
     try { Confirm.close(); } catch {}
-    toast('Wallet loaded · ' + short(this.addr), 'ok', 4000);
+    toast(I18N.t('Wallet loaded · {x}').replace('{x}', () => short(this.addr)), 'ok', 4000);
     // Persistence: with a PIN set, the seed is saved encrypted on this device IMMEDIATELY (no opt-in) so a
     // PIN unlock brings the SIGNING wallet straight back — never watch-only. Without a PIN, prompt to set one.
     try {
@@ -6394,7 +6403,7 @@ const WalletScan = {
   // Tap a token in the dossier → close the scanner and load that token's chart/trade screen.
   loadToken(issuer, cur) {
     this.close();
-    try { selectToken({ currency: cur, issuer: issuer, ticker: curDisplay(cur), source: 'loadToken' }); App.go('trades'); toast('Loaded ' + curDisplay(cur), 'ok'); }
+    try { selectToken({ currency: cur, issuer: issuer, ticker: curDisplay(cur), source: 'loadToken' }); App.go('trades'); toast(I18N.t('Loaded {x}').replace('{x}', () => curDisplay(cur)), 'ok'); }
     catch (e) { toast('Could not load token', 'err'); }
   },
   async scan(addr) {
@@ -6932,7 +6941,7 @@ const LimitUI = {
     const nB = rungs.filter(r => r.sd === 'buy').length, nS = rungs.length - nB;
     const d = $('limGridDetails'); if (d) d.open = false;     // collapse builder so rungs are visible
     this.recalc();
-    toast('Ladder built · ' + rungs.length + ' rungs' + (nB && nS ? ' (' + nB + ' buy + ' + nS + ' sell)' : '') + (skipped ? ' · ' + skipped + ' dust skipped' : ''), 'ok', 3000);
+    toast(I18N.t('Ladder built · {n} rungs').replace('{n}', () => rungs.length) + (nB && nS ? ' (' + nB + ' buy + ' + nS + ' sell)' : '') + (skipped ? ' · ' + skipped + ' dust skipped' : ''), 'ok', 3000);
   },
   gridPanelHtml() {
     const sym = TKSYM(), g = this.grid;
@@ -7016,7 +7025,7 @@ const LimitUI = {
   addRow() {
     if (!this.multiAllowed()) return;
     const rc = $('limRows'); if (!rc) return;
-    if (rc.querySelectorAll('.lim-row').length >= this.MAX_RUNGS) { toast('Up to ' + this.MAX_RUNGS + ' orders at a time', 'work'); return; }
+    if (rc.querySelectorAll('.lim-row').length >= this.MAX_RUNGS) { toast(I18N.t('Up to {n} orders at a time').replace('{n}', () => this.MAX_RUNGS), 'work'); return; }
     rc.insertAdjacentHTML('beforeend', this.rowHtml(false, this.side));
     this.recalc();
   },
@@ -7088,7 +7097,7 @@ const LimitUI = {
     if (this._busy) return;
     if (Wallet.walletType === 'watch' || !Wallet.addr) { toast('Connect Xaman or load a seed to place orders', 'work'); return; }
     let orders = this._rows().filter(r => r.px > 0 && r.am > 0).map(r => ({ px: r.px, am: r.am, sd: r.sd }));
-    if (!orders.length) { toast(t('Enter a price and amount'), 'work'); return; }
+    if (!orders.length) { toast(I18N.t('Enter a price and amount'), 'work'); return; }
     if (!this.multiAllowed() && orders.length > 1) { orders = orders.slice(0, 1); toast('Xaman places one at a time — submitting the first order', 'work', 3200); }
     const sym = TKSYM();
     const nBuy = orders.filter(o => o.sd === 'buy').length, nSell = orders.length - nBuy;
@@ -7277,7 +7286,7 @@ const LimitUI = {
         if (res && res.signed) { done++; this._queue.delete(seq); this._removeOO(seq); } else { this._markOO(seq, false); }
         if (!local) break;   // Xaman round-trips per signature — do one and let the user tap again
       }
-    } catch (e) { toast('Cancel failed: ' + e.message, 'err'); }
+    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
     const stopped = this._stopCancel; this._busy = false; this._stopCancel = false;
     if (local) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok');
     else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel selected again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
@@ -7306,7 +7315,7 @@ const LimitUI = {
     const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
     this._busy = false;
     if (res && res.signed) {
-      toast('Order #' + seq + ' cancelled ✓', 'ok');
+      toast(I18N.t('Order #{seq} cancelled ✓').replace('{seq}', () => seq), 'ok');
       this._removeOO(seq);
       try { Wallet.refresh(); } catch {}
       setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);   // reconcile against the ledger
@@ -7320,7 +7329,7 @@ const LimitUI = {
     try {
       const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
       offers = (r.result && r.result.offers) || [];
-    } catch (e) { toast('Cancel failed: ' + e.message, 'err'); return; }
+    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); return; }
     if (!offers.length) return;
     const local = Wallet.walletType === 'local', total = offers.length, btn = $('limCancelAll');
     this._busy = true; this._stopCancel = false;
@@ -7346,7 +7355,7 @@ const LimitUI = {
         if (res && res.signed) { done++; this._removeOO(o.seq); } else { this._markOO(o.seq, false); }
         if (!local) break;   // Xaman round-trips per signature; do one and let the user repeat
       }
-    } catch (e) { toast('Cancel failed: ' + e.message, 'err'); }
+    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
     const stopped = this._stopCancel;
     this._busy = false; this._stopCancel = false;
     if (local) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok');
@@ -7395,7 +7404,7 @@ const Swap = {
   toggleDegen() {
     this.degen = !this.degen; try { lsSet('degen', this.degen); } catch {}
     this._syncDegenUI();
-    toast(this.degen ? '⚡ DEGEN ON — instant orders, no confirms' : 'Degen off — confirmations back on', this.degen ? 'ok' : 'work', 2800);
+    toast(this.degen ? I18N.t('⚡ DEGEN ON — instant orders, no confirms') : I18N.t('Degen off — confirmations back on'), this.degen ? 'ok' : 'work', 2800);
   },
   _syncDegenUI() {
     try { this.degen = lsGet('degen', this.degen); } catch {}
@@ -7446,7 +7455,7 @@ const Swap = {
     for (let i = 0; i < rungs.length; i++) {
       const slip = rungs[i];
       if (this._mktAttempts >= this.MKT_MAX_ATTEMPTS) {
-        toast('Couldn’t fill ' + sym + ' after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.', 'err', 8000);
+        toast(I18N.t('Couldn’t fill {sym} after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.').replace('{sym}', () => sym), 'err', 8000);
         return { done: true };
       }
       try { await Data.getPool(true); } catch {}
@@ -7471,7 +7480,7 @@ const Swap = {
         // mistake a missing trustline for slippage and waste attempts climbing.
         if (mode === 'buy' && i === 0) {
           try { await Wallet.refreshTrustline(); } catch {}
-          if (!Wallet.hasTrustline()) { toast('No ' + sym + ' trustline yet — tap Buy to set it first.', 'work', 5000); return { done: true }; }
+          if (!Wallet.hasTrustline()) { toast(I18N.t('No {sym} trustline yet — tap Buy to set it first.').replace('{sym}', () => sym), 'work', 5000); return { done: true }; }
         }
         continue;                                                 // genuinely too tight → next rung up
       }
@@ -7707,7 +7716,7 @@ const Swap = {
           ['Pay', fmt(amt, 6) + ' XRP'], ['Token', TKSYM()], ['Issuer', short(TK().issuer)],
           ['Note', 'A trustline lets your wallet hold ' + TKSYM() + ' (small XRP reserve).']
         ], async () => {
-          toast('Setting ' + TKSYM() + ' trustline…', 'work', 2500);
+          toast(I18N.t('Setting {sym} trustline…').replace('{sym}', () => TKSYM()), 'work', 2500);
           const ok = await Wallet.submitTrustline();
           if (!ok) { toast('Trustline not confirmed — tap Buy to try again', 'work', 4500); return; }
           toast(TKSYM() + ' trustline active ✓ — buying…', 'ok', 2500);
@@ -7745,7 +7754,7 @@ const Swap = {
     let tx, lines;
     if (this.otype === 'limit') {
       // resting limit order on the XRPL DEX (OfferCreate) — fills at your price or better, no slippage
-      if (this.mode === 'sell' && (!Wallet.hasTrustline() || (Wallet._tokBal || 0) < amt)) { toast('Insufficient ' + sym + ' balance / no trustline', 'err'); return; }
+      if (this.mode === 'sell' && (!Wallet.hasTrustline() || (Wallet._tokBal || 0) < amt)) { toast(I18N.t('Insufficient {sym} balance / no trustline').replace('{sym}', () => sym), 'err'); return; }
       const tokAmt = { currency: code, issuer: iss, value: tokPrec(this.mode === 'buy' ? est.out : amt) };
       const xrpAmt = xrpl.xrpToDrops(String(Math.floor((this.mode === 'buy' ? amt : est.out) * 1e6) / 1e6));
       tx = this.mode === 'buy'
@@ -7761,7 +7770,7 @@ const Swap = {
       ];
     } else {
       // ── market order: try 0% first, escalate to the cap, then ask the user if it still won't fill ──
-      if (this.mode === 'sell' && (!Wallet.hasTrustline() || (Wallet._tokBal || 0) < amt)) { toast('Insufficient ' + sym + ' balance / no trustline', 'err'); return; }
+      if (this.mode === 'sell' && (!Wallet.hasTrustline() || (Wallet._tokBal || 0) < amt)) { toast(I18N.t('Insufficient {sym} balance / no trustline').replace('{sym}', () => sym), 'err'); return; }
       const cap = this._orderCap();
       const build = (e, slip) => {
         const sf = slip / 100;
@@ -7905,7 +7914,7 @@ const Pools = {
       this.view = 'xrpman';          // set first so selectToken's re-render lands on the pool view
       selectToken(t);
       this.show('xrpman');
-      toast('Loaded ' + ('$' + (t.ticker || curDisplay(t.currency)).replace(/^\$+/, '')) + ' / XRP pool', 'ok');
+      toast(I18N.t('Loaded {x} / XRP pool').replace('{x}', () => '$' + (t.ticker || curDisplay(t.currency)).replace(/^\$+/, '')), 'ok');
     } catch (e) { DBG.warn('openPool: ' + e.message); }
   },
   async renderMine() {
@@ -7976,7 +7985,7 @@ const Pools = {
       selectToken({ currency: tok.currency, issuer: tok.issuer, ticker: tok.ticker, source: 'position' });
       this.show('xrpman');
       if (tab) { try { AMM.setTab(tab); } catch (e) {} }
-      toast('Loaded $' + (tok.ticker || curDisplay(tok.currency) || '').replace(/^\$+/, '') + ' / XRP pool', 'ok');
+      toast(I18N.t('Loaded {x} / XRP pool').replace('{x}', () => '$' + (tok.ticker || curDisplay(tok.currency) || '').replace(/^\$+/, '')), 'ok');
     } catch (e) { DBG.warn('openPoolToken: ' + e.message); }
   },
 };
@@ -8107,13 +8116,13 @@ const Inbox = {
     const tx = { TransactionType: 'CheckCash', Account: Wallet.addr, CheckID: id, Amount: i.sendMax };
     const lines = [['Action', 'Cash check'], ['Amount', this._amt(i.sendMax)], ['From', short(i.from)]];
     if (iou) lines.push(['Note', 'Needs a trustline to ' + curDisplay(i.sendMax.currency)]);
-    Confirm.show('Cash check', lines, async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cash check' }); if (r && r.signed) { toast('Check cashed ✔', 'ok', 4000); this._after(); } });
+    Confirm.show('Cash check', lines, async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cash check' }); if (r && r.signed) { toast(I18N.t('Check cashed ✔'), 'ok', 4000); this._after(); } });
   },
   async cancelCheck(id) {
     const i = this._find(id); if (!i) return;
     const tx = { TransactionType: 'CheckCancel', Account: Wallet.addr, CheckID: id };
     Confirm.show(i.incoming ? 'Decline check' : 'Cancel check', [['Action', i.incoming ? 'Decline incoming check' : 'Cancel your check'], ['Amount', this._amt(i.sendMax)]],
-      async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cancel check' }); if (r && r.signed) { toast('Check ' + (i.incoming ? 'declined' : 'cancelled') + ' ✔', 'ok', 3500); this._after(); } });
+      async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cancel check' }); if (r && r.signed) { toast((i.incoming ? t('Check declined ✔') : t('Check cancelled ✔')), 'ok', 3500); this._after(); } });
   },
   async finishEscrow(id) {
     const i = this._find(id); if (!i) return;
@@ -9521,7 +9530,7 @@ const Lock = {
     const pi = $('pinInput'); if (pi) pi.value = '';
     this._doUnlock();
     if (this.hasRemembered() && (typeof Wallet === 'undefined' || Wallet.walletType !== 'local')) {
-      const ok = await this.restoreWallet(pin); if (ok) toast('Wallet restored ✓ · ' + short(Wallet.addr), 'ok', 3500);
+      const ok = await this.restoreWallet(pin); if (ok) toast(I18N.t('Wallet restored ✓ · {x}').replace('{x}', () => short(Wallet.addr)), 'ok', 3500);
     }
   },
   // ── Optional Face ID / fingerprint unlock (WebAuthn). ADDITIVE on top of the PIN — never instead of it.
@@ -9955,7 +9964,7 @@ const Alerts = {
     if (!above && !below) { this.save(null); Confirm.close(); toast('Alerts cleared', 'ok'); return; }
     this.save({ above: above || null, below: below || null });
     if (window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch {} }
-    Confirm.close(); toast('Alert set for ' + TKSYM(), 'ok');
+    Confirm.close(); toast(I18N.t('Alert set for {sym}').replace('{sym}', () => TKSYM()), 'ok');
   },
   check(price) {
     const a = this.get(); if (!a || price == null) return;
@@ -10111,20 +10120,20 @@ const Portfolio = {
     const inEl = $('pfAddAddr'), lbEl = $('pfAddLabel');
     const addr = (inEl && inEl.value || '').trim();
     const label = (lbEl && lbEl.value || '').trim().slice(0, 40);
-    if (!this._isAddr(addr)) { toast(t('Enter a valid r-address (starts with r).'), 'err'); return; }
-    if (addr === Wallet.addr) { toast(t('That’s your connected wallet — already in the total.'), 'work', 3500); return; }
+    if (!this._isAddr(addr)) { toast(I18N.t('Enter a valid r-address (starts with r).'), 'err'); return; }
+    if (addr === Wallet.addr) { toast(I18N.t('That’s your connected wallet — already in the total.'), 'work', 3500); return; }
     const list = this.tracked();
-    if (list.some(w => w.addr === addr)) { toast(t('Already tracking that wallet.'), 'work'); return; }
-    if (list.length >= 25) { toast(t('Tracking limit reached (25 wallets).'), 'work'); return; }
+    if (list.some(w => w.addr === addr)) { toast(I18N.t('Already tracking that wallet.'), 'work'); return; }
+    if (list.length >= 25) { toast(I18N.t('Tracking limit reached (25 wallets).'), 'work'); return; }
     list.push({ addr, label }); this._saveTracked(list);
     if (inEl) inEl.value = ''; if (lbEl) lbEl.value = '';
-    toast(t('Tracking') + ' ' + short(addr) + ' · ' + t('watch-only'), 'ok');
+    toast(I18N.t('Tracking') + ' ' + short(addr) + ' · ' + t('watch-only'), 'ok');
     this.renderTracked(); this._refreshTracked(addr);
   },
   removeWallet(addr) {
     this._saveTracked(this.tracked().filter(w => w.addr !== addr));
     if (this._twVals) delete this._twVals[addr];
-    toast(t('Removed') + ' ' + short(addr), 'ok', 1500);
+    toast(I18N.t('Removed') + ' ' + short(addr), 'ok', 1500);
     this.renderTracked(); this._applyGrandTotal();
   },
   relabel(addr) {
@@ -10230,7 +10239,7 @@ const Portfolio = {
   },
   exportTax(kind) {
     const rows = this._taxRows();
-    if (!rows.length) { toast(t('Nothing to export yet — connect or add a wallet.'), 'work', 3500); return; }
+    if (!rows.length) { toast(I18N.t('Nothing to export yet — connect or add a wallet.'), 'work', 3500); return; }
     const grand = rows.reduce((s, r) => s + (Number(r.valueXrp) || 0), 0);
     const xu = (typeof Chart !== 'undefined' && Chart._xrpUsd) || 0;
     const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
@@ -10245,8 +10254,8 @@ const Portfolio = {
       a.download = (CONFIG.brand || 'Terminal') + '-portfolio-' + new Date().toISOString().slice(0, 10) + '.' + ext;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
-      toast(t('Exported') + ' ' + ext.toUpperCase(), 'ok');
-    } catch (e) { toast(t('Export failed'), 'err'); }
+      toast(I18N.t('Exported') + ' ' + ext.toUpperCase(), 'ok');
+    } catch (e) { toast(I18N.t('Export failed'), 'err'); }
   },
   _csvCell(v) { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; },
   _n6(v) { return (v == null || v === '' || isNaN(v)) ? '' : Number(v).toFixed(6); },
@@ -10297,7 +10306,7 @@ const Portfolio = {
       '<p class="pf-print-sub">Generated ' + this._esc(stamp) + (xu ? ' · XRP/USD ' + xu : '') + ' · ' + this._esc(APP_VERSION) + '</p>' +
       '<table><thead><tr><th>Asset</th><th class="num">Balance</th><th class="num">Price (XRP)</th><th class="num">Value (XRP)</th><th class="num">Value (USD)</th></tr></thead><tbody>' + body + '</tbody></table>' +
       '<p class="pf-print-note">A holdings snapshot valued at the current market — not tax advice. Verify with your accountant. Use your browser’s “Save as PDF”.</p>';
-    try { window.print(); } catch (e) { toast(t('Could not open print — try CSV/TXT'), 'err'); }
+    try { window.print(); } catch (e) { toast(I18N.t('Could not open print — try CSV/TXT'), 'err'); }
   },
   // ══════════════ WALLET TRANSACTIONS & P&L — date-range report (realized + unrealized) ══════════════
   // Reuses the on-ledger trade parser (_walletTrades) + price cache. Windowed realized P&L attributes each
@@ -10357,8 +10366,8 @@ const Portfolio = {
   async plGenerate() {
     if (this._plBusy) return;
     const addr = this._plWallet();
-    if (addr === '__bad__') { toast(t('Enter a valid r-address (starts with r).'), 'err'); return; }
-    if (!addr) { toast(t('Connect or enter a wallet address first.'), 'work', 3500); return; }
+    if (addr === '__bad__') { toast(I18N.t('Enter a valid r-address (starts with r).'), 'err'); return; }
+    if (!addr) { toast(I18N.t('Connect or enter a wallet address first.'), 'work', 3500); return; }
     this._plBusy = true;
     const note = $('plNote'); if (note) { note.style.display = ''; note.textContent = t('Scanning…'); }
     const btn = $('plGenBtn'); if (btn) btn.disabled = true;
@@ -10399,7 +10408,7 @@ const Portfolio = {
       rows.sort((a, b) => (Math.abs(b.realized) + Math.abs(b.unrealized || 0)) - (Math.abs(a.realized) + Math.abs(a.unrealized || 0)));
       this._plReport = { addr: addr, fromMs: fromMs, toMs: toMs, rows: rows, exhausted: exhausted, xu: xu, at: now() };
       this._renderPlReport();
-    } catch (e) { DBG.warn('P&L report failed: ' + (e && e.message)); toast(t('Report failed — try again'), 'err'); }
+    } catch (e) { DBG.warn('P&L report failed: ' + (e && e.message)); toast(I18N.t('Report failed — try again'), 'err'); }
     finally { this._plBusy = false; if (btn) btn.disabled = false; if (note) note.style.display = 'none'; }
   },
   _plRangeLabel(rep) { const d = ms => new Date(ms).toISOString().slice(0, 10); return (rep.fromMs ? d(rep.fromMs) : t('start')) + ' → ' + d(rep.toMs); },
@@ -10435,7 +10444,7 @@ const Portfolio = {
     if (ch) ch.textContent = open ? '▾' : '▸';
   },
   exportPl(kind) {
-    const rep = this._plReport; if (!rep || !rep.rows.length) { toast(t('Generate a report first.'), 'work'); return; }
+    const rep = this._plReport; if (!rep || !rep.rows.length) { toast(I18N.t('Generate a report first.'), 'work'); return; }
     if (kind === 'csv') return this._dl(this._plCsv(rep), 'text/csv', 'csv');
     if (kind === 'pdf') return this._plPrint(rep);
   },
@@ -10484,7 +10493,7 @@ const Portfolio = {
       (anyU ? '<tr class="grand"><td>GRAND TOTAL Unrealized</td><td class="num">' + gu.toFixed(6) + ' XRP ' + usd(gu) + '</td></tr>' : '') +
       '<tr class="grand"><td>GRAND TOTAL P&L</td><td class="num">' + tot.toFixed(6) + ' XRP ' + usd(tot) + '</td></tr></tbody></table>' +
       '<p class="pf-print-note">Average-cost, XRP terms, from on-ledger swaps. Snapshot — not tax advice.</p>';
-    try { window.print(); } catch (e) { toast(t('Could not open print — try CSV'), 'err'); }
+    try { window.print(); } catch (e) { toast(I18N.t('Could not open print — try CSV'), 'err'); }
   },
   _empty() {
     const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
@@ -10688,7 +10697,7 @@ const Portfolio = {
   },
   exportAllTx(kind) {
     const rows = this._txExportRows();
-    if (!rows.length) { toast(t('No transactions to export — open Portfolio with a connected wallet so it can scan your history first.'), 'work', 4200); return; }
+    if (!rows.length) { toast(I18N.t('No transactions to export — open Portfolio with a connected wallet so it can scan your history first.'), 'work', 4200); return; }
     const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
     const text = kind === 'txt' ? this._txTxt(rows, stamp) : this._txCsv(rows, stamp);
     try {
@@ -10697,8 +10706,8 @@ const Portfolio = {
       a.download = (CONFIG.brand || 'Terminal') + '-transactions-' + new Date().toISOString().slice(0, 10) + '.' + (kind === 'txt' ? 'txt' : 'csv');
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 5000);
-      toast(t('Exported') + ' ' + rows.length + ' ' + t('transactions'), 'ok', 3000);
-    } catch (e) { toast(t('Export failed — try again'), 'err'); }
+      toast(I18N.t('Exported') + ' ' + rows.length + ' ' + t('transactions'), 'ok', 3000);
+    } catch (e) { toast(I18N.t('Export failed — try again'), 'err'); }
   },
   setFilter(f) { this._txFilter = f; document.querySelectorAll('#pfFilters .pf-chip').forEach(b => b.classList.toggle('active', b.dataset.f === f)); this._renderTxList(); },
   _renderTxList() {
@@ -11059,17 +11068,17 @@ const UI = {
   },
   _saveApiKey() {
     const el = $('apiKeyInput'); const v = (el && el.value || '').trim();
-    if (!v) { toast(t('Enter a key first'), 'work'); return; }
+    if (!v) { toast(I18N.t('Enter a key first'), 'work'); return; }
     lsSet('xrpltoKey', v);
     // a key changes the quota → drop the backoff and cached-empty results so data reloads immediately
     try { Data._xrpltoBackoff = 0; Data._ohlcRaw = {}; Data.ohlcCache = {}; Data._otdCache = {}; Chart._clearCache(); } catch (e) {}
-    Confirm.close(); toast(t('API key saved — reloading chart data'), 'ok');
+    Confirm.close(); toast(I18N.t('API key saved — reloading chart data'), 'ok');
     try { if (App.tab === 'trades') Chart.render(); } catch (e) {}
   },
   _clearApiKey() {
     try { localStorage.removeItem('xrpltoKey'); } catch (e) {}
     try { Data._ohlcRaw = {}; Data.ohlcCache = {}; Chart._clearCache(); } catch (e) {}
-    Confirm.close(); toast(t('API key removed'), 'ok');
+    Confirm.close(); toast(I18N.t('API key removed'), 'ok');
   },
   menu() {
     const errs = DBG.buf.filter(e => e.level === 'error').length;
@@ -11558,7 +11567,7 @@ const UI = {
     $('searchResults').innerHTML = `<div class="disco-h">Results</div>` + list.slice(0, 25).map(t => this.tokenRow(t)).join('');
   },
   pickToken(metaEnc) {
-    try { const t = JSON.parse(decodeURIComponent(metaEnc)); t.source = t.source || 'search'; Confirm.close(); selectToken(t); App.go('trades'); toast('Loaded ' + (t.display || ('$' + (t.ticker || curDisplay(t.currency)))), 'ok'); }
+    try { const t = JSON.parse(decodeURIComponent(metaEnc)); t.source = t.source || 'search'; Confirm.close(); selectToken(t); App.go('trades'); toast(I18N.t('Loaded {x}').replace('{x}', () => (t.display || ('$' + (t.ticker || curDisplay(t.currency))))), 'ok'); }
     catch (e) { toast('Could not select token', 'err'); }
   },
   gotoWallet(addr) { Confirm.close(); viewWallet(addr); },
