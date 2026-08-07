@@ -110,6 +110,18 @@ button{font-family:inherit;cursor:pointer}
 .wchip .wd{width:6px;height:6px;border-radius:50%;background:var(--border-light);flex:0 0 auto}
 .wchip.active{border-color:var(--neon);color:var(--neon);background:var(--neon-dim);box-shadow:0 0 8px var(--neon-glow)}
 .wchip.active .wd{background:var(--neon);box-shadow:0 0 6px var(--neon)}
+.cw-field{margin-top:12px}
+.cw-flabel{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.62em;letter-spacing:.5px;color:var(--neon);font-family:'Orbitron',sans-serif;text-transform:uppercase;margin-bottom:5px}
+.cw-copy{padding:4px 10px!important;font-size:.9em;width:auto!important;min-height:0!important}
+.cw-addr{background:var(--bg3);border:1px solid var(--border-light);border-radius:10px;padding:10px 11px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.9em;word-break:break-all}
+.cw-secret{background:#000;border:1px solid var(--neon-mid);border-radius:10px;padding:11px;color:var(--neon);font-family:'Share Tech Mono',monospace;font-size:.95em;word-break:break-all;cursor:pointer;min-height:20px}
+.cw-blur{filter:blur(7px);user-select:none}
+.cw-hidden{background:#000;border:1px dashed var(--border-light);border-radius:10px;padding:16px;text-align:center;color:var(--text-dim);font-family:'Share Tech Mono',monospace;cursor:pointer;letter-spacing:3px}
+.cw-hidden small{display:block;letter-spacing:.5px;margin-top:6px;font-size:.62em}
+.cw-words{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.cw-word{background:var(--bg3);border:1px solid var(--border-light);border-radius:8px;padding:7px 6px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.8em;display:flex;align-items:center;gap:5px;overflow:hidden}
+.cw-word i{color:var(--text-dim);font-style:normal;font-size:.8em;min-width:14px;text-align:right}
+.cw-rchip{background:var(--neon-dim);color:var(--neon);border:1px solid var(--border-light);border-radius:8px;padding:9px 11px;font-family:'Share Tech Mono',monospace;font-weight:bold}
 .wlogo{flex:0 0 auto;width:30px;height:30px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1}
 .wlogo svg{width:22px;height:22px;display:block}
 .wlogo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -1098,6 +1110,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <div class="chips sm" id="slipChips">
         <button class="chip" data-slip="auto" onclick="Swap.setSlip('auto')" title="Auto: just above the live price impact" data-i18n="Auto">Auto</button>
         <button class="chip active" data-slip="0.25" onclick="Swap.setSlip(0.25)" title="0.25% — a tight cap that still fills most liquid tokens">0.25%</button>
+        <button class="chip" data-slip="0.009" onclick="Swap.setSlip(0.009)" title="0.009% — ultra-tight; fills only at quote-or-better">0.009%</button>
         <button class="chip" data-slip="0.5" onclick="Swap.setSlip(0.5)">0.5%</button>
         <button class="chip" data-slip="3" onclick="Swap.setSlip(3)">3%</button>
         <span class="slip-cust"><input id="slipInput" type="number" min="0" max="50" step="0.1" inputmode="decimal" placeholder="max %" data-i18n-ph="max %" oninput="Swap.setCustomSlip(this.value)" onfocus="this.select()"><span class="pct">%</span></span>
@@ -1239,6 +1252,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button class="wchip" data-w="local" onclick="Wallet.importSheet()"><span class="wd"></span>🔑 Seed</button>
       <button class="wchip" data-w="watch" onclick="Wallet.connectWatch()"><span class="wd"></span><span data-i18n="👁 Watch">👁 Watch</span></button>
       <button class="wchip" onclick="Wallets.open()"><span class="wd"></span><span data-i18n="🗂 Wallets">🗂 Wallets</span></button>
+      <button class="wchip" onclick="CreateWallet.open()"><span class="wd"></span><span data-i18n="🌱 Create">🌱 Create</span></button>
     </div>
     <div id="walletDisconnected">
       <p class="note" data-i18n-html="Connect <b>Xaman</b> (recommended — your keys stay in your wallet and never touch this app). Or <b>bring your own key</b> below for self-custody signing held in memory on this device only.">Connect <b>Xaman</b> (recommended — your keys stay in your wallet and never touch this app). Or <b>bring your own key</b> below for self-custody signing held in memory on this device only.</p>
@@ -1289,6 +1303,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     </div>
     <button class="btn btn-ghost" id="contactsBtn" style="margin-top:8px" onclick="Contacts.open()"><span data-i18n="📇 Address Book">📇 Address Book</span> <span class="inbox-badge" id="contactsCount" style="background:var(--border-light);color:var(--text)">0</span></button>
     <button class="btn btn-neon" id="walletAddTrust" style="display:none;margin-top:8px" onclick="Wallet.addTrustline()" data-i18n="＋ Add Trustline">＋ Add Trustline</button>
+    <button class="btn btn-ghost" id="walletRemoveTrust" style="display:none;margin-top:8px" onclick="Wallet.removeTrustline()">Remove Trustline</button>
   </div>
 
   <div class="card lockable" id="inboxCard" style="display:none">
@@ -1660,13 +1675,13 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.32-chart-firstfit';
+const APP_VERSION = 'v2.6.36-wallet-trading';
 // XRPMan talk-bot face — embedded round avatar shared by the splash greeter, in-app strip, and AI panel.
 const BOT_FACE = 'data:image/jpeg;base64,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';
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.src = BOT_FACE; }); } catch (e) {}
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
-const WHATS_NEW_VER = 'wn-2026-07-14b-portfolio-deep-history';
+const WHATS_NEW_VER = 'wn-2026-08-07-wallet-trading';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2708,6 +2723,9 @@ Object.assign(I18N.dict.es, {"⚠ One-sided deposit shifts the pool ratio and in
 Object.assign(I18N.dict.ja, {"⚠ One-sided withdrawal shifts the pool ratio and incurs the AMM fee.":"⚠ 片側引き出しはプール比率を変動させ、AMM手数料がかかります。","⚠ One-sided withdrawal — about {p} price impact vs a two-sided exit. It shifts the pool ratio and incurs the AMM fee.":"⚠ 片側引き出し — 両側引き出しに対して約 {p} の価格インパクト。プール比率を変動させ、AMM手数料がかかります。"});
 Object.assign(I18N.dict.fr, {"⚠ One-sided withdrawal shifts the pool ratio and incurs the AMM fee.":"⚠ Un retrait unilatéral décale le ratio du pool et entraîne les frais AMM.","⚠ One-sided withdrawal — about {p} price impact vs a two-sided exit. It shifts the pool ratio and incurs the AMM fee.":"⚠ Retrait unilatéral — environ {p} d'impact sur le prix par rapport à un retrait bilatéral. Il décale le ratio du pool et entraîne les frais AMM."});
 Object.assign(I18N.dict.es, {"⚠ One-sided withdrawal shifts the pool ratio and incurs the AMM fee.":"⚠ Un retiro unilateral desplaza la proporción del pool e implica la comisión del AMM.","⚠ One-sided withdrawal — about {p} price impact vs a two-sided exit. It shifts the pool ratio and incurs the AMM fee.":"⚠ Retiro unilateral — alrededor de {p} de impacto en el precio frente a un retiro bilateral. Desplaza la proporción del pool e implica la comisión del AMM."});
+Object.assign(I18N.dict.ja, {"🌱 Create":"🌱 作成","CREATE A NEW WALLET":"新しいウォレットを作成","Write your secret down and keep it offline.":"秘密（シード）を書き留めて、オフラインで保管してください。","It is generated only in this browser and shown once — anyone who has it controls the funds and no one can recover it for you. Nothing is uploaded.":"このブラウザ内だけで生成され、一度だけ表示されます。持っている人は誰でも資金を管理でき、誰も復元できません。どこにも送信されません。","Seed + Numbers":"シード＋番号","24 Words":"24単語","Generating a fresh wallet…":"新しいウォレットを生成中…","Custom address (vanity) — advanced":"カスタムアドレス（バニティ）— 詳細","24-Word Recovery Phrase":"24単語のリカバリーフレーズ","A 24-word account is its own key type — it has no family seed or secret numbers. Import it with the 24-word option in any XRPL wallet.":"24単語のアカウントは独立した鍵の種類です。ファミリーシードやシークレットナンバーはありません。任意のXRPLウォレットで24単語オプションからインポートしてください。","Family Seed":"ファミリーシード","Secret Numbers (A–H)":"シークレットナンバー（A–H）","Same wallet as the family seed — two ways to write one secret. Restores the same address anywhere.":"ファミリーシードと同じウォレットです。1つの秘密を2通りで書いたもので、どこでも同じアドレスを復元します。","Tap to reveal":"タップで表示","Hide":"隠す","Reveal":"表示","Regenerate":"再生成","Use this wallet":"このウォレットを使う","“Use this wallet” loads it for signing on this device only and, if you have a PIN, saves it encrypted here.":"「このウォレットを使う」を押すと、この端末でのみ署名用に読み込まれ、PINを設定していれば暗号化してここに保存されます。","Starts with":"先頭が一致","Ends with":"末尾が一致","Contains":"含む","Type a word to see rough odds.":"単語を入力すると、おおよその確率が表示されます。","Not possible":"不可能","XRPL addresses cannot contain:":"XRPLアドレスに使えない文字：","Rough odds:":"おおよその確率：","in":"分の 1（","(could take a while)":"（時間がかかる場合があります）","Harvest":"探索","Stop":"停止","tried":"試行","1 core":"1コア"});
+Object.assign(I18N.dict.fr, {"🌱 Create":"🌱 Créer","CREATE A NEW WALLET":"CRÉER UN NOUVEAU PORTEFEUILLE","Write your secret down and keep it offline.":"Notez votre secret et conservez-le hors ligne.","It is generated only in this browser and shown once — anyone who has it controls the funds and no one can recover it for you. Nothing is uploaded.":"Il est généré uniquement dans ce navigateur et affiché une seule fois — quiconque le détient contrôle les fonds et personne ne peut le récupérer pour vous. Rien n'est envoyé.","Seed + Numbers":"Seed + Numéros","24 Words":"24 mots","Generating a fresh wallet…":"Génération d'un nouveau portefeuille…","Custom address (vanity) — advanced":"Adresse personnalisée (vanity) — avancé","24-Word Recovery Phrase":"Phrase de récupération de 24 mots","A 24-word account is its own key type — it has no family seed or secret numbers. Import it with the 24-word option in any XRPL wallet.":"Un compte à 24 mots est son propre type de clé — il n'a ni family seed ni numéros secrets. Importez-le avec l'option 24 mots dans n'importe quel portefeuille XRPL.","Family Seed":"Family seed","Secret Numbers (A–H)":"Numéros secrets (A–H)","Same wallet as the family seed — two ways to write one secret. Restores the same address anywhere.":"Même portefeuille que le family seed — deux façons d'écrire un seul secret. Restaure la même adresse partout.","Tap to reveal":"Toucher pour révéler","Hide":"Masquer","Reveal":"Révéler","Regenerate":"Régénérer","Use this wallet":"Utiliser ce portefeuille","“Use this wallet” loads it for signing on this device only and, if you have a PIN, saves it encrypted here.":"« Utiliser ce portefeuille » le charge pour signer sur cet appareil uniquement et, si vous avez un code PIN, l'enregistre chiffré ici.","Starts with":"Commence par","Ends with":"Se termine par","Contains":"Contient","Type a word to see rough odds.":"Tapez un mot pour voir les probabilités approximatives.","Not possible":"Impossible","XRPL addresses cannot contain:":"les adresses XRPL ne peuvent pas contenir :","Rough odds:":"Probabilités approx. :","in":"sur","(could take a while)":"(cela peut prendre un moment)","Harvest":"Chercher","Stop":"Arrêter","tried":"essais","1 core":"1 cœur"});
+Object.assign(I18N.dict.es, {"🌱 Create":"🌱 Crear","CREATE A NEW WALLET":"CREAR UNA NUEVA CARTERA","Write your secret down and keep it offline.":"Anota tu secreto y guárdalo sin conexión.","It is generated only in this browser and shown once — anyone who has it controls the funds and no one can recover it for you. Nothing is uploaded.":"Se genera solo en este navegador y se muestra una vez: quien lo tenga controla los fondos y nadie puede recuperarlo por ti. No se sube nada.","Seed + Numbers":"Semilla + Números","24 Words":"24 palabras","Generating a fresh wallet…":"Generando una cartera nueva…","Custom address (vanity) — advanced":"Dirección personalizada (vanity) — avanzado","24-Word Recovery Phrase":"Frase de recuperación de 24 palabras","A 24-word account is its own key type — it has no family seed or secret numbers. Import it with the 24-word option in any XRPL wallet.":"Una cuenta de 24 palabras es su propio tipo de clave: no tiene semilla familiar ni números secretos. Impórtala con la opción de 24 palabras en cualquier cartera XRPL.","Family Seed":"Semilla familiar","Secret Numbers (A–H)":"Números secretos (A–H)","Same wallet as the family seed — two ways to write one secret. Restores the same address anywhere.":"La misma cartera que la semilla familiar: dos formas de escribir un secreto. Restaura la misma dirección en cualquier lugar.","Tap to reveal":"Toca para revelar","Hide":"Ocultar","Reveal":"Revelar","Regenerate":"Regenerar","Use this wallet":"Usar esta cartera","“Use this wallet” loads it for signing on this device only and, if you have a PIN, saves it encrypted here.":"«Usar esta cartera» la carga para firmar solo en este dispositivo y, si tienes un PIN, la guarda cifrada aquí.","Starts with":"Empieza por","Ends with":"Termina en","Contains":"Contiene","Type a word to see rough odds.":"Escribe una palabra para ver las probabilidades aproximadas.","Not possible":"No es posible","XRPL addresses cannot contain:":"las direcciones XRPL no pueden contener:","Rough odds:":"Probabilidades aprox.:","in":"en","(could take a while)":"(puede tardar un rato)","Harvest":"Buscar","Stop":"Detener","tried":"probadas","1 core":"1 núcleo"});
 function toast(msg, type = 'ok', ms = 2600) {
   try { msg = I18N.t(msg); } catch {}   // translate known static messages (untranslated → English)
   let wrap = document.getElementById('toastWrap');
@@ -6142,7 +6160,7 @@ const Wallet = {
         const code = curCode(TK().currency);
         const tl = lines.find(l => l.currency === code && l.account === TK().issuer);
         $('bal_token').textContent = tl ? fmt(Number(tl.balance), 4) + ' ' + TKSYM() : '0 ' + TKSYM();
-        this._tokBal = tl ? Number(tl.balance) : 0;
+        this._tokBal = tl ? Number(tl.balance) : 0; this._tokBalRaw = tl ? String(tl.balance) : '0';
         this._hasTrust = !!tl;            // true presence of the trustline (not just "balance known")
         this._trustNoRipple = tl ? !!tl.no_ripple : null;   // true = rippling disabled (exactly like Xaman)
         $('w_trustline').textContent = tl
@@ -6219,7 +6237,7 @@ const Wallet = {
       const tl = ((r && r.result && r.result.lines) || []).find(l => l.currency === codeC && l.account === TK().issuer);
       this._hasTrust = !!tl;
       this._trustNoRipple = tl ? !!tl.no_ripple : null;
-      this._tokBal = tl ? Number(tl.balance) : 0;
+      this._tokBal = tl ? Number(tl.balance) : 0; this._tokBalRaw = tl ? String(tl.balance) : '0';
       this._applyTrustlineUI();
     } catch (e) { try { DBG.warn('refreshTrustline: ' + (e && e.message)); } catch {} }
     return this._hasTrust;
@@ -6258,18 +6276,26 @@ const Wallet = {
   _applyTrustlineUI() {
     const has = !!this._hasTrust;
     const ripplingOn = has && this._trustNoRipple === false;   // line exists but rippling NOT disabled (≠ Xaman)
+    const bal = this._tokBal || 0;
+    const canSign = this.addr && this.walletType !== 'watch';
+    let sym = '$'; try { sym = TKSYM(); } catch {}
+    // A line only fully deletes (reserve returned) at a ZERO balance. With a balance, "remove" means a
+    // one-tap close-out: sell everything → clear any unsellable dust to the issuer → then delete the line.
+    const removeLabel = (bal > 1e-12) ? ('Sell all & remove ' + sym) : ('Remove ' + sym + ' trustline · +0.2 XRP');
     const add = $('infoAddTrust'), rem = $('infoRemoveTrust');
     // Info screen: "Add" when there's no line, or "Fix" when a line still has rippling enabled.
     if (add) { add.style.display = (!has || ripplingOn) ? '' : 'none'; add.textContent = ripplingOn ? 'Fix trustline (disable rippling)' : 'Add Trustline'; }
-    if (rem) rem.style.display = has ? '' : 'none';
+    if (rem) { rem.style.display = (has && canSign) ? '' : 'none'; rem.textContent = removeLabel; }
     // Prominent manual control on the Wallet tab — add when missing, or one-tap FIX when an existing line
     // has rippling on (Xaman disables it by default; this repairs the line so it matches exactly).
     const wb = $('walletAddTrust');
     if (wb) {
-      const canSign = this.addr && this.walletType !== 'watch';
       wb.style.display = (canSign && (!has || ripplingOn)) ? '' : 'none';
-      try { wb.textContent = ripplingOn ? ('⚠ Fix ' + TKSYM() + ' trustline (match Xaman)') : ('＋ Add ' + TKSYM() + ' Trustline'); } catch {}
+      try { wb.textContent = ripplingOn ? ('⚠ Fix ' + sym + ' trustline (match Xaman)') : ('＋ Add ' + sym + ' Trustline'); } catch {}
     }
+    // Wallet-tab remove/close — shown whenever a signable wallet holds a healthy line (the Fix button owns the rippling case)
+    const rb = $('walletRemoveTrust');
+    if (rb) { rb.style.display = (canSign && has && !ripplingOn) ? '' : 'none'; rb.textContent = removeLabel; }
   },
   // Submit the TrustSet with no extra confirm UI, then poll until the line is actually live on-ledger
   // (validation lags a few seconds, especially via Xaman) so a buy can safely follow it. Returns true
@@ -6302,19 +6328,76 @@ const Wallet = {
     });
   },
   async removeTrustline() {
-    if (!this.addr) { toast('Connect wallet first', 'work'); return; }
-    const tx = {
-      TransactionType: 'TrustSet', Account: this.addr,
-      LimitAmount: { currency: curCode(TK().currency), issuer: TK().issuer, value: '0' },
-      Flags: this.TF_SET_NORIPPLE
-    };
-    Confirm.show('Remove Trustline', [
-      ['Action', 'Remove trustline (set limit 0)'], ['Token', TKSYM()], ['Issuer', TK().issuer],
-      ['Note', 'Balance must be 0 to fully remove']
-    ], async () => {
-      const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('untrust'), label: 'Remove Trustline' });
-      if (res.signed) { toast('Trustline change submitted', 'ok'); setTimeout(() => this.refresh(), 3000); }
+    if (!this.addr) { toast('Connect wallet first', 'work'); App.go('wallet'); return; }
+    if (this.walletType === 'watch') { toast('Watch-only wallet can’t sign — connect Xaman or load a seed', 'work'); return; }
+    await this.refreshTrustline();
+    if (!this._hasTrust) { toast('No trustline to remove', 'work'); this._applyTrustlineUI(); return; }
+    const sym = TKSYM(), hasBal = (this._tokBal || 0) > 1e-12;
+    const lines = hasBal
+      ? [ ['Action', 'Sell all ' + sym + ' & remove the trustline'],
+          ['Balance', fmt(this._tokBal, 6) + ' ' + sym],
+          ['Steps', '1) sell to XRP  2) clear any dust to the issuer  3) delete the line'],
+          ['You get back', 'the ~0.2 XRP trustline reserve'],
+          ['Note', 'Any tiny dust the market can’t sell is sent to the issuer to reach 0 — its value (usually a fraction of a cent) is forfeited'] ]
+      : [ ['Action', 'Remove ' + sym + ' trustline'],
+          ['Balance', '0 ' + sym],
+          ['You get back', 'the ~0.2 XRP trustline reserve'] ];
+    Confirm.show(hasBal ? ('Sell all & remove ' + sym) : ('Remove ' + sym + ' trustline'), lines, async () => {
+      await Busy.run('closeTrust', null, 'Closing…', async () => { await this._closeOut(); });
     });
+  },
+  // Drive a held token to a ZERO balance and delete its trustline (reserve returned). Best-effort market
+  // sell → issuer-burn of any residual dust → TrustSet limit 0. Re-reads the on-ledger balance between each
+  // step so it never over/under-shoots. Several signatures on Xaman; seamless on a seed wallet.
+  async _closeOut() {
+    const sym = TKSYM();
+    try {
+      await this.refreshTrustline();
+      let bal = this._tokBal || 0, raw = this._tokBalRaw || '0';
+      // 1) sell the WHOLE balance to XRP — tfPartialPayment drains SendMax; a huge Amount cap makes the order
+      //    book / AMM the only limit, so it takes everything the market will buy.
+      if (bal > 1e-12) {
+        toast('Selling all ' + sym + '…', 'work', 3000);
+        const sell = {
+          TransactionType: 'Payment', Account: this.addr, Destination: this.addr,
+          Amount: xrpl.xrpToDrops('1000000000'), DeliverMin: '1',
+          SendMax: { currency: curCode(TK().currency), issuer: TK().issuer, value: raw },
+          Flags: 131072
+        };
+        const r1 = await Wallet.signAndSubmit(sell, { cid: Xaman.newCid('selldust'), label: 'Sell all ' + sym });
+        if (r1 && r1.signed && r1.txid) { try { await this.resultCode(r1.txid); } catch {} }
+        await this.refreshTrustline(); bal = this._tokBal || 0; raw = this._tokBalRaw || '0';
+      }
+      // 2) burn any residual dust to the issuer so the balance is EXACTLY 0 (a line won't delete otherwise)
+      if (bal > 1e-12) {
+        toast('Clearing ' + sym + ' dust…', 'work', 3000);
+        const burn = {
+          TransactionType: 'Payment', Account: this.addr, Destination: TK().issuer,
+          Amount: { currency: curCode(TK().currency), issuer: TK().issuer, value: raw }
+        };
+        const r2 = await Wallet.signAndSubmit(burn, { cid: Xaman.newCid('burndust'), label: 'Clear ' + sym + ' dust' });
+        if (r2 && r2.signed && r2.txid) { try { await this.resultCode(r2.txid); } catch {} }
+        await this.refreshTrustline(); bal = this._tokBal || 0;
+      }
+      // 3) delete the line (TrustSet limit 0) once the balance is zero → ~0.2 XRP reserve returned
+      if (bal <= 1e-12 && this._hasTrust) {
+        const del = {
+          TransactionType: 'TrustSet', Account: this.addr,
+          LimitAmount: { currency: curCode(TK().currency), issuer: TK().issuer, value: '0' },
+          Flags: this.TF_SET_NORIPPLE
+        };
+        const r3 = await Wallet.signAndSubmit(del, { cid: Xaman.newCid('untrust'), label: 'Remove ' + sym + ' trustline' });
+        if (r3 && r3.signed && r3.txid) { try { await this.resultCode(r3.txid); } catch {} }
+        setTimeout(() => { try { this.refresh(); } catch {} }, 3000);
+        toast('✓ ' + sym + ' trustline removed — reserve returned', 'ok', 5000);
+      } else if (bal > 1e-12) {
+        setTimeout(() => { try { this.refresh(); } catch {} }, 3000);
+        toast('Sold what the market would take; some ' + sym + ' remains, so the line is kept. Try again shortly.', 'work', 6000);
+      }
+    } catch (e) {
+      try { this.refresh(); } catch {}
+      toast('Close-out hit a snag: ' + (e && e.message ? e.message : e), 'err', 5000);
+    }
   }
 };
 
@@ -7537,10 +7620,10 @@ const Swap = {
   },
   effSlip() {
     if (this.slipAuto) {
-      // No padding: start at roughly the live impact (rounded up to 0.25%, floor 0.5%) and actually try —
+      // No padding: start at roughly the live impact (rounded up to 0.1%, floor 0.1%) and actually try —
       // escalation nudges it up in small steps only if the ledger says it was too low.
       const imp = Math.abs(this._lastImpact || 0);
-      return Math.min(5, Math.max(0.5, Math.ceil(imp * 4) / 4));
+      return Math.min(5, Math.max(0.1, Math.ceil(imp * 10) / 10));
     }
     return Math.max(0, this.slip || 0);
   },
@@ -7554,7 +7637,7 @@ const Swap = {
       rows = c && c.data;
     }
     const impact = Math.abs(this._lastImpact || 0);
-    if (!rows || rows.length < 3) return Math.min(this.SLIP_SMART_MAX, Math.max(0.5, Math.ceil(impact * 4) / 4));
+    if (!rows || rows.length < 3) return Math.min(this.SLIP_SMART_MAX, Math.max(0.1, Math.ceil(impact * 10) / 10));
     const recent = rows.slice(-24);
     let sum = 0, n = 0;
     for (const r of recent) {
@@ -7565,8 +7648,8 @@ const Swap = {
     const first = +recent[0].close, last = +recent[recent.length - 1].close;
     const driftPerBar = (first > 0 ? Math.abs(last - first) / first * 100 : 0) / recent.length;
     const vol = Math.max(avgRangePct, driftPerBar);                    // volatility proxy from the chart
-    let cap = Math.max(0.5, vol * 0.6 + impact);                       // cover normal swing + this trade's impact
-    return Math.min(this.SLIP_SMART_MAX, Math.ceil(cap * 4) / 4);      // round up to 0.25, clamp to the smart ceiling
+    let cap = Math.max(0.1, vol * 0.6 + impact);                       // cover normal swing + this trade's impact
+    return Math.min(this.SLIP_SMART_MAX, Math.ceil(cap * 10) / 10);    // round up to 0.1, clamp to the smart ceiling
   },
   setSlip(s) {
     if (s === 'auto') { this.slipAuto = true; }
@@ -7583,7 +7666,7 @@ const Swap = {
   _syncSlipUI() {
     const eff = this.effSlip();
     const ef = $('slipEff');
-    if (ef) ef.textContent = (this.slipAuto ? 'Auto ' : '') + fmt(eff, eff < 1 ? 2 : 1) + '%';
+    if (ef) ef.textContent = (this.slipAuto ? 'Auto ' : '') + fmt(eff, eff < 0.1 ? 3 : eff < 1 ? 2 : 1) + '%';
     const typed = !this.slipAuto && $('slipInput') && $('slipInput').value !== '';
     document.querySelectorAll('#slipChips .chip').forEach(c => {
       const d = c.dataset.slip;
@@ -7609,8 +7692,9 @@ const Swap = {
       if (p === 100 && spendable <= 0) toast('All your XRP is locked in the network reserve (1 + 0.2 per trustline) — add more XRP to trade', 'work', 4500);
     } else {
       const bal = Wallet._tokBal || 0;
-      amt = bal * (p / 100);
-      amt = Math.floor(amt * 1e6) / 1e6;
+      // 100% = sell the ENTIRE balance (exact) so nothing is stranded and the line can be closed cleanly.
+      // Smaller percentages round DOWN so you can never accidentally oversell.
+      amt = (p >= 100) ? bal : Math.floor(bal * (p / 100) * 1e6) / 1e6;
     }
     $('amtInput').value = amt > 0 ? amt : '';
     this.estimate();
@@ -8085,7 +8169,7 @@ const Inbox = {
             const key = 'esc:' + tx.Account + ':' + tx.Sequence; if (seen[key]) continue; seen[key] = 1;
             if (await this._escrowLive(tx.Account, tx.Sequence)) {
               const ready = !tx.FinishAfter || (this._rippleUnix(tx.FinishAfter) <= Date.now());
-              found.push({ kind: 'escrow', incoming: true, id: key, owner: tx.Account, seq: tx.Sequence, from: tx.Account, amount: tx.Amount, finishAfter: tx.FinishAfter, conditional: !!tx.Condition, ready });
+              found.push({ kind: 'escrow', incoming: true, id: key, owner: tx.Account, seq: tx.Sequence, from: tx.Account, amount: tx.Amount, finishAfter: tx.FinishAfter, conditional: !!tx.Condition, condition: tx.Condition || null, ready });
             }
           }
         }
@@ -8105,11 +8189,22 @@ const Inbox = {
     const el = $('inboxBody'); if (!el) return;
     if (!this.items.length) { el.innerHTML = '<p class="note" style="text-align:center">📭 ' + t('Nothing to claim right now.') + '<br>' + t('NFT transfers and Checks people send you will show up here.') + '</p><div style="text-align:center">' + this._scanBtn(4) + '</div>'; return; }
     const inc = this.items.filter(i => i.incoming), out = this.items.filter(i => !i.incoming);
+    // A conditional escrow only opens with the sender's release secret — you'll rarely have it, and these are
+    // almost always spam. Fold them out of the actionable list into a muted, collapsed section (with an
+    // advanced "claim with secret" path for the rare legit case) so the inbox isn't a confusing dead-end.
+    const locked = inc.filter(i => i.kind === 'escrow' && i.conditional);
+    const active = inc.filter(i => !(i.kind === 'escrow' && i.conditional));
     let h = '';
-    if (inc.length) h += '<div class="disco-h">' + t('To claim') + '</div>' + inc.map(i => this._row(i)).join('');
+    if (active.length) h += '<div class="disco-h">' + t('To claim') + '</div>' + active.map(i => this._row(i)).join('');
+    if (locked.length) h += this._lockedSection(locked);
     if (out.length) h += '<div class="disco-h" style="margin-top:14px">' + t('Sent by you') + '</div>' + out.map(i => this._row(i)).join('');
     h += '<div style="text-align:center">' + this._scanBtn(16) + '</div>';
     el.innerHTML = h;
+  },
+  _lockedSection(locked) {
+    const rows = locked.map(i => `<div class="tokrow"><div class="nm"><div class="t">🔒 ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('needs the sender’s secret')}</div></div><div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 11px;font-size:.72em" onclick="Inbox.claimWithSecret('${i.id}')">${t('Claim with secret')}</button></div></div>`).join('');
+    return `<details style="margin-top:14px"><summary style="cursor:pointer;color:var(--text-dim);font-size:.82em;letter-spacing:.4px;padding:5px 0">🔒 ${locked.length} ${t('locked — can’t claim (usually spam)')}</summary>
+      <p class="note" style="font-size:.72em;margin:6px 2px 8px">${t('These escrows only open with the sender’s release secret. If they didn’t hand you one, you can’t claim it — locked escrows like this are almost always spam. Safe to ignore.')}</p>${rows}</details>`;
   },
   _row(i) {
     if (i.kind === 'nft') {
@@ -8154,6 +8249,40 @@ const Inbox = {
     const tx = { TransactionType: 'EscrowFinish', Account: Wallet.addr, Owner: i.owner, OfferSequence: i.seq };
     Confirm.show('Claim escrow', [['Action', 'Claim escrow'], ['Amount', this._amt(i.amount)], ['From', short(i.from)]],
       async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Claim escrow' }); if (r && r.signed) { toast('Escrow claimed ✔', 'ok', 4000); this._after(); } });
+  },
+  // Conditional (crypto-condition) escrow: anyone holding the sender's Fulfillment secret can EscrowFinish it.
+  // Most are spam and you'll never have the secret — but if the sender gave you one, paste it here to claim.
+  claimWithSecret(id) {
+    const i = this._find(id); if (!i) return;
+    if (!Wallet.addr) { toast('Connect wallet first', 'work'); App.go('wallet'); return; }
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="Confirm.close()">✕</button>
+      <h2>🔒 ${t('Claim escrow with secret')}</h2>
+      <p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">${t('Conditional escrows only open with the sender’s release secret (a hex “fulfillment”). If you don’t have it you can’t claim this — locked escrows like this are almost always spam.')}</p>
+      <div class="row"><span class="k">${t('Amount')}</span><span class="v">${this._amt(i.amount)}</span></div>
+      <div class="row"><span class="k">${t('From')}</span><span class="v">${short(i.from)}</span></div>
+      <label class="note" style="display:block;margin:10px 2px 4px">${t('Release secret (fulfillment · hex)')}</label>
+      <textarea id="escFulfill" rows="3" placeholder="A0258020…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;background:var(--bg3);border:1px solid var(--border-light);border-radius:10px;color:var(--text-bright);font-family:'Share Tech Mono',monospace;font-size:.9em;padding:10px;resize:vertical"></textarea>
+      <button class="btn btn-buy" id="escClaimBtn" style="margin-top:12px;width:100%" onclick="Inbox._doFinishConditional('${i.id}')">${t('Claim escrow')}</button>
+    </div></div>`;
+    setTimeout(() => { const el = $('escFulfill'); if (el) el.focus(); }, 60);
+  },
+  async _doFinishConditional(id) {
+    const i = this._find(id); if (!i) return;
+    const ff = ((($('escFulfill') || {}).value) || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!/^[0-9A-F]{2,}$/.test(ff) || (ff.length % 2)) { toast('Paste the release secret as hex', 'work', 4000); return; }
+    if (!i.condition) { toast('This escrow’s on-ledger condition couldn’t be read — re-scan and try again', 'err', 5000); return; }
+    const fbytes = ff.length / 2;
+    const tx = {
+      TransactionType: 'EscrowFinish', Account: Wallet.addr, Owner: i.owner, OfferSequence: i.seq,
+      Condition: i.condition, Fulfillment: ff,
+      Fee: String(Math.max(500, 12 * (33 + Math.ceil(fbytes / 16))))   // XRPL charges a larger fee when a fulfillment is attached
+    };
+    await Busy.run('escfinish', $('escClaimBtn'), t('Claiming…'), async () => {
+      const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Claim escrow' });
+      if (r && r.signed) { toast('Escrow claim submitted ✔', 'ok', 4000); try { Confirm.close(); } catch {} this._after(); }
+      else { toast('Couldn’t claim — the secret may not match this escrow’s lock', 'err', 5000); }
+    });
   },
   _after() { try { Wallet.refresh(); } catch {} setTimeout(() => { try { this.scan(); } catch {} }, 3500); }
 };
@@ -9699,6 +9828,356 @@ const Lock = {
 
 // ── Multi-wallet manager: switch between saved seed wallets, add or remove them, and scan each. Saved
 //    wallets live in the encrypted PIN vault (Lock). Each is shown as a futuristic HUD card.
+/* ═══════════════════ CREATE WALLET — local key generation + vanity harvester ═══════════════════
+   Mints a brand-new XRPL wallet entirely in this browser; nothing is ever transmitted. Two account
+   types (exactly as Xaman models them):
+     • Seed + Secret Numbers — a secp256k1 family seed (s…) shown together with the equivalent Xaman
+       A–H secret numbers. BOTH restore the SAME address and import into any XRPL wallet. Derived
+       natively (decodeSeed → 8×uint16 → checksummed rows); no external library, works offline.
+     • 24-Word Phrase — a standard BIP39 24-word account. This is a DIFFERENT key type — it has no
+       family seed / secret numbers of its own (same as a mnemonic account in Xaman).
+   Vanity (optional, "à la The Corn Silo"): a Web-Worker pool spins fresh secp256k1 wallets until the
+   address contains your word, then hands it over. Falls back to a single main-thread search if the
+   worker pool can't start (CSP/offline). A generated key becomes the live wallet only when you tap
+   “Use this wallet”, which runs the same secure path as Bring-Your-Own-Wallet (in-memory signing,
+   auto-saved encrypted under your PIN). */
+const CreateWallet = {
+  _WL: ["abandon","ability","able","about","above","absent","absorb","abstract","absurd","abuse","access","accident","account","accuse","achieve","acid","acoustic","acquire","across","act","action","actor","actress","actual","adapt","add","addict","address","adjust","admit","adult","advance","advice","aerobic","affair","afford","afraid","again","age","agent","agree","ahead","aim","air","airport","aisle","alarm","album","alcohol","alert","alien","all","alley","allow","almost","alone","alpha","already","also","alter","always","amateur","amazing","among","amount","amused","analyst","anchor","ancient","anger","angle","angry","animal","ankle","announce","annual","another","answer","antenna","antique","anxiety","any","apart","apology","appear","apple","approve","april","arch","arctic","area","arena","argue","arm","armed","armor","army","around","arrange","arrest","arrive","arrow","art","artefact","artist","artwork","ask","aspect","assault","asset","assist","assume","asthma","athlete","atom","attack","attend","attitude","attract","auction","audit","august","aunt","author","auto","autumn","average","avocado","avoid","awake","aware","away","awesome","awful","awkward","axis","baby","bachelor","bacon","badge","bag","balance","balcony","ball","bamboo","banana","banner","bar","barely","bargain","barrel","base","basic","basket","battle","beach","bean","beauty","because","become","beef","before","begin","behave","behind","believe","below","belt","bench","benefit","best","betray","better","between","beyond","bicycle","bid","bike","bind","biology","bird","birth","bitter","black","blade","blame","blanket","blast","bleak","bless","blind","blood","blossom","blouse","blue","blur","blush","board","boat","body","boil","bomb","bone","bonus","book","boost","border","boring","borrow","boss","bottom","bounce","box","boy","bracket","brain","brand","brass","brave","bread","breeze","brick","bridge","brief","bright","bring","brisk","broccoli","broken","bronze","broom","brother","brown","brush","bubble","buddy","budget","buffalo","build","bulb","bulk","bullet","bundle","bunker","burden","burger","burst","bus","business","busy","butter","buyer","buzz","cabbage","cabin","cable","cactus","cage","cake","call","calm","camera","camp","can","canal","cancel","candy","cannon","canoe","canvas","canyon","capable","capital","captain","car","carbon","card","cargo","carpet","carry","cart","case","cash","casino","castle","casual","cat","catalog","catch","category","cattle","caught","cause","caution","cave","ceiling","celery","cement","census","century","cereal","certain","chair","chalk","champion","change","chaos","chapter","charge","chase","chat","cheap","check","cheese","chef","cherry","chest","chicken","chief","child","chimney","choice","choose","chronic","chuckle","chunk","churn","cigar","cinnamon","circle","citizen","city","civil","claim","clap","clarify","claw","clay","clean","clerk","clever","click","client","cliff","climb","clinic","clip","clock","clog","close","cloth","cloud","clown","club","clump","cluster","clutch","coach","coast","coconut","code","coffee","coil","coin","collect","color","column","combine","come","comfort","comic","common","company","concert","conduct","confirm","congress","connect","consider","control","convince","cook","cool","copper","copy","coral","core","corn","correct","cost","cotton","couch","country","couple","course","cousin","cover","coyote","crack","cradle","craft","cram","crane","crash","crater","crawl","crazy","cream","credit","creek","crew","cricket","crime","crisp","critic","crop","cross","crouch","crowd","crucial","cruel","cruise","crumble","crunch","crush","cry","crystal","cube","culture","cup","cupboard","curious","current","curtain","curve","cushion","custom","cute","cycle","dad","damage","damp","dance","danger","daring","dash","daughter","dawn","day","deal","debate","debris","decade","december","decide","decline","decorate","decrease","deer","defense","define","defy","degree","delay","deliver","demand","demise","denial","dentist","deny","depart","depend","deposit","depth","deputy","derive","describe","desert","design","desk","despair","destroy","detail","detect","develop","device","devote","diagram","dial","diamond","diary","dice","diesel","diet","differ","digital","dignity","dilemma","dinner","dinosaur","direct","dirt","disagree","discover","disease","dish","dismiss","disorder","display","distance","divert","divide","divorce","dizzy","doctor","document","dog","doll","dolphin","domain","donate","donkey","donor","door","dose","double","dove","draft","dragon","drama","drastic","draw","dream","dress","drift","drill","drink","drip","drive","drop","drum","dry","duck","dumb","dune","during","dust","dutch","duty","dwarf","dynamic","eager","eagle","early","earn","earth","easily","east","easy","echo","ecology","economy","edge","edit","educate","effort","egg","eight","either","elbow","elder","electric","elegant","element","elephant","elevator","elite","else","embark","embody","embrace","emerge","emotion","employ","empower","empty","enable","enact","end","endless","endorse","enemy","energy","enforce","engage","engine","enhance","enjoy","enlist","enough","enrich","enroll","ensure","enter","entire","entry","envelope","episode","equal","equip","era","erase","erode","erosion","error","erupt","escape","essay","essence","estate","eternal","ethics","evidence","evil","evoke","evolve","exact","example","excess","exchange","excite","exclude","excuse","execute","exercise","exhaust","exhibit","exile","exist","exit","exotic","expand","expect","expire","explain","expose","express","extend","extra","eye","eyebrow","fabric","face","faculty","fade","faint","faith","fall","false","fame","family","famous","fan","fancy","fantasy","farm","fashion","fat","fatal","father","fatigue","fault","favorite","feature","february","federal","fee","feed","feel","female","fence","festival","fetch","fever","few","fiber","fiction","field","figure","file","film","filter","final","find","fine","finger","finish","fire","firm","first","fiscal","fish","fit","fitness","fix","flag","flame","flash","flat","flavor","flee","flight","flip","float","flock","floor","flower","fluid","flush","fly","foam","focus","fog","foil","fold","follow","food","foot","force","forest","forget","fork","fortune","forum","forward","fossil","foster","found","fox","fragile","frame","frequent","fresh","friend","fringe","frog","front","frost","frown","frozen","fruit","fuel","fun","funny","furnace","fury","future","gadget","gain","galaxy","gallery","game","gap","garage","garbage","garden","garlic","garment","gas","gasp","gate","gather","gauge","gaze","general","genius","genre","gentle","genuine","gesture","ghost","giant","gift","giggle","ginger","giraffe","girl","give","glad","glance","glare","glass","glide","glimpse","globe","gloom","glory","glove","glow","glue","goat","goddess","gold","good","goose","gorilla","gospel","gossip","govern","gown","grab","grace","grain","grant","grape","grass","gravity","great","green","grid","grief","grit","grocery","group","grow","grunt","guard","guess","guide","guilt","guitar","gun","gym","habit","hair","half","hammer","hamster","hand","happy","harbor","hard","harsh","harvest","hat","have","hawk","hazard","head","health","heart","heavy","hedgehog","height","hello","helmet","help","hen","hero","hidden","high","hill","hint","hip","hire","history","hobby","hockey","hold","hole","holiday","hollow","home","honey","hood","hope","horn","horror","horse","hospital","host","hotel","hour","hover","hub","huge","human","humble","humor","hundred","hungry","hunt","hurdle","hurry","hurt","husband","hybrid","ice","icon","idea","identify","idle","ignore","ill","illegal","illness","image","imitate","immense","immune","impact","impose","improve","impulse","inch","include","income","increase","index","indicate","indoor","industry","infant","inflict","inform","inhale","inherit","initial","inject","injury","inmate","inner","innocent","input","inquiry","insane","insect","inside","inspire","install","intact","interest","into","invest","invite","involve","iron","island","isolate","issue","item","ivory","jacket","jaguar","jar","jazz","jealous","jeans","jelly","jewel","job","join","joke","journey","joy","judge","juice","jump","jungle","junior","junk","just","kangaroo","keen","keep","ketchup","key","kick","kid","kidney","kind","kingdom","kiss","kit","kitchen","kite","kitten","kiwi","knee","knife","knock","know","lab","label","labor","ladder","lady","lake","lamp","language","laptop","large","later","latin","laugh","laundry","lava","law","lawn","lawsuit","layer","lazy","leader","leaf","learn","leave","lecture","left","leg","legal","legend","leisure","lemon","lend","length","lens","leopard","lesson","letter","level","liar","liberty","library","license","life","lift","light","like","limb","limit","link","lion","liquid","list","little","live","lizard","load","loan","lobster","local","lock","logic","lonely","long","loop","lottery","loud","lounge","love","loyal","lucky","luggage","lumber","lunar","lunch","luxury","lyrics","machine","mad","magic","magnet","maid","mail","main","major","make","mammal","man","manage","mandate","mango","mansion","manual","maple","marble","march","margin","marine","market","marriage","mask","mass","master","match","material","math","matrix","matter","maximum","maze","meadow","mean","measure","meat","mechanic","medal","media","melody","melt","member","memory","mention","menu","mercy","merge","merit","merry","mesh","message","metal","method","middle","midnight","milk","million","mimic","mind","minimum","minor","minute","miracle","mirror","misery","miss","mistake","mix","mixed","mixture","mobile","model","modify","mom","moment","monitor","monkey","monster","month","moon","moral","more","morning","mosquito","mother","motion","motor","mountain","mouse","move","movie","much","muffin","mule","multiply","muscle","museum","mushroom","music","must","mutual","myself","mystery","myth","naive","name","napkin","narrow","nasty","nation","nature","near","neck","need","negative","neglect","neither","nephew","nerve","nest","net","network","neutral","never","news","next","nice","night","noble","noise","nominee","noodle","normal","north","nose","notable","note","nothing","notice","novel","now","nuclear","number","nurse","nut","oak","obey","object","oblige","obscure","observe","obtain","obvious","occur","ocean","october","odor","off","offer","office","often","oil","okay","old","olive","olympic","omit","once","one","onion","online","only","open","opera","opinion","oppose","option","orange","orbit","orchard","order","ordinary","organ","orient","original","orphan","ostrich","other","outdoor","outer","output","outside","oval","oven","over","own","owner","oxygen","oyster","ozone","pact","paddle","page","pair","palace","palm","panda","panel","panic","panther","paper","parade","parent","park","parrot","party","pass","patch","path","patient","patrol","pattern","pause","pave","payment","peace","peanut","pear","peasant","pelican","pen","penalty","pencil","people","pepper","perfect","permit","person","pet","phone","photo","phrase","physical","piano","picnic","picture","piece","pig","pigeon","pill","pilot","pink","pioneer","pipe","pistol","pitch","pizza","place","planet","plastic","plate","play","please","pledge","pluck","plug","plunge","poem","poet","point","polar","pole","police","pond","pony","pool","popular","portion","position","possible","post","potato","pottery","poverty","powder","power","practice","praise","predict","prefer","prepare","present","pretty","prevent","price","pride","primary","print","priority","prison","private","prize","problem","process","produce","profit","program","project","promote","proof","property","prosper","protect","proud","provide","public","pudding","pull","pulp","pulse","pumpkin","punch","pupil","puppy","purchase","purity","purpose","purse","push","put","puzzle","pyramid","quality","quantum","quarter","question","quick","quit","quiz","quote","rabbit","raccoon","race","rack","radar","radio","rail","rain","raise","rally","ramp","ranch","random","range","rapid","rare","rate","rather","raven","raw","razor","ready","real","reason","rebel","rebuild","recall","receive","recipe","record","recycle","reduce","reflect","reform","refuse","region","regret","regular","reject","relax","release","relief","rely","remain","remember","remind","remove","render","renew","rent","reopen","repair","repeat","replace","report","require","rescue","resemble","resist","resource","response","result","retire","retreat","return","reunion","reveal","review","reward","rhythm","rib","ribbon","rice","rich","ride","ridge","rifle","right","rigid","ring","riot","ripple","risk","ritual","rival","river","road","roast","robot","robust","rocket","romance","roof","rookie","room","rose","rotate","rough","round","route","royal","rubber","rude","rug","rule","run","runway","rural","sad","saddle","sadness","safe","sail","salad","salmon","salon","salt","salute","same","sample","sand","satisfy","satoshi","sauce","sausage","save","say","scale","scan","scare","scatter","scene","scheme","school","science","scissors","scorpion","scout","scrap","screen","script","scrub","sea","search","season","seat","second","secret","section","security","seed","seek","segment","select","sell","seminar","senior","sense","sentence","series","service","session","settle","setup","seven","shadow","shaft","shallow","share","shed","shell","sheriff","shield","shift","shine","ship","shiver","shock","shoe","shoot","shop","short","shoulder","shove","shrimp","shrug","shuffle","shy","sibling","sick","side","siege","sight","sign","silent","silk","silly","silver","similar","simple","since","sing","siren","sister","situate","six","size","skate","sketch","ski","skill","skin","skirt","skull","slab","slam","sleep","slender","slice","slide","slight","slim","slogan","slot","slow","slush","small","smart","smile","smoke","smooth","snack","snake","snap","sniff","snow","soap","soccer","social","sock","soda","soft","solar","soldier","solid","solution","solve","someone","song","soon","sorry","sort","soul","sound","soup","source","south","space","spare","spatial","spawn","speak","special","speed","spell","spend","sphere","spice","spider","spike","spin","spirit","split","spoil","sponsor","spoon","sport","spot","spray","spread","spring","spy","square","squeeze","squirrel","stable","stadium","staff","stage","stairs","stamp","stand","start","state","stay","steak","steel","stem","step","stereo","stick","still","sting","stock","stomach","stone","stool","story","stove","strategy","street","strike","strong","struggle","student","stuff","stumble","style","subject","submit","subway","success","such","sudden","suffer","sugar","suggest","suit","summer","sun","sunny","sunset","super","supply","supreme","sure","surface","surge","surprise","surround","survey","suspect","sustain","swallow","swamp","swap","swarm","swear","sweet","swift","swim","swing","switch","sword","symbol","symptom","syrup","system","table","tackle","tag","tail","talent","talk","tank","tape","target","task","taste","tattoo","taxi","teach","team","tell","ten","tenant","tennis","tent","term","test","text","thank","that","theme","then","theory","there","they","thing","this","thought","three","thrive","throw","thumb","thunder","ticket","tide","tiger","tilt","timber","time","tiny","tip","tired","tissue","title","toast","tobacco","today","toddler","toe","together","toilet","token","tomato","tomorrow","tone","tongue","tonight","tool","tooth","top","topic","topple","torch","tornado","tortoise","toss","total","tourist","toward","tower","town","toy","track","trade","traffic","tragic","train","transfer","trap","trash","travel","tray","treat","tree","trend","trial","tribe","trick","trigger","trim","trip","trophy","trouble","truck","true","truly","trumpet","trust","truth","try","tube","tuition","tumble","tuna","tunnel","turkey","turn","turtle","twelve","twenty","twice","twin","twist","two","type","typical","ugly","umbrella","unable","unaware","uncle","uncover","under","undo","unfair","unfold","unhappy","uniform","unique","unit","universe","unknown","unlock","until","unusual","unveil","update","upgrade","uphold","upon","upper","upset","urban","urge","usage","use","used","useful","useless","usual","utility","vacant","vacuum","vague","valid","valley","valve","van","vanish","vapor","various","vast","vault","vehicle","velvet","vendor","venture","venue","verb","verify","version","very","vessel","veteran","viable","vibrant","vicious","victory","video","view","village","vintage","violin","virtual","virus","visa","visit","visual","vital","vivid","vocal","voice","void","volcano","volume","vote","voyage","wage","wagon","wait","walk","wall","walnut","want","warfare","warm","warrior","wash","wasp","waste","water","wave","way","wealth","weapon","wear","weasel","weather","web","wedding","weekend","weird","welcome","west","wet","whale","what","wheat","wheel","when","where","whip","whisper","wide","width","wife","wild","will","win","window","wine","wing","wink","winner","winter","wire","wisdom","wise","wish","witness","wolf","woman","wonder","wood","wool","word","work","world","worry","worth","wrap","wreck","wrestle","wrist","write","wrong","yard","year","yellow","you","young","youth","zebra","zero","zone","zoo"],
+  _type: 'seed',                 // 'seed' | 'words'
+  _w: null, _raw: '', _mn: '', _rows: null, _shown: false, _vanity: false,
+  // vanity engine state
+  _workers: [], _running: false, _attempts: 0, _start: 0, _timer: null, _mainLoop: 0,
+
+  XRPL_CDN: 'https://unpkg.com/xrpl@2.14.0/build/xrpl-latest-min.js',
+  BASE58: 'rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz',
+  _e(s) { return String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); },
+
+  open() {
+    if (typeof Lock !== 'undefined' && Lock.locked) { toast('Unlock the app first', 'work'); return; }
+    if (typeof xrpl === 'undefined' || !xrpl.Wallet) { toast('Wallet library still loading — try again in a moment', 'work', 4000); return; }
+    this._shown = false; this._vanity = false;
+    this._renderShell();
+    this.generate();
+  },
+  close() {
+    this._stopVanity();
+    this._w = null; this._raw = ''; this._mn = ''; this._rows = null; this._shown = false;
+    try { Confirm.close(); } catch {}
+  },
+
+  /* ── crypto ── */
+  _newSeedWallet() {
+    const ent = crypto.getRandomValues(new Uint8Array(16));
+    return xrpl.Wallet.fromEntropy(Array.from(ent), { algorithm: 'ecdsa-secp256k1' });
+  },
+  // secp256k1 family seed → 8×6 Xaman secret-number rows (A–H). Exact reverse of importWallet().
+  _seedToNumbers(seed) {
+    try {
+      const dec = xrpl.decodeSeed(seed);
+      if (!dec || dec.type !== 'secp256k1') return null;
+      const ent = dec.bytes, rows = [];
+      for (let i = 0; i < 8; i++) {
+        const n = ((ent[i * 2] & 0xff) << 8) | (ent[i * 2 + 1] & 0xff);
+        rows.push(String(n).padStart(5, '0') + String((n * (i * 2 + 1)) % 9));
+      }
+      return rows;
+    } catch (e) { return null; }
+  },
+  // 32 bytes entropy → 24-word BIP39 mnemonic (checksum = first 8 bits of SHA-256(entropy)).
+  async _bip39(ent) {
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', ent));
+    const CS = (ent.length * 8) / 32;               // 256 → 8
+    let bits = '';
+    for (const b of ent) bits += b.toString(2).padStart(8, '0');
+    for (let i = 0; i < CS; i++) bits += ((hash[i >> 3] >> (7 - (i & 7))) & 1);
+    const words = [];
+    for (let i = 0; i < bits.length; i += 11) words.push(this._WL[parseInt(bits.slice(i, i + 11), 2)]);
+    return words.join(' ');
+  },
+  async _newWordsWallet() {
+    const ent = crypto.getRandomValues(new Uint8Array(32));
+    const mn = await this._bip39(ent);
+    return { w: xrpl.Wallet.fromMnemonic(mn, { mnemonicEncoding: 'bip39' }), mn };
+  },
+
+  async generate() {
+    this._stopVanity();
+    this._shown = false;
+    try {
+      if (this._type === 'words') {
+        const { w, mn } = await this._newWordsWallet();
+        this._w = w; this._mn = mn; this._raw = mn; this._rows = null;
+      } else {
+        const w = this._newSeedWallet();
+        this._w = w; this._mn = ''; this._raw = w.seed; this._rows = this._seedToNumbers(w.seed);
+      }
+    } catch (e) { toast('Could not generate a wallet — ' + (e && e.message || e), 'err', 5000); return; }
+    this._renderBody();
+  },
+  setType(t) {
+    if (t === this._type) return;
+    this._type = t;
+    document.getElementById('cwSegSeed') && document.getElementById('cwSegSeed').classList.toggle('active', t === 'seed');
+    document.getElementById('cwSegWords') && document.getElementById('cwSegWords').classList.toggle('active', t === 'words');
+    this.generate();
+  },
+
+  /* ── UI ── */
+  _renderShell() {
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="CreateWallet.close()">✕</button>
+      <h2>🌱 ${t('CREATE A NEW WALLET')}</h2>
+      <p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">⚠ <b>${t('Write your secret down and keep it offline.')}</b> ${t('It is generated only in this browser and shown once — anyone who has it controls the funds and no one can recover it for you. Nothing is uploaded.')}</p>
+      <div class="byo-seg" style="margin-top:12px">
+        <button id="cwSegSeed" class="${this._type === 'seed' ? 'active' : ''}" onclick="CreateWallet.setType('seed')">🔑 ${t('Seed + Numbers')}</button>
+        <button id="cwSegWords" class="${this._type === 'words' ? 'active' : ''}" onclick="CreateWallet.setType('words')">📜 ${t('24 Words')}</button>
+      </div>
+      <div id="cwBody"><p class="note" style="text-align:center;padding:20px">✨ ${t('Generating a fresh wallet…')}</p></div>
+      <details class="settings" id="cwVanWrap" style="margin-top:14px">
+        <summary style="cursor:pointer;color:var(--neon);font-size:.72em;letter-spacing:.5px;font-family:'Orbitron',sans-serif">🎯 ${t('Custom address (vanity) — advanced')}</summary>
+        <div id="cwVanity" style="margin-top:10px"></div>
+      </details>
+    </div></div>`;
+    this._renderVanity();
+  },
+  _dots(n) { return '•'.repeat(Math.min(64, n || 8)); },
+  _renderBody() {
+    const w = this._w; if (!w) return;
+    const addr = w.classicAddress;
+    let secretBlock;
+    if (this._type === 'words') {
+      const words = (this._mn || '').split(' ');
+      const grid = this._shown
+        ? '<div class="cw-words">' + words.map((wd, i) => '<span class="cw-word"><i>' + (i + 1) + '</i>' + this._e(wd) + '</span>').join('') + '</div>'
+        : '<div class="cw-hidden" onclick="CreateWallet.reveal()">' + this._dots(40) + '<br><small>' + t('Tap to reveal') + '</small></div>';
+      secretBlock = `<div class="cw-field">
+        <div class="cw-flabel"><span>📜 ${t('24-Word Recovery Phrase')}</span><button class="btn btn-ghost cw-copy" onclick="CreateWallet.copy('words',this)">${t('Copy')}</button></div>
+        ${grid}
+        <p class="note" style="margin-top:6px;font-size:.6em">${t('A 24-word account is its own key type — it has no family seed or secret numbers. Import it with the 24-word option in any XRPL wallet.')}</p>
+      </div>`;
+    } else {
+      const rows = this._rows || [];
+      const numGrid = this._shown
+        ? '<div class="sn-grid" style="margin-top:6px">' + rows.map((r, i) => '<div class="sn-row"><span class="sn-lbl">' + String.fromCharCode(65 + i) + '</span><span class="sn-in" style="letter-spacing:3px">' + this._e(r) + '</span></div>').join('') + '</div>'
+        : '';
+      secretBlock = `<div class="cw-field">
+        <div class="cw-flabel"><span>🔑 ${t('Family Seed')}</span><button class="btn btn-ghost cw-copy" onclick="CreateWallet.copy('seed',this)">${t('Copy')}</button></div>
+        <div class="cw-secret ${this._shown ? '' : 'cw-blur'}" onclick="CreateWallet.reveal()">${this._shown ? this._e(this._raw) : this._dots((this._raw||'').length)}</div>
+      </div>
+      <div class="cw-field">
+        <div class="cw-flabel"><span>🔢 ${t('Secret Numbers (A–H)')}</span><button class="btn btn-ghost cw-copy" onclick="CreateWallet.copy('nums',this)">${t('Copy')}</button></div>
+        ${this._shown ? numGrid : '<div class="cw-hidden" onclick="CreateWallet.reveal()">' + this._dots(20) + '<br><small>' + t('Tap to reveal') + '</small></div>'}
+        <p class="note" style="margin-top:6px;font-size:.6em">${t('Same wallet as the family seed — two ways to write one secret. Restores the same address anywhere.')}</p>
+      </div>`;
+    }
+    $('cwBody').innerHTML = `
+      <div class="cw-field">
+        <div class="cw-flabel"><span>🪪 ${t('Address')}</span><button class="btn btn-ghost cw-copy" onclick="CreateWallet.copy('addr',this)">${t('Copy')}</button></div>
+        <div class="cw-addr">${this._e(addr)}</div>
+      </div>
+      ${secretBlock}
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn btn-ghost" style="flex:1" onclick="CreateWallet.reveal()">${this._shown ? '🙈 ' + t('Hide') : '👁 ' + t('Reveal')}</button>
+        <button class="btn btn-ghost" style="flex:1" onclick="CreateWallet.generate()">🎲 ${t('Regenerate')}</button>
+      </div>
+      <button class="btn btn-buy" style="margin-top:10px;width:100%" onclick="CreateWallet.use()">✅ ${t('Use this wallet')}</button>
+      <p class="note" style="text-align:center;margin-top:8px;font-size:.6em">${t('“Use this wallet” loads it for signing on this device only and, if you have a PIN, saves it encrypted here.')}</p>`;
+  },
+  reveal() { this._shown = !this._shown; this._renderBody(); },
+  copy(which, btn) {
+    let s = '';
+    if (which === 'addr') s = this._w && this._w.classicAddress;
+    else if (which === 'seed') s = this._raw;
+    else if (which === 'words') s = this._mn;
+    else if (which === 'nums') s = (this._rows || []).join(' ');
+    if (!s) { toast('Nothing to copy yet', 'work'); return; }
+    try { navigator.clipboard.writeText(s); } catch (e) {}
+    toast(which === 'addr' ? 'Address copied' : 'Secret copied — store it safely', 'ok', 3000);
+    if (btn) { const o = btn.textContent; btn.textContent = '✓'; setTimeout(() => btn.textContent = o, 900); }
+  },
+  async use() {
+    if (!this._w || !this._raw) { toast('Generate a wallet first', 'work'); return; }
+    const raw = this._raw;
+    try { Confirm.close(); } catch {}
+    this._stopVanity();
+    try { await Wallet.connectLocal(raw); } catch (e) { toast('Could not load the new wallet', 'err', 4500); }
+  },
+
+  /* ── vanity harvester (Corn Silo engine, secp256k1) ── */
+  _renderVanity() {
+    const el = $('cwVanity'); if (!el) return;
+    el.innerHTML = `
+      <div class="byo-seg">
+        <button id="cwPosFront" class="active" onclick="CreateWallet._pos('front')">${t('Starts with')}</button>
+        <button id="cwPosEnd" onclick="CreateWallet._pos('end')">${t('Ends with')}</button>
+        <button id="cwPosAny" onclick="CreateWallet._pos('any')">${t('Contains')}</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+        <span class="cw-rchip" id="cwFrontR">r</span>
+        <input id="cwVanWord" maxlength="8" placeholder="corn" oninput="CreateWallet._odds()" autocomplete="off" autocorrect="off" spellcheck="false"
+          style="flex:1;background:var(--bg3);border:1px solid var(--border-light);border-radius:10px;color:var(--neon);font-family:'Share Tech Mono',monospace;font-size:1.1em;letter-spacing:2px;padding:9px 11px">
+        <label style="display:flex;align-items:center;gap:4px;font-size:.6em;color:var(--text-dim)"><input id="cwVanCI" type="checkbox" checked oninput="CreateWallet._odds()">${t('Aa')}</label>
+      </div>
+      <div id="cwOdds" class="note" style="margin-top:6px;font-size:.62em">${t('Type a word to see rough odds.')}</div>
+      <div id="cwVanStats" style="display:none;margin-top:8px" class="note"></div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-buy" id="cwVanGo" style="flex:1" onclick="CreateWallet.vanStart()">▶ ${t('Harvest')}</button>
+        <button class="btn btn-ghost" id="cwVanStop" style="flex:1;display:none" onclick="CreateWallet._stopVanity(true)">⏹ ${t('Stop')}</button>
+      </div>`;
+    this._vpos = 'front';
+  },
+  _pos(p) {
+    this._vpos = p;
+    ['Front', 'End', 'Any'].forEach(k => { const b = $('cwPos' + k); if (b) b.classList.toggle('active', k.toLowerCase() === (p === 'front' ? 'front' : p === 'end' ? 'end' : 'any')); });
+    const fr = $('cwFrontR'); if (fr) fr.style.display = p === 'front' ? '' : 'none';
+    this._odds();
+  },
+  _word() { const el = $('cwVanWord'); return el ? el.value.trim() : ''; },
+  _ci() { const el = $('cwVanCI'); return el ? el.checked : true; },
+  _matchCount(ch, ci) {
+    if (ci) { const lc = ch.toLowerCase(); let n = 0; for (const c of this.BASE58) if (c.toLowerCase() === lc) n++; return n; }
+    return this.BASE58.indexOf(ch) >= 0 ? 1 : 0;
+  },
+  _odds() {
+    const el = $('cwOdds'), w = this._word(), ci = this._ci();
+    if (!el) return;
+    if (!w) { el.innerHTML = t('Type a word to see rough odds.'); return; }
+    const bad = [...w].filter(c => this._matchCount(c, ci) === 0);
+    if (bad.length) { el.innerHTML = '🚫 <b style="color:var(--red)">' + t('Not possible') + '</b> — ' + t('XRPL addresses cannot contain:') + ' ' + this._e([...new Set(bad)].join(' ')); return; }
+    let p = 1; for (const c of w) p *= this._matchCount(c, ci) / 58;
+    if (this._vpos === 'any') p = Math.min(1, p * Math.max(1, 34 - w.length + 1));
+    const oneIn = Math.max(1, Math.round(1 / p));
+    el.innerHTML = t('Rough odds:') + ' ~<b style="color:var(--neon)">1 ' + t('in') + ' ' + oneIn.toLocaleString() + '</b>' + (oneIn > 3000000 ? ' ⏳ ' + t('(could take a while)') : '');
+  },
+  _validWord() {
+    const w = this._word(); if (!w) { toast('Type a word to harvest', 'work'); return null; }
+    if ([...w].some(c => this._matchCount(c, this._ci()) === 0)) { toast('That word has a character XRPL can’t use', 'err', 4000); return null; }
+    return w;
+  },
+  vanStart() {
+    const w = this._validWord(); if (!w) return;
+    this._vanity = true; this._attempts = 0; this._start = Date.now(); this._running = true;
+    $('cwVanGo').style.display = 'none'; $('cwVanStop').style.display = '';
+    $('cwVanStats').style.display = '';
+    const cfg = { word: this._ci() ? w.toLowerCase() : w, pos: this._vpos, ci: this._ci() };
+    // try a worker pool first (Corn Silo "turbines"); fall back to main thread on any failure
+    let started = false;
+    try {
+      const src = '(' + CreateWallet._vanWorkerFn.toString() + ')()';
+      const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+      const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
+      for (let i = 0; i < n; i++) {
+        const wk = new Worker(url);
+        wk.onmessage = (e) => CreateWallet._onWorker(e.data);
+        wk.onerror = () => CreateWallet._workerFailed();
+        wk.postMessage({ cmd: 'start', cfg, cdn: this.XRPL_CDN });
+        this._workers.push(wk);
+      }
+      try { URL.revokeObjectURL(url); } catch {}
+      started = this._workers.length > 0;
+    } catch (e) { started = false; }
+    if (!started) this._mainSearch(cfg);
+    if (this._timer) clearInterval(this._timer);
+    this._timer = setInterval(() => this._renderStats(), 250);
+  },
+  _workerFailed() {
+    if (this._fellBack) return; this._fellBack = true;
+    try { this._workers.forEach(w => w.terminate()); } catch {}
+    this._workers = [];
+    const w = this._word(); if (!w || !this._running) return;
+    this._mainSearch({ word: this._ci() ? w.toLowerCase() : w, pos: this._vpos, ci: this._ci() });
+  },
+  _onWorker(d) {
+    if (!d || !this._running) return;
+    if (d.type === 'tick') { this._attempts += d.n; }
+    else if (d.type === 'match') { this._attempts += (d.n || 0); this._vanMatch(d.seed); }
+    else if (d.type === 'fail') { this._workerFailed(); }
+  },
+  // main-thread fallback search (batched so the UI stays responsive)
+  _mainSearch(cfg) {
+    const test = this._matcher(cfg);
+    const step = () => {
+      if (!this._running) return;
+      for (let i = 0; i < 600; i++) {
+        const ent = crypto.getRandomValues(new Uint8Array(16));
+        const seed = xrpl.encodeSeed(Array.from(ent), 'secp256k1');
+        const addr = xrpl.deriveAddress(xrpl.deriveKeypair(seed).publicKey);
+        this._attempts++;
+        if (test(addr)) { this._vanMatch(seed); return; }
+      }
+      this._mainLoop = setTimeout(step, 0);
+    };
+    step();
+  },
+  _matcher(cfg) {
+    const word = cfg.word, pos = cfg.pos, ci = cfg.ci;
+    return (addr) => {
+      const a = ci ? addr.toLowerCase() : addr;
+      if (pos === 'front') return a.slice(1).startsWith(word);   // after the leading 'r'
+      if (pos === 'end') return a.endsWith(word);
+      return a.indexOf(word) !== -1;
+    };
+  },
+  _vanMatch(seed) {
+    if (!this._running) return;
+    this._stopVanity();
+    try {
+      this._type = 'seed';
+      const w = xrpl.Wallet.fromSeed(seed);
+      this._w = w; this._raw = seed; this._mn = ''; this._rows = this._seedToNumbers(seed); this._shown = true;
+      document.getElementById('cwSegSeed') && document.getElementById('cwSegSeed').classList.add('active');
+      document.getElementById('cwSegWords') && document.getElementById('cwSegWords').classList.remove('active');
+      this._renderBody();
+      toast('🏆 Found ' + short(w.classicAddress) + ' — reveal & back it up', 'ok', 6000);
+    } catch (e) { toast('Match derivation failed — try again', 'err', 4000); }
+  },
+  _renderStats() {
+    const el = $('cwVanStats'); if (!el) return;
+    const secs = Math.max(0.001, (Date.now() - this._start) / 1000);
+    const rate = Math.round(this._attempts / secs);
+    el.innerHTML = '⛏ ' + this._attempts.toLocaleString() + ' ' + t('tried') + ' · ⚡ ' + rate.toLocaleString() + '/s · ⏱ ' + Math.floor(secs) + 's' + (this._fellBack ? ' · <span style="color:var(--yellow)">' + t('1 core') + '</span>' : '');
+  },
+  _stopVanity(user) {
+    this._running = false;
+    try { this._workers.forEach(w => { try { w.postMessage({ cmd: 'stop' }); } catch {} w.terminate(); }); } catch {}
+    this._workers = []; this._fellBack = false;
+    if (this._mainLoop) { clearTimeout(this._mainLoop); this._mainLoop = 0; }
+    if (this._timer) { clearInterval(this._timer); this._timer = null; }
+    const go = $('cwVanGo'), st = $('cwVanStop'); if (go) go.style.display = ''; if (st) st.style.display = 'none';
+    if (user) { const s = $('cwVanStats'); if (s) s.style.display = 'none'; }
+  },
+
+  // Worker body — stringified, no template literals. Imports the app's xrpl, brute-forces secp256k1.
+  _vanWorkerFn() {
+    var running = false, cfg = null, batch = 500;
+    self.onmessage = function (e) {
+      var d = e.data;
+      if (d.cmd === 'start') {
+        try { importScripts(d.cdn); } catch (err) { self.postMessage({ type: 'fail' }); return; }
+        cfg = d.cfg; running = true; loop();
+      } else if (d.cmd === 'stop') { running = false; }
+    };
+    function match(addr) {
+      var a = cfg.ci ? addr.toLowerCase() : addr;
+      if (cfg.pos === 'front') return a.slice(1).indexOf(cfg.word) === 0;
+      if (cfg.pos === 'end') return a.lastIndexOf(cfg.word) === a.length - cfg.word.length && cfg.word.length <= a.length;
+      return a.indexOf(cfg.word) !== -1;
+    }
+    function loop() {
+      if (!running) return;
+      var buf = new Uint8Array(16), i, seed, addr;
+      for (i = 0; i < batch; i++) {
+        crypto.getRandomValues(buf);
+        seed = xrpl.encodeSeed(Array.prototype.slice.call(buf), 'secp256k1');
+        addr = xrpl.deriveAddress(xrpl.deriveKeypair(seed).publicKey);
+        if (match(addr)) { self.postMessage({ type: 'match', seed: seed, n: i + 1 }); running = false; return; }
+      }
+      self.postMessage({ type: 'tick', n: batch });
+      (self.setTimeout || setTimeout)(loop, 0);
+    }
+  },
+};
+
 const Wallets = {
   _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
   _name(addr) { return (typeof Contacts !== 'undefined' && Contacts.name(addr)) || null; },
@@ -9825,11 +10304,11 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', sel: '#portfolioTotalWrap', title: '📊 Your Portfolio', body: 'Tap the big <b>Portfolio</b> button on the Wallet tab for your full tracker — combined holdings, PnL, cost basis, a 12-month activity heatmap and history, all in one place.' },
-    { tab: 'portfolio', sel: '#pfWalletsCard', title: '👛 Save & name your wallets', body: 'Portfolio is now a proper <b>wallet system</b>: save <b>any XRPL address</b>, give it a name, and it’s kept on this device (watch-only — no seed, ever). Each folds into your combined total. On a saved wallet: tap to <b>view</b>, <b>📄</b> for its P&L report, <b>✎</b> rename, <b>🗑</b> remove.' },
-    { tab: 'portfolio', sel: '#pfReportsCard', title: '🧾 Reports & Exports — one place', body: 'All your downloads moved into their own card: export <b>combined holdings</b> (CSV / TXT / printable PDF) for taxes, or generate a per-token <b>P&L report</b> for any saved wallet over a date range. (PnL history reconstructs from your <b>connected</b> wallet’s on-ledger swaps — snapshot at current market, not tax advice.)' },
-    { tab: 'trades', sel: '#tfSeg', title: '📈 Deeper chart history', body: 'The <b>7-day</b> chart now digs through a token’s <b>full on-ledger history</b> — up to a year or more for established tokens — instead of just a few recent weeks, and it fills in faster when you switch tokens.' },
-    { tab: 'wallet', center: true, title: 'That’s the update', body: 'A streamlined <b>Portfolio</b> (save & name wallets, one Reports card) and <b>deeper charts</b>. Replay this anytime from <b>☰</b>. Now go make some moves, Commander.' }
+    { tab: 'wallet', sel: '#walletChips', title: '🌱 Create a new wallet', body: 'Right here on the Wallet tab — tap <b>🌱 Create</b> to mint a fresh XRPL wallet in your browser. You get the <b>family seed</b> and matching <b>secret numbers</b> (two ways to write one key), or a <b>24-word</b> phrase — plus an optional <b>vanity</b> hunt for an address with your word in it.' },
+    { tab: 'wallet', center: true, title: '🧹 One-tap trustline close-out', body: '<b>Max</b> now sells your <b>entire</b> token balance — no more stranded dust. And a new <b>Sell all &amp; remove</b> button clears a token completely: it sells, tidies any dust, deletes the trustline and returns its ~0.2 XRP reserve, all in one tap.' },
+    { tab: 'wallet', center: true, title: '🎯 Tighter slippage', body: 'On the trade panel, <b>Auto</b> now starts at just <b>0.1%</b>, and there’s a new ultra-tight <b>0.009%</b> preset next to 0.25% for quote-or-better fills. The cap now reads to 3 decimals, so tiny values show exactly.' },
+    { tab: 'wallet', center: true, title: '📥 Cleaner Inbox', body: 'Locked <b>conditional escrows</b> — the kind you can’t open without the sender’s secret, almost always spam — now fold into a muted “<b>🔒 can’t claim</b>” section instead of cluttering your claims. Real NFT, Check and time-based escrow claims stay front and centre.' },
+    { tab: 'wallet', center: true, title: 'That’s the update', body: 'Create wallets, close out trustlines in a tap, trade tighter, and a tidier Inbox. Replay this anytime from <b>☰</b>.' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
@@ -10985,7 +11464,7 @@ const Manual = {
         <p><b>You usually never think about it.</b> The first time you buy a token, the app sets its trustline as part of the purchase. With a seed wallet this happens in one smooth step. With Xaman it is two approvals — first the trustline, then the buy opens by itself.</p>
         <p><b>Setting one yourself.</b> If you ever need to, the Wallet tab shows a <b>＋ Add Trustline</b> button for the token you are viewing, and every token has an <b>Info</b> screen with Add / Remove.</p>
         <p><b>The "rippling" Fix.</b> A healthy trustline has a setting called rippling turned OFF (this is the standard, and exactly what Xaman does). If the Wallet tab shows <b>"rippling ON"</b> for a token, tap the <b>Fix</b> button — it re-sets the line correctly. This does not touch your balance; it just brings the line in line with the standard.</p>
-        <p><b>Removing one.</b> To fully remove a trustline its token balance must be <b>0</b> first (sell or send the dust away), then use Remove on the token Info screen. This returns the ~0.2 XRP reserve.</p>`,
+        <p><b>Removing one.</b> One tap: on the <b>Wallet tab</b> (or a token’s <b>Info</b> screen) use <b>Sell all &amp; remove</b> — it sells your whole balance, clears any leftover dust to the issuer so the balance reaches exactly 0, deletes the trustline, and returns the ~0.2 XRP reserve. If the balance is already 0 it simply shows <b>Remove trustline</b>.</p>`,
     og7: `<p>The <b>Discover</b> tab has two modes. <b>Search</b> — type a ticker, a name, or an r-address to find a specific token; $XRPMAN is always featured. <b>Browse</b> — scroll the wider list and sort by volume, newest, market cap, gainers and more, with a Verified filter. Tap any token to open its live chart and trade panel.</p>`,
     og8: `<p>The <b>Chart</b> tab is mission control: a live price chart on top, your buy/sell panel below. The chart now <b>updates in real time</b> — the latest candle ticks up and down with the live price, fastest on the <b>1-minute</b> timeframe. You can switch <b>timeframes</b> (1m up to 7d), toggle <b>Candle/Line</b>, add <b>indicators</b> with the gear, tap <b>🧠</b> to run an AI scan that pins key moments on the chart, pop the chart into a movable window, and switch the price between XRP, USD and market-cap views. The <b>7-day</b> timeframe now digs through a token’s <b>full on-ledger history</b> — up to a year or more for established tokens — instead of just the last few weeks. For a full breakdown of every chart control, open the <b>📈 Chart Guide</b> from this menu or the <b>❔</b> button on the chart.</p>`,
     og9: `<p>A <b>market order</b> buys right now at the current price. On the Chart tab:</p>
@@ -11259,7 +11738,7 @@ const UI = {
         <p><b>You usually never think about it.</b> The first time you buy a token, the app sets its trustline as part of the purchase. With a seed wallet this happens in one smooth step. With Xaman it is two approvals — first the trustline, then the buy opens by itself.</p>
         <p><b>Setting one yourself.</b> If you ever need to, the Wallet tab shows a <b>＋ Add Trustline</b> button for the token you are viewing, and every token has an <b>Info</b> screen with Add / Remove.</p>
         <p><b>The "rippling" Fix.</b> A healthy trustline has a setting called rippling turned OFF (this is the standard, and exactly what Xaman does). If the Wallet tab shows <b>"rippling ON"</b> for a token, tap the <b>Fix</b> button — it re-sets the line correctly. This does not touch your balance; it just brings the line in line with the standard.</p>
-        <p><b>Removing one.</b> To fully remove a trustline its token balance must be <b>0</b> first (sell or send the dust away), then use Remove on the token Info screen. This returns the ~0.2 XRP reserve.</p>
+        <p><b>Removing one.</b> One tap: on the <b>Wallet tab</b> (or a token’s <b>Info</b> screen) use <b>Sell all &amp; remove</b> — it sells your whole balance, clears any leftover dust to the issuer so the balance reaches exactly 0, deletes the trustline, and returns the ~0.2 XRP reserve. If the balance is already 0 it simply shows <b>Remove trustline</b>.</p>
 
         <h4 id="og7">7 · Finding tokens</h4>
         <p>The <b>Discover</b> tab has two modes. <b>Search</b> — type a ticker, a name, or an r-address to find a specific token; $XRPMAN is always featured. <b>Browse</b> — scroll the wider list and sort by volume, newest, market cap, gainers and more, with a Verified filter. Tap any token to open its live chart and trade panel.</p>
