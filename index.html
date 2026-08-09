@@ -703,6 +703,22 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .tl-info{flex:1 1 92px;min-width:0;font-size:.52em;color:var(--text-dim);letter-spacing:.3px}
 .tl-info b{display:block;font-size:1.3em;margin-top:2px;color:var(--text-bright);word-break:break-all}
 .tl-bar .tl-btn{width:auto;flex:0 0 auto;padding:7px 11px;font-size:.6em;margin:0}
+/* Create-wallet hub cards. The address generator is the thing worth showing off, so it gets the hero card
+   at the top instead of being folded into a <details> below an already-generated seed. */
+.cw-card{margin-top:12px;padding:13px 14px;background:var(--bg3);border:1px solid var(--border-light);border-radius:14px;cursor:pointer;transition:border-color .15s,transform .08s}
+.cw-card:active{transform:scale(.99)}
+.cw-card p{margin:6px 0 0;font-size:.62em;color:var(--text-dim);line-height:1.5}
+.cw-card .btn{pointer-events:none;margin-top:10px;width:100%}
+.cw-card-h{display:flex;align-items:center;gap:8px}
+.cw-card-h b{font-family:'Orbitron',sans-serif;font-size:.78em;letter-spacing:.5px;color:var(--text-bright)}
+.cw-ico{font-size:1.3em;line-height:1}
+.cw-badge{margin-left:auto;font-size:.5em;letter-spacing:1px;padding:3px 7px;border-radius:20px;background:var(--neon-dim);color:var(--neon);border:1px solid var(--neon)}
+.cw-badge.alt{background:transparent;color:var(--text-dim);border-color:var(--border-light)}
+.cw-hero{border-color:var(--neon)}
+.cw-hero .cw-card-h b{color:var(--neon)}
+.cw-meta{margin-top:7px;font-size:.55em;color:var(--text-dim);letter-spacing:.4px}
+.cw-back{display:inline-block;background:none;border:none;color:var(--text-dim);font-size:.62em;font-family:inherit;cursor:pointer;padding:3px 4px;margin-bottom:2px}
+.cw-back:active{color:var(--neon)}
 .slip-eff{color:var(--neon);font-weight:700;font-size:1.15em;margin-left:4px}
 .degen-chip{margin-left:10px;background:var(--bg3);border:1px solid #ff9d3d;color:#ffc08a;border-radius:20px;padding:3px 10px;font-size:.55em;font-family:'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer;white-space:nowrap;font-weight:700}
 .degen-chip.on{background:linear-gradient(135deg,#ff4d88,#a30033);border-color:#ff4d88;color:#fff;animation:degenpulse 1.2s ease-in-out infinite}
@@ -1698,7 +1714,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.40-vanity-multicore';
+const APP_VERSION = 'v2.6.42-tour-fix';
 // XRPMan talk-bot face — embedded round avatar shared by the splash greeter, in-app strip, and AI panel.
 const BOT_FACE = 'data:image/jpeg;base64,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';
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.src = BOT_FACE; }); } catch (e) {}
@@ -9909,6 +9925,8 @@ const Lock = {
 const CreateWallet = {
   _WL: ["abandon","ability","able","about","above","absent","absorb","abstract","absurd","abuse","access","accident","account","accuse","achieve","acid","acoustic","acquire","across","act","action","actor","actress","actual","adapt","add","addict","address","adjust","admit","adult","advance","advice","aerobic","affair","afford","afraid","again","age","agent","agree","ahead","aim","air","airport","aisle","alarm","album","alcohol","alert","alien","all","alley","allow","almost","alone","alpha","already","also","alter","always","amateur","amazing","among","amount","amused","analyst","anchor","ancient","anger","angle","angry","animal","ankle","announce","annual","another","answer","antenna","antique","anxiety","any","apart","apology","appear","apple","approve","april","arch","arctic","area","arena","argue","arm","armed","armor","army","around","arrange","arrest","arrive","arrow","art","artefact","artist","artwork","ask","aspect","assault","asset","assist","assume","asthma","athlete","atom","attack","attend","attitude","attract","auction","audit","august","aunt","author","auto","autumn","average","avocado","avoid","awake","aware","away","awesome","awful","awkward","axis","baby","bachelor","bacon","badge","bag","balance","balcony","ball","bamboo","banana","banner","bar","barely","bargain","barrel","base","basic","basket","battle","beach","bean","beauty","because","become","beef","before","begin","behave","behind","believe","below","belt","bench","benefit","best","betray","better","between","beyond","bicycle","bid","bike","bind","biology","bird","birth","bitter","black","blade","blame","blanket","blast","bleak","bless","blind","blood","blossom","blouse","blue","blur","blush","board","boat","body","boil","bomb","bone","bonus","book","boost","border","boring","borrow","boss","bottom","bounce","box","boy","bracket","brain","brand","brass","brave","bread","breeze","brick","bridge","brief","bright","bring","brisk","broccoli","broken","bronze","broom","brother","brown","brush","bubble","buddy","budget","buffalo","build","bulb","bulk","bullet","bundle","bunker","burden","burger","burst","bus","business","busy","butter","buyer","buzz","cabbage","cabin","cable","cactus","cage","cake","call","calm","camera","camp","can","canal","cancel","candy","cannon","canoe","canvas","canyon","capable","capital","captain","car","carbon","card","cargo","carpet","carry","cart","case","cash","casino","castle","casual","cat","catalog","catch","category","cattle","caught","cause","caution","cave","ceiling","celery","cement","census","century","cereal","certain","chair","chalk","champion","change","chaos","chapter","charge","chase","chat","cheap","check","cheese","chef","cherry","chest","chicken","chief","child","chimney","choice","choose","chronic","chuckle","chunk","churn","cigar","cinnamon","circle","citizen","city","civil","claim","clap","clarify","claw","clay","clean","clerk","clever","click","client","cliff","climb","clinic","clip","clock","clog","close","cloth","cloud","clown","club","clump","cluster","clutch","coach","coast","coconut","code","coffee","coil","coin","collect","color","column","combine","come","comfort","comic","common","company","concert","conduct","confirm","congress","connect","consider","control","convince","cook","cool","copper","copy","coral","core","corn","correct","cost","cotton","couch","country","couple","course","cousin","cover","coyote","crack","cradle","craft","cram","crane","crash","crater","crawl","crazy","cream","credit","creek","crew","cricket","crime","crisp","critic","crop","cross","crouch","crowd","crucial","cruel","cruise","crumble","crunch","crush","cry","crystal","cube","culture","cup","cupboard","curious","current","curtain","curve","cushion","custom","cute","cycle","dad","damage","damp","dance","danger","daring","dash","daughter","dawn","day","deal","debate","debris","decade","december","decide","decline","decorate","decrease","deer","defense","define","defy","degree","delay","deliver","demand","demise","denial","dentist","deny","depart","depend","deposit","depth","deputy","derive","describe","desert","design","desk","despair","destroy","detail","detect","develop","device","devote","diagram","dial","diamond","diary","dice","diesel","diet","differ","digital","dignity","dilemma","dinner","dinosaur","direct","dirt","disagree","discover","disease","dish","dismiss","disorder","display","distance","divert","divide","divorce","dizzy","doctor","document","dog","doll","dolphin","domain","donate","donkey","donor","door","dose","double","dove","draft","dragon","drama","drastic","draw","dream","dress","drift","drill","drink","drip","drive","drop","drum","dry","duck","dumb","dune","during","dust","dutch","duty","dwarf","dynamic","eager","eagle","early","earn","earth","easily","east","easy","echo","ecology","economy","edge","edit","educate","effort","egg","eight","either","elbow","elder","electric","elegant","element","elephant","elevator","elite","else","embark","embody","embrace","emerge","emotion","employ","empower","empty","enable","enact","end","endless","endorse","enemy","energy","enforce","engage","engine","enhance","enjoy","enlist","enough","enrich","enroll","ensure","enter","entire","entry","envelope","episode","equal","equip","era","erase","erode","erosion","error","erupt","escape","essay","essence","estate","eternal","ethics","evidence","evil","evoke","evolve","exact","example","excess","exchange","excite","exclude","excuse","execute","exercise","exhaust","exhibit","exile","exist","exit","exotic","expand","expect","expire","explain","expose","express","extend","extra","eye","eyebrow","fabric","face","faculty","fade","faint","faith","fall","false","fame","family","famous","fan","fancy","fantasy","farm","fashion","fat","fatal","father","fatigue","fault","favorite","feature","february","federal","fee","feed","feel","female","fence","festival","fetch","fever","few","fiber","fiction","field","figure","file","film","filter","final","find","fine","finger","finish","fire","firm","first","fiscal","fish","fit","fitness","fix","flag","flame","flash","flat","flavor","flee","flight","flip","float","flock","floor","flower","fluid","flush","fly","foam","focus","fog","foil","fold","follow","food","foot","force","forest","forget","fork","fortune","forum","forward","fossil","foster","found","fox","fragile","frame","frequent","fresh","friend","fringe","frog","front","frost","frown","frozen","fruit","fuel","fun","funny","furnace","fury","future","gadget","gain","galaxy","gallery","game","gap","garage","garbage","garden","garlic","garment","gas","gasp","gate","gather","gauge","gaze","general","genius","genre","gentle","genuine","gesture","ghost","giant","gift","giggle","ginger","giraffe","girl","give","glad","glance","glare","glass","glide","glimpse","globe","gloom","glory","glove","glow","glue","goat","goddess","gold","good","goose","gorilla","gospel","gossip","govern","gown","grab","grace","grain","grant","grape","grass","gravity","great","green","grid","grief","grit","grocery","group","grow","grunt","guard","guess","guide","guilt","guitar","gun","gym","habit","hair","half","hammer","hamster","hand","happy","harbor","hard","harsh","harvest","hat","have","hawk","hazard","head","health","heart","heavy","hedgehog","height","hello","helmet","help","hen","hero","hidden","high","hill","hint","hip","hire","history","hobby","hockey","hold","hole","holiday","hollow","home","honey","hood","hope","horn","horror","horse","hospital","host","hotel","hour","hover","hub","huge","human","humble","humor","hundred","hungry","hunt","hurdle","hurry","hurt","husband","hybrid","ice","icon","idea","identify","idle","ignore","ill","illegal","illness","image","imitate","immense","immune","impact","impose","improve","impulse","inch","include","income","increase","index","indicate","indoor","industry","infant","inflict","inform","inhale","inherit","initial","inject","injury","inmate","inner","innocent","input","inquiry","insane","insect","inside","inspire","install","intact","interest","into","invest","invite","involve","iron","island","isolate","issue","item","ivory","jacket","jaguar","jar","jazz","jealous","jeans","jelly","jewel","job","join","joke","journey","joy","judge","juice","jump","jungle","junior","junk","just","kangaroo","keen","keep","ketchup","key","kick","kid","kidney","kind","kingdom","kiss","kit","kitchen","kite","kitten","kiwi","knee","knife","knock","know","lab","label","labor","ladder","lady","lake","lamp","language","laptop","large","later","latin","laugh","laundry","lava","law","lawn","lawsuit","layer","lazy","leader","leaf","learn","leave","lecture","left","leg","legal","legend","leisure","lemon","lend","length","lens","leopard","lesson","letter","level","liar","liberty","library","license","life","lift","light","like","limb","limit","link","lion","liquid","list","little","live","lizard","load","loan","lobster","local","lock","logic","lonely","long","loop","lottery","loud","lounge","love","loyal","lucky","luggage","lumber","lunar","lunch","luxury","lyrics","machine","mad","magic","magnet","maid","mail","main","major","make","mammal","man","manage","mandate","mango","mansion","manual","maple","marble","march","margin","marine","market","marriage","mask","mass","master","match","material","math","matrix","matter","maximum","maze","meadow","mean","measure","meat","mechanic","medal","media","melody","melt","member","memory","mention","menu","mercy","merge","merit","merry","mesh","message","metal","method","middle","midnight","milk","million","mimic","mind","minimum","minor","minute","miracle","mirror","misery","miss","mistake","mix","mixed","mixture","mobile","model","modify","mom","moment","monitor","monkey","monster","month","moon","moral","more","morning","mosquito","mother","motion","motor","mountain","mouse","move","movie","much","muffin","mule","multiply","muscle","museum","mushroom","music","must","mutual","myself","mystery","myth","naive","name","napkin","narrow","nasty","nation","nature","near","neck","need","negative","neglect","neither","nephew","nerve","nest","net","network","neutral","never","news","next","nice","night","noble","noise","nominee","noodle","normal","north","nose","notable","note","nothing","notice","novel","now","nuclear","number","nurse","nut","oak","obey","object","oblige","obscure","observe","obtain","obvious","occur","ocean","october","odor","off","offer","office","often","oil","okay","old","olive","olympic","omit","once","one","onion","online","only","open","opera","opinion","oppose","option","orange","orbit","orchard","order","ordinary","organ","orient","original","orphan","ostrich","other","outdoor","outer","output","outside","oval","oven","over","own","owner","oxygen","oyster","ozone","pact","paddle","page","pair","palace","palm","panda","panel","panic","panther","paper","parade","parent","park","parrot","party","pass","patch","path","patient","patrol","pattern","pause","pave","payment","peace","peanut","pear","peasant","pelican","pen","penalty","pencil","people","pepper","perfect","permit","person","pet","phone","photo","phrase","physical","piano","picnic","picture","piece","pig","pigeon","pill","pilot","pink","pioneer","pipe","pistol","pitch","pizza","place","planet","plastic","plate","play","please","pledge","pluck","plug","plunge","poem","poet","point","polar","pole","police","pond","pony","pool","popular","portion","position","possible","post","potato","pottery","poverty","powder","power","practice","praise","predict","prefer","prepare","present","pretty","prevent","price","pride","primary","print","priority","prison","private","prize","problem","process","produce","profit","program","project","promote","proof","property","prosper","protect","proud","provide","public","pudding","pull","pulp","pulse","pumpkin","punch","pupil","puppy","purchase","purity","purpose","purse","push","put","puzzle","pyramid","quality","quantum","quarter","question","quick","quit","quiz","quote","rabbit","raccoon","race","rack","radar","radio","rail","rain","raise","rally","ramp","ranch","random","range","rapid","rare","rate","rather","raven","raw","razor","ready","real","reason","rebel","rebuild","recall","receive","recipe","record","recycle","reduce","reflect","reform","refuse","region","regret","regular","reject","relax","release","relief","rely","remain","remember","remind","remove","render","renew","rent","reopen","repair","repeat","replace","report","require","rescue","resemble","resist","resource","response","result","retire","retreat","return","reunion","reveal","review","reward","rhythm","rib","ribbon","rice","rich","ride","ridge","rifle","right","rigid","ring","riot","ripple","risk","ritual","rival","river","road","roast","robot","robust","rocket","romance","roof","rookie","room","rose","rotate","rough","round","route","royal","rubber","rude","rug","rule","run","runway","rural","sad","saddle","sadness","safe","sail","salad","salmon","salon","salt","salute","same","sample","sand","satisfy","satoshi","sauce","sausage","save","say","scale","scan","scare","scatter","scene","scheme","school","science","scissors","scorpion","scout","scrap","screen","script","scrub","sea","search","season","seat","second","secret","section","security","seed","seek","segment","select","sell","seminar","senior","sense","sentence","series","service","session","settle","setup","seven","shadow","shaft","shallow","share","shed","shell","sheriff","shield","shift","shine","ship","shiver","shock","shoe","shoot","shop","short","shoulder","shove","shrimp","shrug","shuffle","shy","sibling","sick","side","siege","sight","sign","silent","silk","silly","silver","similar","simple","since","sing","siren","sister","situate","six","size","skate","sketch","ski","skill","skin","skirt","skull","slab","slam","sleep","slender","slice","slide","slight","slim","slogan","slot","slow","slush","small","smart","smile","smoke","smooth","snack","snake","snap","sniff","snow","soap","soccer","social","sock","soda","soft","solar","soldier","solid","solution","solve","someone","song","soon","sorry","sort","soul","sound","soup","source","south","space","spare","spatial","spawn","speak","special","speed","spell","spend","sphere","spice","spider","spike","spin","spirit","split","spoil","sponsor","spoon","sport","spot","spray","spread","spring","spy","square","squeeze","squirrel","stable","stadium","staff","stage","stairs","stamp","stand","start","state","stay","steak","steel","stem","step","stereo","stick","still","sting","stock","stomach","stone","stool","story","stove","strategy","street","strike","strong","struggle","student","stuff","stumble","style","subject","submit","subway","success","such","sudden","suffer","sugar","suggest","suit","summer","sun","sunny","sunset","super","supply","supreme","sure","surface","surge","surprise","surround","survey","suspect","sustain","swallow","swamp","swap","swarm","swear","sweet","swift","swim","swing","switch","sword","symbol","symptom","syrup","system","table","tackle","tag","tail","talent","talk","tank","tape","target","task","taste","tattoo","taxi","teach","team","tell","ten","tenant","tennis","tent","term","test","text","thank","that","theme","then","theory","there","they","thing","this","thought","three","thrive","throw","thumb","thunder","ticket","tide","tiger","tilt","timber","time","tiny","tip","tired","tissue","title","toast","tobacco","today","toddler","toe","together","toilet","token","tomato","tomorrow","tone","tongue","tonight","tool","tooth","top","topic","topple","torch","tornado","tortoise","toss","total","tourist","toward","tower","town","toy","track","trade","traffic","tragic","train","transfer","trap","trash","travel","tray","treat","tree","trend","trial","tribe","trick","trigger","trim","trip","trophy","trouble","truck","true","truly","trumpet","trust","truth","try","tube","tuition","tumble","tuna","tunnel","turkey","turn","turtle","twelve","twenty","twice","twin","twist","two","type","typical","ugly","umbrella","unable","unaware","uncle","uncover","under","undo","unfair","unfold","unhappy","uniform","unique","unit","universe","unknown","unlock","until","unusual","unveil","update","upgrade","uphold","upon","upper","upset","urban","urge","usage","use","used","useful","useless","usual","utility","vacant","vacuum","vague","valid","valley","valve","van","vanish","vapor","various","vast","vault","vehicle","velvet","vendor","venture","venue","verb","verify","version","very","vessel","veteran","viable","vibrant","vicious","victory","video","view","village","vintage","violin","virtual","virus","visa","visit","visual","vital","vivid","vocal","voice","void","volcano","volume","vote","voyage","wage","wagon","wait","walk","wall","walnut","want","warfare","warm","warrior","wash","wasp","waste","water","wave","way","wealth","weapon","wear","weasel","weather","web","wedding","weekend","weird","welcome","west","wet","whale","what","wheat","wheel","when","where","whip","whisper","wide","width","wife","wild","will","win","window","wine","wing","wink","winner","winter","wire","wisdom","wise","wish","witness","wolf","woman","wonder","wood","wool","word","work","world","worry","worth","wrap","wreck","wrestle","wrist","write","wrong","yard","year","yellow","you","young","youth","zebra","zero","zone","zoo"],
   _type: 'seed',                 // 'seed' | 'words'
+  _view: 'hub',                  // 'hub' | 'gen' | 'vanity'
+  VAN_NAME: 'The Forge', VAN_VERB: 'Forge', VAN_ICON: '🔨',
   _w: null, _raw: '', _mn: '', _rows: null, _shown: false, _vanity: false,
   // vanity engine state
   _workers: [], _running: false, _attempts: 0, _start: 0, _timer: null, _mainLoop: 0, _blobUrl: null,
@@ -9931,10 +9949,20 @@ const CreateWallet = {
   open() {
     if (typeof Lock !== 'undefined' && Lock.locked) { toast('Unlock the app first', 'work'); return; }
     if (typeof xrpl === 'undefined' || !xrpl.Wallet) { toast('Wallet library still loading — try again in a moment', 'work', 4000); return; }
-    this._shown = false; this._vanity = false;
+    this._shown = false; this._vanity = false; this._view = 'hub';
+    this._w = null; this._raw = ''; this._mn = ''; this._rows = null;
     this._renderShell();
-    this.generate();
   },
+  // Screen router. Opening no longer mints a wallet and drops the secret straight on screen — you land on
+  // the hub and pick. Nothing is generated until you actually ask for it.
+  go(v) {
+    this._view = v;
+    this._renderShell();
+    if (v === 'gen') this.generate();
+    if (v === 'vanity') this._renderVanity();
+  },
+  back() { this._stopVanity(); this._shown = false; this._view = 'hub'; this._renderShell(); },
+  openSaved() { try { this.close(); } catch (e) {} try { Wallets.open(); } catch (e) { toast('No saved wallets yet', 'work'); } },
   close() {
     this._stopVanity();
     this._w = null; this._raw = ''; this._mn = ''; this._rows = null; this._shown = false;
@@ -10000,21 +10028,66 @@ const CreateWallet = {
 
   /* ── UI ── */
   _renderShell() {
+    if (this._view === 'vanity') return this._renderVanityScreen();
+    if (this._view === 'gen') return this._renderGenScreen();
+    return this._renderHub();
+  },
+  _warn() {
+    return `<p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">⚠ <b>${t('Write your secret down and keep it offline.')}</b> ${t('It is generated only in this browser and shown once — anyone who has it controls the funds and no one can recover it for you. Nothing is uploaded.')}</p>`;
+  },
+  _cores() { return Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); },
+  _renderHub() {
+    let saved = 0;
+    try { saved = ((typeof Lock !== 'undefined' && Lock.vault) ? (Lock.vault() || []) : []).length; } catch (e) {}
+    const n = this._cores();
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="CreateWallet.close()">✕</button>
       <h2>🌱 ${t('CREATE A NEW WALLET')}</h2>
-      <p class="note" style="color:var(--yellow);border:1px solid var(--yellow);border-radius:10px;padding:9px 11px">⚠ <b>${t('Write your secret down and keep it offline.')}</b> ${t('It is generated only in this browser and shown once — anyone who has it controls the funds and no one can recover it for you. Nothing is uploaded.')}</p>
+      <p class="note" style="text-align:center;margin-top:2px">${t('Made entirely on this device. Nothing is ever uploaded.')}</p>
+
+      <div class="cw-card cw-hero" onclick="CreateWallet.go('vanity')">
+        <div class="cw-card-h"><span class="cw-ico">${this.VAN_ICON}</span><b>${t(this.VAN_NAME)}</b><span class="cw-badge">${t('CUSTOM')}</span></div>
+        <p>${t('Anyone can mint a random address. Pick a word and this one grinds through millions of keys until it finds an address that actually contains it.')}</p>
+        <div class="cw-meta">⚙ ${t('runs on')} ${n} ${t(n === 1 ? 'core' : 'cores')} · ${t('never leaves your phone')}</div>
+        <button class="btn btn-buy">${this.VAN_ICON} ${t(this.VAN_VERB)} ${t('an address')} →</button>
+      </div>
+
+      <div class="cw-card" onclick="CreateWallet.go('gen')">
+        <div class="cw-card-h"><span class="cw-ico">🔑</span><b>${t('Standard wallet')}</b></div>
+        <p>${t('A fresh random address — family seed plus secret numbers, or a 24-word phrase.')}</p>
+        <button class="btn btn-neon">${t('Create one')} →</button>
+      </div>
+
+      <div class="cw-card" onclick="CreateWallet.openSaved()">
+        <div class="cw-card-h"><span class="cw-ico">👛</span><b>${t('My wallets')}</b>${saved ? '<span class="cw-badge alt">' + saved + '</span>' : ''}</div>
+        <p>${t('Switch between the wallets saved on this device, rename or remove them.')}</p>
+        <button class="btn btn-ghost">${t('Open')} →</button>
+      </div>
+    </div></div>`;
+  },
+  _renderGenScreen() {
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="CreateWallet.close()">✕</button>
+      <button class="cw-back" onclick="CreateWallet.back()">‹ ${t('Back')}</button>
+      <h2>🔑 ${t('Standard wallet')}</h2>
+      ${this._warn()}
       <div class="byo-seg" style="margin-top:12px">
         <button id="cwSegSeed" class="${this._type === 'seed' ? 'active' : ''}" onclick="CreateWallet.setType('seed')">🔑 ${t('Seed + Numbers')}</button>
         <button id="cwSegWords" class="${this._type === 'words' ? 'active' : ''}" onclick="CreateWallet.setType('words')">📜 ${t('24 Words')}</button>
       </div>
       <div id="cwBody"><p class="note" style="text-align:center;padding:20px">✨ ${t('Generating a fresh wallet…')}</p></div>
-      <details class="settings" id="cwVanWrap" style="margin-top:14px">
-        <summary style="cursor:pointer;color:var(--neon);font-size:.72em;letter-spacing:.5px;font-family:'Orbitron',sans-serif">🎯 ${t('Custom address (vanity) — advanced')}</summary>
-        <div id="cwVanity" style="margin-top:10px"></div>
-      </details>
     </div></div>`;
-    this._renderVanity();
+  },
+  _renderVanityScreen() {
+    $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
+      <button class="closex" onclick="CreateWallet.close()">✕</button>
+      <button class="cw-back" onclick="CreateWallet.back()">‹ ${t('Back')}</button>
+      <h2>${this.VAN_ICON} ${t(this.VAN_NAME)}</h2>
+      <p class="note" style="margin-top:2px">${t('Choose where your word should sit in the address, type it, then start. Every core on this phone searches at once — the odds below tell you roughly how long it may take.')}</p>
+      <div id="cwVanity" style="margin-top:10px"></div>
+      ${this._warn()}
+      <div id="cwBody"></div>
+    </div></div>`;
   },
   _dots(n) { return '•'.repeat(Math.min(64, n || 8)); },
   _renderBody() {
@@ -10097,7 +10170,7 @@ const CreateWallet = {
       <div id="cwOdds" class="note" style="margin-top:6px;font-size:.62em">${t('Type a word to see rough odds.')}</div>
       <div id="cwVanStats" style="display:none;margin-top:8px" class="note"></div>
       <div style="display:flex;gap:8px;margin-top:8px">
-        <button class="btn btn-buy" id="cwVanGo" style="flex:1" onclick="CreateWallet.vanStart()">▶ ${t('Harvest')}</button>
+        <button class="btn btn-buy" id="cwVanGo" style="flex:1" onclick="CreateWallet.vanStart()">▶ ${t(CreateWallet.VAN_VERB)}</button>
         <button class="btn btn-ghost" id="cwVanStop" style="flex:1;display:none" onclick="CreateWallet._stopVanity(true)">⏹ ${t('Stop')}</button>
       </div>`;
     this._vpos = 'front';
@@ -10394,7 +10467,7 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', sel: '#walletChips', title: '🌱 Create a new wallet', body: 'Right here on the Wallet tab — tap <b>🌱 Create</b> to mint a fresh XRPL wallet in your browser. You get the <b>family seed</b> and matching <b>secret numbers</b> (two ways to write one key), or a <b>24-word</b> phrase — plus an optional <b>vanity</b> hunt for an address with your word in it.' },
+    { tab: 'wallet', sel: '#walletChips', title: '🌱 Create a new wallet', body: 'Right here on the Wallet tab — tap <b>🌱 Create</b> to mint a fresh XRPL wallet in your browser. You get the <b>family seed</b> and matching <b>secret numbers</b> (two ways to write one key), or a <b>24-word</b> phrase — or open <b>🔨 The Forge</b> and grind out a custom address with your own word inside it.' },
     { tab: 'wallet', center: true, title: '🧹 Add / Remove a trustline on the Chart', body: 'The Chart trade panel now has a <b>Trustline</b> bar at the bottom: <b>＋ Add</b> a line for the token you\'re looking at (you need one <b>before</b> a giveaway can reach you), or <b>🗑 Remove</b> when you\'re done. Remove works where Sell can\'t — it sells what it can, clears dust too small for anyone to buy, closes the line and returns the ~0.2 XRP reserve. <b>Max</b> now sells your entire balance too.' },
     { tab: 'wallet', center: true, title: '🎯 Your cap now means the price you saw', body: 'Max slippage is measured against the price on your confirmation — not a fresher quote taken a split second later — so the gap between the screen and your fill can’t exceed your cap. Presets now run in order (<b>0.009%</b> → <b>3%</b>) and read to 3 decimals. If a tight order misses it quietly retries <b>3 times</b>, then offers to <b>bump a little</b> instead of leaping to 2%.' },
     { tab: 'wallet', center: true, title: '📥 Cleaner Inbox', body: 'Locked <b>conditional escrows</b> — the kind you can’t open without the sender’s secret, almost always spam — now fold into a muted “<b>🔒 can’t claim</b>” section instead of cluttering your claims. Real NFT, Check and time-based escrow claims stay front and centre.' },
@@ -10433,7 +10506,7 @@ const WhatsNew = {
 // actual UI element, and explains it with a callout. Replayable anytime from the ☰ menu.
 const Coach = {
   VERSION: 4,            // bump to auto-replay the tutorial for everyone (v4: official public launch — full re-intro: multi-wallet, risk HUD, Send/Receive/Inbox, lighter spotlight)
-  i: 0, _firstRun: false, _active: false,
+  i: 0, _firstRun: false, _active: false, _cur: null, _locked: false, _bound: false, _tok: 0,
   steps: [
     { center: true, title: 'Welcome, Commander', body: 'A quick guided tour of XRPMan Terminal — your self-custody XRPL command deck. I’ll <b>highlight each part</b> and tell you what it does. Tap <b>Next</b> to begin.' },
     { tab: 'wallet', sel: '#nav', title: 'Your control deck', body: 'These six tabs along the <b>top</b> are how you move around: <b>Wallet</b>, <b>NFTs</b>, <b>Discover</b>, <b>Chart</b>, <b>Pools</b> and <b>Orders</b>. We’ll visit each one.' },
@@ -10457,7 +10530,29 @@ const Coach = {
   ],
   // opts.steps → run a custom highlighted walkthrough (e.g. the What's New update tour) instead of the
   // main tutorial; opts.onEnd → called when that custom tour finishes/skips.
-  start(opts) { opts = opts || {}; this._firstRun = !!opts.firstRun; this._list = opts.steps || null; this._onEnd = opts.onEnd || null; this._active = true; this.i = 0; this._run(); },
+  start(opts) { opts = opts || {}; this._firstRun = !!opts.firstRun; this._list = opts.steps || null; this._onEnd = opts.onEnd || null; this._active = true; this.i = 0; this._bindReflow(); this._run(); },
+  // The spotlight is drawn in VIEWPORT coordinates (an absolutely-positioned hole inside a fixed root), so
+  // any scroll after it is drawn leaves the ring lit over empty space while the thing it points at slides
+  // away. Freeze scrolling for the duration, and re-measure on anything that still shifts the layout
+  // (mobile address bar collapsing, keyboard, rotate) so the ring can never drift off its target.
+  _lockScroll(on) {
+    try {
+      const de = document.documentElement, b = document.body;
+      if (on) {
+        if (this._locked) return; this._locked = true;
+        this._ovH = de.style.overflow; this._ovB = b.style.overflow; this._osb = b.style.overscrollBehavior;
+        de.style.overflow = 'hidden'; b.style.overflow = 'hidden'; b.style.overscrollBehavior = 'none';
+      } else {
+        if (!this._locked) return; this._locked = false;
+        de.style.overflow = this._ovH || ''; b.style.overflow = this._ovB || ''; b.style.overscrollBehavior = this._osb || '';
+      }
+    } catch (e) {}
+  },
+  _bindReflow() {
+    if (this._bound) return; this._bound = true;
+    const h = () => { if (this._active && this._cur && document.contains(this._cur)) this._position(this._cur); };
+    try { window.addEventListener('scroll', h, true); window.addEventListener('resize', h); } catch (e) {}
+  },
   _steps() { return this._list || this.steps; },
   async _run() {
     const s = this._steps()[this.i];
@@ -10477,37 +10572,96 @@ const Coach = {
     $('coachBody').innerHTML = t(s.body);
     $('coachBack').style.visibility = this.i > 0 ? 'visible' : 'hidden';
     $('coachNext').textContent = last ? (this._firstRun ? t('Set up PIN →') : t('Finish ✓')) : t('Next ›');
-    const el = s.sel ? document.querySelector(s.sel) : null;
-    if (el) {
-      try { el.scrollIntoView({ block: 'center', inline: 'center' }); } catch {}
-      requestAnimationFrame(() => {
-        const r = el.getBoundingClientRect(), pad = 8;
-        hole.style.display = 'block';
-        hole.style.left = (r.left - pad) + 'px'; hole.style.top = (r.top - pad) + 'px';
-        hole.style.width = (r.width + pad * 2) + 'px'; hole.style.height = (r.height + pad * 2) + 'px';
-        root.classList.remove('coach-dim');
-        this._placeTip(tip, r);
-      });
-    } else {
-      hole.style.display = 'none';
-      root.classList.add('coach-dim');
-      tip.style.left = '50%'; tip.style.top = '50%'; tip.style.transform = 'translate(-50%,-50%)';
-    }
+    this._tok = (this._tok || 0) + 1;
+    if (s.sel) this._awaitTarget(s.sel, 0, this._tok); else this._noTarget();
   },
+  // Chart chips and some panels mount a beat after their tab does, and the old code looked exactly ONCE —
+  // if the element was not there yet the step quietly fell back to a centred card with nothing highlighted
+  // and never looked again. Poll briefly before giving up. The token guards against a fast Next landing
+  // this callback on the wrong step.
+  _awaitTarget(sel, tries, tok) {
+    if (!this._active || tok !== this._tok) return;
+    const el = document.querySelector(sel);
+    const ready = el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    if (!ready) {
+      if (tries < 12) { setTimeout(() => this._awaitTarget(sel, tries + 1, tok), 120); return; }
+      return this._noTarget();
+    }
+    this._lockScroll(false);                         // release so the step's own scroll can actually happen
+    // A tall target centred on screen leaves no room either side for the card. Pin those to the TOP so all
+    // the free space collects underneath, where the card can sit clear of the highlight.
+    let blk = 'center';
+    try { if (el.getBoundingClientRect().height > window.innerHeight * 0.45) blk = 'start'; } catch (e) {}
+    try { el.scrollIntoView({ block: blk, inline: 'center' }); } catch {}
+    // two frames: one for the scroll to apply, one for layout to settle, THEN measure. Measuring after a
+    // single frame caught the page mid-scroll and drew the ring in the wrong place.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!this._active || tok !== this._tok) return;
+      this._position(el);
+      this._lockScroll(true);                        // freeze — the ring and the target now stay together
+      // Panels — the chart especially — keep settling for a moment after they mount, which nudged the
+      // target out from under a ring that had already been drawn. Re-measure a few times so the ring and
+      // card land on the FINAL layout instead of the first paint.
+      [180, 450, 900].forEach(ms => setTimeout(() => {
+        if (this._active && tok === this._tok && document.contains(el)) this._position(el);
+      }, ms));
+    }));
+  },
+  _noTarget() {
+    const root = $('coachRoot'), hole = $('coachHole'), tip = $('coachTip');
+    if (!root) return;
+    this._cur = null;
+    this._lockScroll(true);
+    hole.style.display = 'none';
+    root.classList.add('coach-dim');
+    tip.style.maxHeight = ''; tip.style.overflowY = '';
+    tip.style.left = '50%'; tip.style.top = '50%'; tip.style.transform = 'translate(-50%,-50%)';
+  },
+  _position(el) {
+    const root = $('coachRoot'), hole = $('coachHole'), tip = $('coachTip');
+    if (!root || !hole || !tip) return;
+    const b = el.getBoundingClientRect(), pad = 8, vh = window.innerHeight;
+    // Clip the ring for a target taller than half the screen. Ringing all 700px of a panel leaves nowhere
+    // for the card except on top of it; outlining its top section still points at the right thing and
+    // guarantees a readable gap below.
+    let top = b.top - pad, height = b.height + pad * 2;
+    const MAXH = Math.round(vh * 0.5);
+    if (height > MAXH) { top = Math.max(pad, top); height = MAXH; }
+    if (top < 2) { height = Math.max(60, height + top - 2); top = 2; }
+    const r = { left: b.left - pad, top: top, width: b.width + pad * 2, height: height,
+                right: b.left + b.width + pad, bottom: top + height };
+    hole.style.display = 'block';
+    hole.style.left = r.left + 'px'; hole.style.top = r.top + 'px';
+    hole.style.width = r.width + 'px'; hole.style.height = r.height + 'px';
+    root.classList.remove('coach-dim');
+    this._placeTip(tip, r);
+    this._cur = el;
+  },
+  // Put the card in whichever gap is BIGGER and cap its height to that gap, so it can never sit on top of
+  // the very thing it is explaining. The old version tried below, then above, then gave up with top:12 —
+  // which on a phone parked a 200px card squarely over the highlight.
   _placeTip(tip, r) {
     tip.style.transform = 'none';
-    const tw = tip.offsetWidth || 300, th = tip.offsetHeight || 180;
-    let top = r.bottom + 14;
-    if (top + th > window.innerHeight - 12) top = r.top - 14 - th;
-    if (top < 12) top = 12;
+    tip.style.maxHeight = ''; tip.style.overflowY = '';        // measure natural size first
+    const GAP = 14, EDGE = 10, MIN = 130;
+    const vh = window.innerHeight, vw = window.innerWidth;
+    const above = r.top - GAP - EDGE;                           // room between ring and top of screen
+    const below = vh - (r.top + r.height) - GAP - EDGE;         // room between ring and bottom
+    const tw = tip.offsetWidth || 300;
+    let th = tip.offsetHeight || 180;
+    const useBelow = below >= above;
+    const room = Math.max(MIN, useBelow ? below : above);
+    if (th > room) { tip.style.maxHeight = room + 'px'; tip.style.overflowY = 'auto'; th = room; }
+    const top = useBelow ? Math.min(r.top + r.height + GAP, vh - th - EDGE) : Math.max(EDGE, r.top - GAP - th);
     let left = r.left + r.width / 2 - tw / 2;
-    left = Math.max(12, Math.min(left, window.innerWidth - tw - 12));
+    left = Math.max(EDGE, Math.min(left, vw - tw - EDGE));
     tip.style.left = left + 'px'; tip.style.top = top + 'px';
   },
   next() { if (this.i < this._steps().length - 1) { this.i++; this._run(); } else this.end(); },
   prev() { if (this.i > 0) { this.i--; this._run(); } },
   end() {
     const root = $('coachRoot'); if (root) { root.classList.add('hidden'); root.classList.remove('coach-dim'); }
+    this._lockScroll(false); this._cur = null;
     this._active = false;
     const onEnd = this._onEnd, custom = !!this._list;
     this._list = null; this._onEnd = null;
