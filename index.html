@@ -6227,6 +6227,9 @@ const Wallet = {
 
       this.applyPill();
       Swap.updateBalance();
+      // Wallet.refresh owns the fresh ledger snapshot; repaint the Chart cockpit from that same
+      // snapshot so its XRP/token balance strip cannot lag behind the Wallet/trustline UI after a trade.
+      try { if (typeof Cockpit !== 'undefined') Cockpit.renderBalances(); } catch {}
 
       // Any half still missing because of a flaky public node → retry with backoff (up to 2 more times).
       if (partial && attempt < 2) {
