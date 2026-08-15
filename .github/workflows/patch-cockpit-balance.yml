@@ -1,0 +1,64 @@
+name: One-shot cockpit balance refresh patch
+
+on:
+  push:
+    branches:
+      - fix/cockpit-balance-refresh
+    paths:
+      - .github/workflows/patch-cockpit-balance.yml
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/cockpit-balance-refresh
+          fetch-depth: 0
+
+      - name: Patch stale cockpit balances after wallet refresh
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path('index.html')
+          s = p.read_text(encoding='utf-8')
+          old = """      this.applyPill();
+          Swap.updateBalance();
+
+          // Any half still missing because of a flaky public node → retry with backoff (up to 2 more times).
+          """
+          new = """      this.applyPill();
+          Swap.updateBalance();
+          // Wallet.refresh owns the fresh ledger snapshot; repaint the Chart cockpit from that same
+          // snapshot so its XRP/token balance strip cannot lag behind the Wallet/trustline UI after a trade.
+          try { if (typeof Cockpit !== 'undefined') Cockpit.renderBalances(); } catch {}
+
+          // Any half still missing because of a flaky public node → retry with backoff (up to 2 more times).
+          """
+          n = s.count(old)
+          if n != 1:
+              raise SystemExit(f'Expected exactly one Wallet.refresh balance hook, found {n}; refusing to guess')
+          s = s.replace(old, new, 1)
+          p.write_text(s, encoding='utf-8')
+          PY
+
+          grep -F "Cockpit.renderBalances();" index.html
+          git diff --check
+
+      - name: Commit hotfix
+        shell: bash
+        run: |
+          if git diff --quiet -- index.html; then
+            echo "No index.html change produced; refusing empty patch"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Refresh cockpit balances after trades"
+          git push origin HEAD:fix/cockpit-balance-refresh
