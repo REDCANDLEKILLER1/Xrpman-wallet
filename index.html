@@ -7640,7 +7640,7 @@ const Swap = {
       const txm = build(est, slip);
       // Record what is actually sent — cap, the live quote and the on-ledger floor — so "it filled past my
       // cap" can be settled from the log instead of inferred from the code.
-      try { DBG.info('Order ' + mode + ' ' + sym + ' try ' + (i + 1) + '/' + rungs.length + ' cap=' + slip + '% freshOut=' + est.out + ' Amount=' + JSON.stringify(txm.Amount) + ' DeliverMin=' + JSON.stringify(txm.DeliverMin)); } catch {}
+      try { DBG.info('Order ' + mode + ' ' + sym + ' try ' + (i + 1) + '/' + rungs.length + ' cap=' + slip + '% freshOut=' + est.out + ' tx=' + txm.TransactionType + ' spend=' + JSON.stringify(txm.TakerGets || txm.SendMax) + ' floor=' + JSON.stringify(txm.TakerPays || txm.DeliverMin) + ' target=' + JSON.stringify(txm.Amount || null)); } catch {}
       const res = await Wallet.signAndSubmit(txm, { cid: Xaman.newCid(mode), label: (mode === 'buy' ? 'Buy ' : 'Sell ') + sym + (slip > 0 ? (' @' + f(slip)) : ' (exact)'), noVerify: true });
       if (!res.signed && !res.code) return { done: true };       // rejected / sign error — already messaged
       let code = res.code || null;
@@ -7792,19 +7792,32 @@ const Swap = {
     }
     const pool = await Data.getPool();
     let out, impact, route, fee = 0;
+    let ammQuote = null, bookQuote = null;
+
+    // Quote BOTH executable XRPL venues. Previously any AMM caused us to ignore a much better
+    // order book. That can under-size Amount badly (e.g. a 100 XRP buy targeting only ~45 XRP
+    // worth of tokens), after which the ledger correctly stops as soon as that too-small target
+    // is delivered. Among routes that can cover the full YOU PAY amount, use the one that returns
+    // the most output; FOK+tfSell below is still the final on-ledger price/spend guard.
     if (pool) {
-
-      fee = pool.fee / 100000;
+      const ammFee = pool.fee / 100000;
       const X = pool.xrp, Y = pool.tok, spot = X / Y;
-      if (this.mode === 'buy') { const dx = amt * (1 - fee); out = (Y * dx) / (X + dx); impact = (amt / out / spot - 1) * 100; }
-      else { const dy = amt * (1 - fee); out = (X * dy) / (Y + dy); impact = (1 - out / amt / spot) * 100; }
-      route = 'AMM (fee ' + (fee * 100).toFixed(3) + '%)';
-    } else {
-
-      const q = await Data.bookQuote(this.mode, amt);
-      if (!q) { clear(); $('estRoute').textContent = 'No liquidity'; this._lastEst = null; return; }
-      out = q.out; impact = q.impact; route = 'Order Book' + (q.filled ? '' : ' · partial fill');
+      let ammOut, ammImpact;
+      if (this.mode === 'buy') { const dx = amt * (1 - ammFee); ammOut = (Y * dx) / (X + dx); ammImpact = (amt / ammOut / spot - 1) * 100; }
+      else { const dy = amt * (1 - ammFee); ammOut = (X * dy) / (Y + dy); ammImpact = (1 - ammOut / amt / spot) * 100; }
+      if (ammOut > 0 && isFinite(ammOut)) ammQuote = { out: ammOut, impact: ammImpact, fee: ammFee, route: 'AMM (fee ' + (ammFee * 100).toFixed(3) + '%)', filled: true };
     }
+    try {
+      const q = await Data.bookQuote(this.mode, amt);
+      if (q && q.out > 0 && isFinite(q.out)) bookQuote = { out: q.out, impact: q.impact, fee: 0, route: 'Order Book' + (q.filled ? '' : ' · partial fill'), filled: !!q.filled };
+    } catch (e) { try { DBG.warn('order-book quote failed:', e.message || e); } catch {} }
+
+    const fullQuotes = [ammQuote, bookQuote].filter(q => q && q.filled);
+    const chosen = fullQuotes.length
+      ? fullQuotes.reduce((best, q) => (!best || q.out > best.out) ? q : best, null)
+      : (bookQuote || ammQuote);
+    if (!chosen) { clear(); $('estRoute').textContent = 'No liquidity'; this._lastEst = null; return; }
+    out = chosen.out; impact = chosen.impact; fee = chosen.fee; route = chosen.route;
     this._lastImpact = impact;            // feeds Auto slippage
     const slipF = this.effSlip() / 100;
     if (this.mode === 'buy') {
@@ -7960,25 +7973,26 @@ const Swap = {
         // your tap and the submit fill you well past your cap while still "honouring" it against a newer
         // number — which is how a 0.009% order landed ~0.1% from the price on screen. Floor = the price you
         // agreed to, minus your cap: if the market ran further than that the order FAILS (retry/bump takes
-        // over) instead of filling worse. Amount tracks the better of the two, so a move in your FAVOUR is
-        // still captured.
+        // over) instead of filling worse. Market orders use FOK + tfSell: the ENTIRE YOU PAY amount
+        // must execute inside that floor or the attempt fails; better execution simply returns more output.
         const floorOut = anchor.out * (1 - sf);
-        const targetOut = Math.max(e.out, anchor.out);
+        // tfFillOrKill (0x00040000) + tfSell (0x00080000): spend ALL of YOU PAY at the
+        // anchored slippage price or better, otherwise move nothing. This prevents a 100 XRP
+        // market buy from succeeding after spending only a fraction because Amount was under-sized.
+        const FOK_SELL = 262144 | 524288; // MARKET_SPEND_EXACT_V1
         if (this.mode === 'buy') {
           return {
-            TransactionType: 'Payment', Account: Wallet.addr, Destination: Wallet.addr,
-            Amount: { currency: code, issuer: iss, value: tokPrec(targetOut) },
-            DeliverMin: { currency: code, issuer: iss, value: tokPrec(floorOut) },
-            SendMax: xrpl.xrpToDrops(String(Math.ceil(amt * 1e6) / 1e6)),
-            Flags: 131072
+            TransactionType: 'OfferCreate', Account: Wallet.addr,
+            TakerGets: xrpl.xrpToDrops(String(Math.floor(amt * 1e6) / 1e6)),
+            TakerPays: { currency: code, issuer: iss, value: tokPrec(floorOut) },
+            Flags: FOK_SELL
           };
         }
         return {
-          TransactionType: 'Payment', Account: Wallet.addr, Destination: Wallet.addr,
-          Amount: xrpl.xrpToDrops(String(Math.floor(targetOut * 1e6) / 1e6)),
-          DeliverMin: xrpl.xrpToDrops(String(Math.floor(floorOut * 1e6) / 1e6)),
-          SendMax: { currency: code, issuer: iss, value: tokPrec(amt) },
-          Flags: 131072
+          TransactionType: 'OfferCreate', Account: Wallet.addr,
+          TakerGets: { currency: code, issuer: iss, value: tokPrec(amt) },
+          TakerPays: xrpl.xrpToDrops(String(Math.floor(floorOut * 1e6) / 1e6)),
+          Flags: FOK_SELL
         };
       };
       const minOut0 = est.out * (1 - cap / 100);
