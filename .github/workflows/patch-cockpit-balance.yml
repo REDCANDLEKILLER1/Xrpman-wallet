@@ -24,30 +24,27 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           p = Path('index.html')
           s = p.read_text(encoding='utf-8')
-          old = """      this.applyPill();
-          Swap.updateBalance();
-
-          // Any half still missing because of a flaky public node → retry with backoff (up to 2 more times).
-          """
-          new = """      this.applyPill();
-          Swap.updateBalance();
-          // Wallet.refresh owns the fresh ledger snapshot; repaint the Chart cockpit from that same
-          // snapshot so its XRP/token balance strip cannot lag behind the Wallet/trustline UI after a trade.
-          try { if (typeof Cockpit !== 'undefined') Cockpit.renderBalances(); } catch {}
-
-          // Any half still missing because of a flaky public node → retry with backoff (up to 2 more times).
-          """
-          n = s.count(old)
-          if n != 1:
-              raise SystemExit(f'Expected exactly one Wallet.refresh balance hook, found {n}; refusing to guess')
-          s = s.replace(old, new, 1)
+          pattern = re.compile(r"(^[ \t]*this\.applyPill\(\);\r?\n[ \t]*Swap\.updateBalance\(\);)(\r?\n)", re.M)
+          hits = list(pattern.finditer(s))
+          if len(hits) != 1:
+              raise SystemExit(f'Expected exactly one Wallet.refresh balance hook, found {len(hits)}; refusing to guess')
+          block = hits[0].group(1)
+          indent = re.match(r"^[ \t]*", block).group(0)
+          insert = (
+              block + "\n"
+              + indent + "// Wallet.refresh owns the fresh ledger snapshot; repaint the Chart cockpit from that same\n"
+              + indent + "// snapshot so its XRP/token balance strip cannot lag behind the Wallet/trustline UI after a trade.\n"
+              + indent + "try { if (typeof Cockpit !== 'undefined') Cockpit.renderBalances(); } catch {}\n"
+          )
+          s = s[:hits[0].start()] + insert + s[hits[0].end():]
           p.write_text(s, encoding='utf-8')
           PY
 
-          grep -F "Cockpit.renderBalances();" index.html
+          test "$(grep -Fc "Cockpit.renderBalances();" index.html)" -ge 1
           git diff --check
 
       - name: Commit hotfix
