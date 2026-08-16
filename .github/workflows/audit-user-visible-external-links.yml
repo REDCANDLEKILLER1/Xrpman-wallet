@@ -1,4 +1,4 @@
-name: Audit user-visible external links
+name: Patch user-visible explorer links
 
 on:
   push:
@@ -6,29 +6,68 @@ on:
       - fix/internal-explorer-links-20260816
     paths:
       - .github/workflows/audit-user-visible-external-links.yml
+      - .github/internal-explorer-patch.py
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  audit:
+  patch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: fix/internal-explorer-links-20260816
-      - name: Find external explorer/UI links
+          fetch-depth: 0
+
+      - name: Apply internal Wallet Scan navigation patch
+        run: python3 .github/internal-explorer-patch.py
+
+      - name: Validate diff and inline JavaScript
         shell: bash
         run: |
+          git diff --check
           python3 - <<'PY'
           from pathlib import Path
-          s = Path('index.html').read_text(encoding='utf-8').splitlines()
-          needles = ('xrpscan', 'explorerBase', 'window.open(', 'target="_blank"', "target='_blank'", 'href="http', "href='http", 'UI.explorer', 'Explorer ↗', 'Open in explorer')
-          hits=[]
-          for i,line in enumerate(s):
-              if any(n.lower() in line.lower() for n in needles): hits.append(i)
-          for i in sorted(set(hits)):
-              print(f'\n--- HIT line {i+1} ---')
-              for j in range(max(0,i-4), min(len(s),i+5)):
-                  print(f'{j+1}: {s[j]}')
+          import re, subprocess, tempfile
+          s=Path('index.html').read_text(encoding='utf-8')
+          blocks=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',s,flags=re.S|re.I)
+          checked=0
+          for i,b in enumerate(blocks):
+              if not b.strip(): continue
+              with tempfile.NamedTemporaryFile('w',suffix='.js',delete=False,encoding='utf-8') as f:
+                  f.write(b); name=f.name
+              r=subprocess.run(['node','--check',name],capture_output=True,text=True)
+              if r.returncode:
+                  raise SystemExit(f'inline script {i} failed node --check:\n{r.stderr}')
+              checked+=1
+          print(f'node --check passed for {checked} inline scripts')
+          # Visible explorer navigation is forbidden; internal config/dependencies are allowed.
+          forbidden=[
+            'https://xrpscan.com/tx/',
+            'title="Open in explorer"',
+            'href="https://livenet.xrpl.org/transactions/',
+            "window.open('${CONFIG.explorerBase}/nft/",
+            "window.open('${CONFIG.explorerBase}/transactions/",
+            'onclick="UI.explorer()"'
+          ]
+          for x in forbidden:
+              if x in s: raise SystemExit('forbidden visible explorer path remains: '+x)
+          if "explorer() { WalletScan.open(TK().issuer); }" not in s:
+              raise SystemExit('UI explorer safety alias missing')
+          if 'https://xrpscan.com' in s:
+              raise SystemExit('XRPScan still appears in app source')
           PY
+
+      - name: Commit patch
+        shell: bash
+        run: |
+          if git diff --quiet -- index.html; then
+            echo 'No index.html changes to commit'
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git commit -m 'Keep ledger exploration inside XRPMan Wallet Scan'
+          git push origin HEAD:fix/internal-explorer-links-20260816
