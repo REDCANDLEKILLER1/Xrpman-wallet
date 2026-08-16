@@ -5,7 +5,7 @@ on:
     branches:
       - ux/portfolio-tax-tutorial-20260816
     paths:
-      - .github/workflows/patch-portfolio-tax-ux.yml
+      - .github/portfolio-tax-patch.py
 
 permissions:
   contents: write
@@ -18,268 +18,16 @@ jobs:
         with:
           ref: ux/portfolio-tax-tutorial-20260816
           fetch-depth: 0
-
-      - name: Improve Portfolio tax/export UX and refresh tutorial
-        shell: bash
+      - name: Apply portfolio and tutorial patch
+        run: python3 .github/portfolio-tax-patch.py
+      - name: Validate
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import json
-
-          p = Path('index.html')
-          s = p.read_text(encoding='utf-8')
-
-          def one(old, new, label):
-              global s
-              n = s.count(old)
-              if n != 1:
-                  raise SystemExit(f'{label}: expected exactly 1 anchor, found {n}')
-              s = s.replace(old, new, 1)
-
-          one("const APP_VERSION = 'v2.6.42-tour-fix';",
-              "const APP_VERSION = 'v2.6.43-portfolio-tax-ux';",
-              'app version')
-
-          one("VERSION: 4,            // bump to auto-replay the tutorial for everyone (v4: official public launch — full re-intro: multi-wallet, risk HUD, Send/Receive/Inbox, lighter spotlight)",
-              "VERSION: 5,            // v5: portfolio/tax-export clarity + current market/slippage semantics + Orders coverage",
-              'coach version')
-
-          one('title="Open your full portfolio — PnL, cost basis, activity, tracked wallets & tax export"',
-              'title="Open Portfolio — holdings, P&L, transaction history, spreadsheet/PDF tax exports"',
-              'portfolio wallet title')
-          one('<span class="pf-open-s" data-i18n="PnL · cost basis · transactions & tax">PnL · cost basis · transactions & tax</span>',
-              '<span class="pf-open-s" data-i18n="Holdings · P&amp;L · spreadsheet &amp; tax exports">Holdings · P&amp;L · spreadsheet &amp; tax exports</span>',
-              'portfolio wallet subtitle')
-
-          alloc = '    <div class="pf-alloc" id="pfAlloc"></div>'
-          guide = '''    <div class="pf-alloc" id="pfAlloc"></div>
-    <div class="card" id="pfStartHere" style="margin-top:10px;border-color:rgba(0,255,0,.35)">
-      <h3 style="margin:0 0 6px" data-i18n="Your portfolio, in plain English">Your portfolio, in plain English</h3>
-      <p class="note" style="margin:0 0 10px" data-i18n="See what your wallets are worth now, what you paid, what is up or down, and download records you can use when preparing taxes.">See what your wallets are worth now, what you paid, what is up or down, and download records you can use when preparing taxes.</p>
-      <button class="btn btn-neon" style="margin:0" onclick="document.getElementById('pfReportsCard')?.scrollIntoView({behavior:'smooth',block:'start'})" data-i18n="🧾 Open Tax &amp; Export Center">🧾 Open Tax &amp; Export Center</button>
-      <p class="note" style="margin:7px 0 0;text-align:center;opacity:.78" data-i18n="Spreadsheet CSV · Printable PDF · TXT records">Spreadsheet CSV · Printable PDF · TXT records</p>
-    </div>'''
-          one(alloc, guide, 'portfolio start-here card')
-
-          reports_anchor = '  <div class="card" id="pfReportsCard">'
-          help_card = '''  <div class="card" id="pfExplainCard">
-    <details>
-      <summary style="cursor:pointer;font-weight:800" data-i18n="❔ What do these numbers mean?">❔ What do these numbers mean?</summary>
-      <div class="note" style="margin-top:10px;line-height:1.55">
-        <div data-i18n="Portfolio value = what your XRP and tokens are worth at current market prices.">Portfolio value = what your XRP and tokens are worth at current market prices.</div>
-        <div style="margin-top:6px" data-i18n="Cost basis = the app's estimate of what you paid, reconstructed from scanned on-ledger swaps.">Cost basis = the app's estimate of what you paid, reconstructed from scanned on-ledger swaps.</div>
-        <div style="margin-top:6px" data-i18n="Unrealized P&amp;L = gain or loss on tokens you still hold. Realized P&amp;L = gain or loss on tokens you sold in the report period.">Unrealized P&amp;L = gain or loss on tokens you still hold. Realized P&amp;L = gain or loss on tokens you sold in the report period.</div>
-        <div style="margin-top:6px" data-i18n="Combined total = your connected wallet plus any saved watch-only wallets.">Combined total = your connected wallet plus any saved watch-only wallets.</div>
-      </div>
-    </details>
-  </div>
-
-  <div class="card" id="pfReportsCard">'''
-          one(reports_anchor, help_card, 'portfolio definitions')
-
-          one('<h3 style="margin:0 0 8px">🧾 <span data-i18n="Reports &amp; Exports">Reports &amp; Exports</span></h3>',
-              '<h3 style="margin:0 0 6px">🧾 <span data-i18n="Tax &amp; Export Center">Tax &amp; Export Center</span></h3>\n    <p class="note" style="margin:0 0 12px" data-i18n="Download records for your own files or tax preparation. CSV opens as a spreadsheet in Excel, Google Sheets and similar apps.">Download records for your own files or tax preparation. CSV opens as a spreadsheet in Excel, Google Sheets and similar apps.</p>',
-              'reports heading')
-
-          one('<span class="pf-export-lbl" data-i18n="Current holdings — every wallet, for taxes">Current holdings — every wallet, for taxes</span>',
-              '<span class="pf-export-lbl" data-i18n="1 · Current holdings snapshot">1 · Current holdings snapshot</span>\n      <p class="note" style="margin:0 0 9px;opacity:.82" data-i18n="Every connected + saved watch-only wallet, with current balances and XRP/USD values. Useful as a year-end or accountant snapshot.">Every connected + saved watch-only wallet, with current balances and XRP/USD values. Useful as a year-end or accountant snapshot.</p>',
-              'holdings export label')
-
-          one('<button class="btn btn-ghost" onclick="Portfolio.exportTax(\'csv\')" title="Spreadsheet-ready CSV">⬇ CSV</button>',
-              '<button class="btn btn-ghost" onclick="Portfolio.exportTax(\'csv\')" title="Spreadsheet-ready CSV" data-i18n="⬇ Spreadsheet CSV">⬇ Spreadsheet CSV</button>',
-              'holdings csv button')
-
-          one('<span class="pf-export-lbl" data-i18n="All transactions — every type">All transactions — every type</span>',
-              '<span class="pf-export-lbl" data-i18n="2 · Full transaction history">2 · Full transaction history</span>',
-              'transaction export label')
-
-          one('<button class="btn btn-ghost" onclick="Portfolio.exportAllTx(\'csv\')" title="Spreadsheet-ready CSV">⬇ CSV</button>',
-              '<button class="btn btn-ghost" onclick="Portfolio.exportAllTx(\'csv\')" title="Spreadsheet-ready CSV" data-i18n="⬇ Spreadsheet CSV">⬇ Spreadsheet CSV</button>',
-              'transactions csv button')
-
-          one('<span class="pf-export-lbl" data-i18n="Transaction P&amp;L report">Transaction P&amp;L report</span>',
-              '<span class="pf-export-lbl" data-i18n="3 · Tax P&amp;L report">3 · Tax P&amp;L report</span>',
-              'pnl export label')
-
-          one('<p class="note" style="margin:0 0 9px;opacity:.82" data-i18n="Realized &amp; unrealized P&amp;L per token for one wallet over a date range — export CSV/PDF for taxes. Pick a saved wallet or paste an address.">Realized &amp; unrealized P&amp;L per token for one wallet over a date range — export CSV/PDF for taxes. Pick a saved wallet or paste an address.</p>',
-              '<p class="note" style="margin:0 0 9px;opacity:.82" data-i18n="Pick one wallet and a date range. Realized = gain/loss on tokens sold. Unrealized = gain/loss on tokens still held.">Pick one wallet and a date range. Realized = gain/loss on tokens sold. Unrealized = gain/loss on tokens still held.</p>',
-              'pnl helper')
-
-          pnl_end = '      <div id="plResult" style="margin-top:10px"></div>\n    </div>\n  </div>'
-          pnl_new = '''      <div id="plResult" style="margin-top:10px"></div>
-      <p class="note" style="margin:12px 0 0;opacity:.72" data-i18n="Records helper only — not tax advice. Cost basis and P&amp;L are reconstructed from scanned on-ledger history. Review any scan-depth warning and verify exports before filing.">Records helper only — not tax advice. Cost basis and P&amp;L are reconstructed from scanned on-ledger history. Review any scan-depth warning and verify exports before filing.</p>
-    </div>
-  </div>'''
-          one(pnl_end, pnl_new, 'tax disclaimer')
-
-          old_wallet_step = "    { tab: 'wallet', sel: '#walletConnectCard', title: '1 · Connect your wallet', body: 'Start here. Tap <b>Connect Xaman</b> (recommended — your keys stay in your wallet), bring your own seed, or watch any address read-only. With a PIN set, seed wallets are <b>saved encrypted on this device</b> — use <b>🗂 Wallets</b> to switch between them, scan or remove them. Nothing signs without your approval.' },"
-          new_wallet_step = "    { tab: 'wallet', sel: '#walletConnectCard', title: '1 · Connect your wallet', body: 'Start here. Connect <b>Xaman</b> (recommended), <b>create a new XRPL wallet</b> including a vanity address, bring your own seed / phrase / secret numbers, or watch any address read-only. With a PIN, saved seed wallets are encrypted on this device; Face ID / fingerprint can unlock the app. Nothing signs without your approval.' },"
-          one(old_wallet_step, new_wallet_step, 'coach wallet step')
-
-          old_send_step = "    { tab: 'wallet', sel: '#sendBtn', title: 'Send, Receive & Address Book', body: '<b>💸 Send</b> XRP or any token (add a destination tag, a memo, or send it as a Check), <b>📲 Receive</b> shows your address + a QR to scan, and the <b>📇 Address Book</b> saves people by name. Tap <b>🔎 Risk scan</b> on any address to read its on-ledger history and flag red flags. Anything sent <b>to</b> you — NFTs, Checks — lands in your <b>📥 Inbox</b> to claim.' },"
-          new_send_step = "    { tab: 'wallet', sel: '#sendBtn', title: 'Send, Receive & Address Book', body: '<b>💸 Send</b> XRP or tokens with a destination tag / memo, or send a <b>Check</b>. <b>📲 Receive</b> gives you an address + QR. The <b>📇 Address Book</b> saves people by name and <b>🔎 Risk scan</b> reads on-ledger history. Incoming <b>NFT offers, Checks and claimable Escrows</b> show in your <b>📥 Inbox</b> — nothing moves without your approval.' },"
-          one(old_send_step, new_send_step, 'coach send step')
-
-          old_pf_step = "    { tab: 'wallet', sel: '#portfolioTotalWrap', title: 'Your Portfolio', body: 'Tap the big <b>Portfolio</b> button for your whole-account tracker: combined holdings, PnL &amp; cost basis, a 12-month activity heatmap and full history. <b>👛 My Wallets</b> saves &amp; names any address (watch-only) to fold into your total, and <b>🧾 Reports &amp; Exports</b> hands you CSV / TXT / PDF for taxes plus per-wallet P&L reports.' },"
-          new_pf_step = "    { tab: 'wallet', sel: '#portfolioTotalWrap', title: 'Portfolio & tax records', body: 'Tap <b>Portfolio</b> to see combined wallet value, cost basis, P&amp;L, activity and history. For records, open the <b>🧾 Tax &amp; Export Center</b>: <b>CSV is a spreadsheet</b> for Excel / Google Sheets, <b>PDF</b> is printable/shareable, and <b>TXT</b> is plain text. The P&amp;L report lets you choose a wallet and date range.' },"
-          one(old_pf_step, new_pf_step, 'coach portfolio step')
-
-          old_slip_step = "    { tab: 'trades', sel: '#slipChips', title: 'Max slippage + ⚡ Degen', body: 'Set your <b>Max slippage</b> here — it is a <b>ceiling</b>: orders try 0% first and step up only as far as needed, never above it. Flip <b>⚡ DEGEN</b> to fire orders instantly with no confirmations (just a spinner) — still capped by that ceiling.' },"
-          new_slip_step = "    { tab: 'trades', sel: '#slipChips', title: 'Max slippage + ⚡ Degen', body: '<b>Max slippage</b> is a hard ceiling anchored to the quote you saw. For market trades, the full <b>YOU PAY</b> amount must execute inside that cap or the attempt fails / retries — no quiet partial spend. <b>⚡ DEGEN</b> removes the app\'s confirmation sheet; Xaman approvals still appear and the slippage guardrail stays on.' },"
-          one(old_slip_step, new_slip_step, 'coach slippage step')
-
-          pool_step = "    { tab: 'amm', sel: '#poolsSeg', title: '5 · Liquidity Pools', body: 'See <b>your LP positions</b>, let the app <b>find pools</b> for tokens you hold, and deposit / withdraw / fee-vote — all signed by you.' },"
-          order_step = pool_step + "\n    { tab: 'tx', sel: '#txTabs', title: '6 · Orders & activity', body: 'The <b>Orders</b> tab is your ledger activity desk: <b>All Trades, My Trades, Traders, Holders</b> and <b>Limit Orders</b>. Use it to review market activity and find resting limit orders from one place.' },"
-          one(pool_step, order_step, 'coach orders coverage')
-
-          one("    { tab: 'wallet', sel: '#menuBtn', title: '6 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock</b> (set a PIN and optionally <b>Face ID / fingerprint</b> unlock), and <b>Contact Support</b> to reach a human.' },",
-              "    { tab: 'wallet', sel: '#menuBtn', title: '7 · The menu', body: 'Everything else lives here: the full <b>Owner’s Manual</b>, the <b>Chart Guide</b>, <b>this tutorial</b> any time, <b>App Lock</b> (set a PIN and optionally <b>Face ID / fingerprint</b> unlock), and <b>Contact Support</b> to reach a human.' },",
-              'coach menu number')
-
-          one("    { center: true, title: 'You’re ready 🚀', body: 'That’s the deck — including <b>limit orders</b> and the <b>⊞ grid bot</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and read the <b>📖 Owner’s Manual</b> for the deep dive. Now go make some moves, Commander.' }",
-              "    { center: true, title: 'You’re ready 🚀', body: 'That’s the deck — wallets, NFTs, trading, pools, orders, <b>Portfolio</b> and the <b>Tax &amp; Export Center</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and use the <b>📖 Owner’s Manual</b> for the deep dive.' }",
-              'coach ending')
-
-          # Make the existing manual's export paragraph explicitly explain what CSV means.
-          old_manual_phrase = '<b>CSV</b>, <b>TXT</b>, or a printable <b>PDF</b> for taxes'
-          new_manual_phrase = '<b>CSV</b> (a spreadsheet file for Excel / Google Sheets), <b>TXT</b>, or a printable <b>PDF</b> for taxes'
-          hits = s.count(old_manual_phrase)
-          if hits < 1:
-              raise SystemExit('manual CSV explanation anchor not found')
-          s = s.replace(old_manual_phrase, new_manual_phrase)
-
-          translations = {
-            'fr': {
-              'Holdings · P&L · spreadsheet & tax exports': 'Avoirs · P&L · tableur & exports fiscaux',
-              'Your portfolio, in plain English': 'Votre portefeuille, simplement',
-              'See what your wallets are worth now, what you paid, what is up or down, and download records you can use when preparing taxes.': 'Voyez la valeur actuelle de vos portefeuilles, ce que vous avez payé, ce qui monte ou baisse, et téléchargez des relevés utiles pour préparer vos impôts.',
-              '🧾 Open Tax & Export Center': '🧾 Ouvrir le centre fiscal & export',
-              'Spreadsheet CSV · Printable PDF · TXT records': 'Tableur CSV · PDF imprimable · relevés TXT',
-              '❔ What do these numbers mean?': '❔ Que signifient ces chiffres ?',
-              'Portfolio value = what your XRP and tokens are worth at current market prices.': 'Valeur du portefeuille = valeur de vos XRP et jetons aux prix actuels du marché.',
-              "Cost basis = the app's estimate of what you paid, reconstructed from scanned on-ledger swaps.": 'Prix de revient = estimation de ce que vous avez payé, reconstruite à partir des swaps on-ledger analysés.',
-              'Unrealized P&L = gain or loss on tokens you still hold. Realized P&L = gain or loss on tokens you sold in the report period.': 'P&L latent = gain ou perte sur les jetons encore détenus. P&L réalisé = gain ou perte sur les jetons vendus pendant la période du rapport.',
-              'Combined total = your connected wallet plus any saved watch-only wallets.': 'Total combiné = votre portefeuille connecté plus les portefeuilles enregistrés en lecture seule.',
-              'Tax & Export Center': 'Centre fiscal & export',
-              'Download records for your own files or tax preparation. CSV opens as a spreadsheet in Excel, Google Sheets and similar apps.': 'Téléchargez des relevés pour vos archives ou la préparation fiscale. Le CSV s’ouvre comme un tableur dans Excel, Google Sheets et les applications similaires.',
-              '1 · Current holdings snapshot': '1 · Instantané des avoirs actuels',
-              'Every connected + saved watch-only wallet, with current balances and XRP/USD values. Useful as a year-end or accountant snapshot.': 'Chaque portefeuille connecté + enregistré en lecture seule, avec soldes actuels et valeurs XRP/USD. Utile comme instantané de fin d’année ou pour un comptable.',
-              '⬇ Spreadsheet CSV': '⬇ Tableur CSV',
-              '2 · Full transaction history': '2 · Historique complet des transactions',
-              '3 · Tax P&L report': '3 · Rapport P&L fiscal',
-              'Pick one wallet and a date range. Realized = gain/loss on tokens sold. Unrealized = gain/loss on tokens still held.': 'Choisissez un portefeuille et une période. Réalisé = gain/perte sur les jetons vendus. Latent = gain/perte sur les jetons encore détenus.',
-              'Records helper only — not tax advice. Cost basis and P&L are reconstructed from scanned on-ledger history. Review any scan-depth warning and verify exports before filing.': 'Outil de relevés uniquement — pas un conseil fiscal. Le prix de revient et le P&L sont reconstruits à partir de l’historique on-ledger analysé. Vérifiez les avertissements de profondeur et les exports avant déclaration.',
-              'Portfolio & tax records': 'Portefeuille & relevés fiscaux',
-              '6 · Orders & activity': '6 · Ordres & activité',
-              'The <b>Orders</b> tab is your ledger activity desk: <b>All Trades, My Trades, Traders, Holders</b> and <b>Limit Orders</b>. Use it to review market activity and find resting limit orders from one place.': 'L’onglet <b>Ordres</b> est votre poste d’activité du Ledger : <b>Tous les trades, Mes trades, Traders, Holders</b> et <b>Ordres limites</b>. Consultez l’activité du marché et retrouvez les ordres limites en attente au même endroit.',
-              '7 · The menu': '7 · Le menu',
-              'Tap <b>Portfolio</b> to see combined wallet value, cost basis, P&amp;L, activity and history. For records, open the <b>🧾 Tax &amp; Export Center</b>: <b>CSV is a spreadsheet</b> for Excel / Google Sheets, <b>PDF</b> is printable/shareable, and <b>TXT</b> is plain text. The P&amp;L report lets you choose a wallet and date range.': 'Touchez <b>Portefeuille</b> pour voir la valeur combinée, le prix de revient, le P&amp;L, l’activité et l’historique. Pour les relevés, ouvrez le <b>🧾 Centre fiscal &amp; export</b> : <b>CSV est un tableur</b> pour Excel / Google Sheets, <b>PDF</b> est imprimable/partageable et <b>TXT</b> est du texte brut. Le rapport P&amp;L permet de choisir un portefeuille et une période.',
-              '<b>Max slippage</b> is a hard ceiling anchored to the quote you saw. For market trades, the full <b>YOU PAY</b> amount must execute inside that cap or the attempt fails / retries — no quiet partial spend. <b>⚡ DEGEN</b> removes the app\'s confirmation sheet; Xaman approvals still appear and the slippage guardrail stays on.': 'Le <b>slippage max</b> est un plafond strict ancré au devis affiché. Pour un ordre au marché, la totalité de <b>YOU PAY</b> doit s’exécuter sous ce plafond sinon la tentative échoue / réessaie — pas de dépense partielle silencieuse. <b>⚡ DEGEN</b> retire la confirmation interne de l’app ; les approbations Xaman restent et la protection de slippage aussi.',
-              'Start here. Connect <b>Xaman</b> (recommended), <b>create a new XRPL wallet</b> including a vanity address, bring your own seed / phrase / secret numbers, or watch any address read-only. With a PIN, saved seed wallets are encrypted on this device; Face ID / fingerprint can unlock the app. Nothing signs without your approval.': 'Commencez ici. Connectez <b>Xaman</b> (recommandé), <b>créez un nouveau portefeuille XRPL</b> avec éventuellement une adresse personnalisée, importez votre seed / phrase / numéros secrets, ou observez une adresse en lecture seule. Avec un PIN, les portefeuilles seed enregistrés sont chiffrés sur cet appareil ; Face ID / empreinte peut déverrouiller l’app. Rien ne signe sans votre approbation.',
-              '<b>💸 Send</b> XRP or tokens with a destination tag / memo, or send a <b>Check</b>. <b>📲 Receive</b> gives you an address + QR. The <b>📇 Address Book</b> saves people by name and <b>🔎 Risk scan</b> reads on-ledger history. Incoming <b>NFT offers, Checks and claimable Escrows</b> show in your <b>📥 Inbox</b> — nothing moves without your approval.': '<b>💸 Envoyez</b> XRP ou des jetons avec tag / mémo, ou envoyez un <b>Check</b>. <b>📲 Recevoir</b> fournit adresse + QR. Le <b>📇 Carnet d’adresses</b> enregistre les contacts et le <b>🔎 Scan de risque</b> lit l’historique on-ledger. Les <b>offres NFT, Checks et Escrows réclamables</b> arrivent dans la <b>📥 Boîte de réception</b> — rien ne bouge sans votre approbation.',
-              'That’s the deck — wallets, NFTs, trading, pools, orders, <b>Portfolio</b> and the <b>Tax &amp; Export Center</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and use the <b>📖 Owner’s Manual</b> for the deep dive.': 'Voilà le poste — portefeuilles, NFT, trading, pools, ordres, <b>Portefeuille</b> et <b>Centre fiscal &amp; export</b>. Rejouez le tutoriel depuis <b>☰ → Tutoriel interactif</b> et consultez le <b>📖 Manuel</b> pour aller plus loin.'
-            },
-            'es': {
-              'Holdings · P&L · spreadsheet & tax exports': 'Tenencias · P&L · hoja de cálculo y exportación fiscal',
-              'Your portfolio, in plain English': 'Tu cartera, explicado fácil',
-              'See what your wallets are worth now, what you paid, what is up or down, and download records you can use when preparing taxes.': 'Mira cuánto valen ahora tus carteras, cuánto pagaste, qué sube o baja y descarga registros útiles para preparar impuestos.',
-              '🧾 Open Tax & Export Center': '🧾 Abrir centro fiscal y exportación',
-              'Spreadsheet CSV · Printable PDF · TXT records': 'Hoja CSV · PDF imprimible · registros TXT',
-              '❔ What do these numbers mean?': '❔ ¿Qué significan estos números?',
-              'Portfolio value = what your XRP and tokens are worth at current market prices.': 'Valor de cartera = lo que valen tus XRP y tokens a precios actuales de mercado.',
-              "Cost basis = the app's estimate of what you paid, reconstructed from scanned on-ledger swaps.": 'Coste base = estimación de lo que pagaste, reconstruida desde swaps on-ledger escaneados.',
-              'Unrealized P&L = gain or loss on tokens you still hold. Realized P&L = gain or loss on tokens you sold in the report period.': 'P&L no realizado = ganancia o pérdida de tokens que aún tienes. P&L realizado = ganancia o pérdida de tokens vendidos en el período del informe.',
-              'Combined total = your connected wallet plus any saved watch-only wallets.': 'Total combinado = tu cartera conectada más las carteras guardadas de solo lectura.',
-              'Tax & Export Center': 'Centro fiscal y exportación',
-              'Download records for your own files or tax preparation. CSV opens as a spreadsheet in Excel, Google Sheets and similar apps.': 'Descarga registros para tus archivos o preparación fiscal. El CSV se abre como hoja de cálculo en Excel, Google Sheets y apps similares.',
-              '1 · Current holdings snapshot': '1 · Instantánea de tenencias actuales',
-              'Every connected + saved watch-only wallet, with current balances and XRP/USD values. Useful as a year-end or accountant snapshot.': 'Cada cartera conectada + guardada de solo lectura, con saldos actuales y valores XRP/USD. Útil como instantánea de fin de año o para un contador.',
-              '⬇ Spreadsheet CSV': '⬇ Hoja CSV',
-              '2 · Full transaction history': '2 · Historial completo de transacciones',
-              '3 · Tax P&L report': '3 · Informe P&L fiscal',
-              'Pick one wallet and a date range. Realized = gain/loss on tokens sold. Unrealized = gain/loss on tokens still held.': 'Elige una cartera y un rango de fechas. Realizado = ganancia/pérdida de tokens vendidos. No realizado = ganancia/pérdida de tokens que aún tienes.',
-              'Records helper only — not tax advice. Cost basis and P&L are reconstructed from scanned on-ledger history. Review any scan-depth warning and verify exports before filing.': 'Solo ayuda para registros — no es asesoramiento fiscal. El coste base y P&L se reconstruyen del historial on-ledger escaneado. Revisa avisos de profundidad y verifica las exportaciones antes de declarar.',
-              'Portfolio & tax records': 'Cartera y registros fiscales',
-              '6 · Orders & activity': '6 · Órdenes y actividad',
-              'The <b>Orders</b> tab is your ledger activity desk: <b>All Trades, My Trades, Traders, Holders</b> and <b>Limit Orders</b>. Use it to review market activity and find resting limit orders from one place.': 'La pestaña <b>Órdenes</b> es tu mesa de actividad del Ledger: <b>Todos los trades, Mis trades, Traders, Holders</b> y <b>Órdenes límite</b>. Revisa la actividad del mercado y encuentra órdenes límite pendientes en un solo lugar.',
-              '7 · The menu': '7 · El menú',
-              'Tap <b>Portfolio</b> to see combined wallet value, cost basis, P&amp;L, activity and history. For records, open the <b>🧾 Tax &amp; Export Center</b>: <b>CSV is a spreadsheet</b> for Excel / Google Sheets, <b>PDF</b> is printable/shareable, and <b>TXT</b> is plain text. The P&amp;L report lets you choose a wallet and date range.': 'Toca <b>Cartera</b> para ver valor combinado, coste base, P&amp;L, actividad e historial. Para registros, abre el <b>🧾 Centro fiscal y exportación</b>: <b>CSV es una hoja de cálculo</b> para Excel / Google Sheets, <b>PDF</b> se puede imprimir/compartir y <b>TXT</b> es texto plano. El informe P&amp;L permite elegir cartera y rango de fechas.',
-              '<b>Max slippage</b> is a hard ceiling anchored to the quote you saw. For market trades, the full <b>YOU PAY</b> amount must execute inside that cap or the attempt fails / retries — no quiet partial spend. <b>⚡ DEGEN</b> removes the app\'s confirmation sheet; Xaman approvals still appear and the slippage guardrail stays on.': 'El <b>slippage máximo</b> es un techo estricto anclado a la cotización que viste. En operaciones de mercado, todo <b>YOU PAY</b> debe ejecutarse dentro del límite o el intento falla / reintenta — sin gasto parcial silencioso. <b>⚡ DEGEN</b> elimina la confirmación interna de la app; las aprobaciones de Xaman siguen apareciendo y el límite de slippage sigue activo.',
-              'Start here. Connect <b>Xaman</b> (recommended), <b>create a new XRPL wallet</b> including a vanity address, bring your own seed / phrase / secret numbers, or watch any address read-only. With a PIN, saved seed wallets are encrypted on this device; Face ID / fingerprint can unlock the app. Nothing signs without your approval.': 'Empieza aquí. Conecta <b>Xaman</b> (recomendado), <b>crea una nueva cartera XRPL</b> incluso con dirección personalizada, trae tu seed / frase / números secretos, u observa cualquier dirección en solo lectura. Con PIN, las carteras seed guardadas se cifran en este dispositivo; Face ID / huella puede desbloquear la app. Nada firma sin tu aprobación.',
-              '<b>💸 Send</b> XRP or tokens with a destination tag / memo, or send a <b>Check</b>. <b>📲 Receive</b> gives you an address + QR. The <b>📇 Address Book</b> saves people by name and <b>🔎 Risk scan</b> reads on-ledger history. Incoming <b>NFT offers, Checks and claimable Escrows</b> show in your <b>📥 Inbox</b> — nothing moves without your approval.': '<b>💸 Envía</b> XRP o tokens con tag / memo, o envía un <b>Check</b>. <b>📲 Recibir</b> te da dirección + QR. La <b>📇 Agenda</b> guarda contactos y el <b>🔎 Escaneo de riesgo</b> lee el historial on-ledger. Las <b>ofertas NFT, Checks y Escrows reclamables</b> aparecen en tu <b>📥 Bandeja</b> — nada se mueve sin tu aprobación.',
-              'That’s the deck — wallets, NFTs, trading, pools, orders, <b>Portfolio</b> and the <b>Tax &amp; Export Center</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and use the <b>📖 Owner’s Manual</b> for the deep dive.': 'Ese es el panel — carteras, NFT, trading, pools, órdenes, <b>Cartera</b> y <b>Centro fiscal y exportación</b>. Repite cuando quieras desde <b>☰ → Tutorial interactivo</b> y usa el <b>📖 Manual</b> para profundizar.'
-            },
-            'ja': {
-              'Holdings · P&L · spreadsheet & tax exports': '保有資産・P&L・表計算 & 税務エクスポート',
-              'Your portfolio, in plain English': 'ポートフォリオをわかりやすく',
-              'See what your wallets are worth now, what you paid, what is up or down, and download records you can use when preparing taxes.': 'ウォレットの現在価値、支払った金額、損益を確認し、税務準備に使える記録をダウンロードできます。',
-              '🧾 Open Tax & Export Center': '🧾 税務 & エクスポートセンターを開く',
-              'Spreadsheet CSV · Printable PDF · TXT records': '表計算CSV・印刷用PDF・TXT記録',
-              '❔ What do these numbers mean?': '❔ この数字は何を意味する？',
-              'Portfolio value = what your XRP and tokens are worth at current market prices.': 'ポートフォリオ価値 = XRPとトークンを現在の市場価格で評価した金額です。',
-              "Cost basis = the app's estimate of what you paid, reconstructed from scanned on-ledger swaps.": '取得原価 = スキャンしたオンレジャースワップから再構築した、支払額の推定値です。',
-              'Unrealized P&L = gain or loss on tokens you still hold. Realized P&L = gain or loss on tokens you sold in the report period.': '含みP&L = まだ保有しているトークンの損益。実現P&L = レポート期間中に売却したトークンの損益です。',
-              'Combined total = your connected wallet plus any saved watch-only wallets.': '合算合計 = 接続中のウォレット + 保存済みウォッチ専用ウォレットです。',
-              'Tax & Export Center': '税務 & エクスポートセンター',
-              'Download records for your own files or tax preparation. CSV opens as a spreadsheet in Excel, Google Sheets and similar apps.': '自分の記録や税務準備用にデータをダウンロードできます。CSVはExcel、Google Sheetsなどで表計算ファイルとして開けます。',
-              '1 · Current holdings snapshot': '1 · 現在の保有資産スナップショット',
-              'Every connected + saved watch-only wallet, with current balances and XRP/USD values. Useful as a year-end or accountant snapshot.': '接続中 + 保存済みウォッチ専用の全ウォレットについて、現在残高とXRP/USD評価額を出力します。年末記録や税理士向けのスナップショットに便利です。',
-              '⬇ Spreadsheet CSV': '⬇ 表計算CSV',
-              '2 · Full transaction history': '2 · 全トランザクション履歴',
-              '3 · Tax P&L report': '3 · 税務用P&Lレポート',
-              'Pick one wallet and a date range. Realized = gain/loss on tokens sold. Unrealized = gain/loss on tokens still held.': 'ウォレットと期間を選択します。実現 = 売却済みトークンの損益、含み = 現在保有中トークンの損益です。',
-              'Records helper only — not tax advice. Cost basis and P&L are reconstructed from scanned on-ledger history. Review any scan-depth warning and verify exports before filing.': '記録作成の補助であり、税務アドバイスではありません。取得原価とP&Lはスキャンしたオンレジャー履歴から再構築されます。申告前にスキャン範囲の警告と出力内容を確認してください。',
-              'Portfolio & tax records': 'ポートフォリオ & 税務記録',
-              '6 · Orders & activity': '6 · 注文 & アクティビティ',
-              'The <b>Orders</b> tab is your ledger activity desk: <b>All Trades, My Trades, Traders, Holders</b> and <b>Limit Orders</b>. Use it to review market activity and find resting limit orders from one place.': '<b>注文</b>タブはLedgerのアクティビティデスクです。<b>全取引、マイ取引、トレーダー、ホルダー、指値注文</b>を確認し、市場の動きと未約定の指値注文を一か所で追えます。',
-              '7 · The menu': '7 · メニュー',
-              'Tap <b>Portfolio</b> to see combined wallet value, cost basis, P&amp;L, activity and history. For records, open the <b>🧾 Tax &amp; Export Center</b>: <b>CSV is a spreadsheet</b> for Excel / Google Sheets, <b>PDF</b> is printable/shareable, and <b>TXT</b> is plain text. The P&amp;L report lets you choose a wallet and date range.': '<b>ポートフォリオ</b>をタップすると、合算価値、取得原価、P&amp;L、アクティビティ、履歴を確認できます。記録は<b>🧾 税務 &amp; エクスポートセンター</b>へ。<b>CSVはExcel / Google Sheets用の表計算</b>、<b>PDF</b>は印刷・共有向け、<b>TXT</b>はプレーンテキストです。P&amp;Lレポートではウォレットと期間を選べます。',
-              '<b>Max slippage</b> is a hard ceiling anchored to the quote you saw. For market trades, the full <b>YOU PAY</b> amount must execute inside that cap or the attempt fails / retries — no quiet partial spend. <b>⚡ DEGEN</b> removes the app\'s confirmation sheet; Xaman approvals still appear and the slippage guardrail stays on.': '<b>最大スリッページ</b>は、表示された見積もりに固定された厳格な上限です。成行取引では<b>YOU PAY</b>の全額が上限内で約定しなければ失敗 / 再試行します。黙って一部だけ使うことはありません。<b>⚡ DEGEN</b>はアプリ内の確認画面を省略しますが、Xamanの承認とスリッページ保護は残ります。',
-              'Start here. Connect <b>Xaman</b> (recommended), <b>create a new XRPL wallet</b> including a vanity address, bring your own seed / phrase / secret numbers, or watch any address read-only. With a PIN, saved seed wallets are encrypted on this device; Face ID / fingerprint can unlock the app. Nothing signs without your approval.': 'ここから始めます。<b>Xaman</b>を接続（推奨）、バニティアドレスを含む<b>新しいXRPLウォレットを作成</b>、自分のシード / フレーズ / シークレット番号を読み込む、または任意のアドレスをウォッチ専用で表示できます。PINを設定すると保存したシードウォレットはこの端末で暗号化され、Face ID / 指紋でアプリを解除できます。承認なしに署名されることはありません。',
-              '<b>💸 Send</b> XRP or tokens with a destination tag / memo, or send a <b>Check</b>. <b>📲 Receive</b> gives you an address + QR. The <b>📇 Address Book</b> saves people by name and <b>🔎 Risk scan</b> reads on-ledger history. Incoming <b>NFT offers, Checks and claimable Escrows</b> show in your <b>📥 Inbox</b> — nothing moves without your approval.': '<b>💸 送金</b>では宛先タグ / メモ付きでXRPやトークンを送り、<b>Check</b>として送ることもできます。<b>📲 受け取り</b>はアドレス + QRを表示。<b>📇 アドレス帳</b>は名前で保存し、<b>🔎 リスクスキャン</b>はオンレジャー履歴を読みます。受信した<b>NFTオファー、Check、請求可能なEscrow</b>は<b>📥 受信箱</b>に表示され、承認なしには動きません。',
-              'That’s the deck — wallets, NFTs, trading, pools, orders, <b>Portfolio</b> and the <b>Tax &amp; Export Center</b>. Replay anytime from <b>☰ → Interactive Tutorial</b>, and use the <b>📖 Owner’s Manual</b> for the deep dive.': '以上が全体です — ウォレット、NFT、取引、プール、注文、<b>ポートフォリオ</b>、<b>税務 &amp; エクスポートセンター</b>。<b>☰ → インタラクティブチュートリアル</b>からいつでも再生でき、詳しくは<b>📖 取扱説明書</b>をご覧ください。'
-            }
-          }
-
-          block = '\n// v2.6.43 — Portfolio/tax UX + tutorial translations\n'
-          for lang, mapping in translations.items():
-              block += f"Object.assign(I18N.dict.{lang}, {json.dumps(mapping, ensure_ascii=False)});\n"
-          pos = s.rfind('</script>')
-          if pos < 0:
-              raise SystemExit('No closing script tag for translation append')
-          s = s[:pos] + block + s[pos:]
-
-          # Release invariants.
-          required = [
-            "v2.6.43-portfolio-tax-ux",
-            "VERSION: 5",
-            'id="pfStartHere"',
-            'id="pfExplainCard"',
-            'Tax &amp; Export Center',
-            '⬇ Spreadsheet CSV',
-            "tab: 'tx', sel: '#txTabs'",
-            'no quiet partial spend',
-          ]
-          for needle in required:
-              if needle not in s:
-                  raise SystemExit(f'Missing required patch marker: {needle}')
-          if "orders try 0% first and step up only as far as needed" in s:
-              raise SystemExit('Stale tutorial slippage explanation remains')
-          if s.count('id="pfStartHere"') != 1 or s.count('id="pfExplainCard"') != 1:
-              raise SystemExit('Portfolio helper IDs are not unique')
-
-          p.write_text(s, encoding='utf-8')
-          PY
-
           git diff --check
-
-          # Syntax-check every inline script that contains JavaScript.
           python3 - <<'PY'
           from pathlib import Path
-          import re, subprocess, tempfile
+          import re, subprocess
           s = Path('index.html').read_text(encoding='utf-8')
           blocks = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', s, flags=re.S|re.I)
-          checked = 0
           for i, code in enumerate(blocks):
               if not code.strip():
                   continue
@@ -287,16 +35,13 @@ jobs:
               f.write_text(code, encoding='utf-8')
               r = subprocess.run(['node','--check',str(f)], capture_output=True, text=True)
               if r.returncode:
-                  raise SystemExit(f'Inline script {i} syntax failed:\n{r.stderr}')
-              checked += 1
-          print(f'Inline scripts syntax OK: {checked}')
+                  raise SystemExit(r.stderr)
+          print('Inline JavaScript syntax OK')
           PY
-
       - name: Commit patch
-        shell: bash
         run: |
           if git diff --quiet -- index.html; then
-            echo "No index.html change produced; refusing empty patch"
+            echo "No index.html change produced"
             exit 1
           fi
           git config user.name "github-actions[bot]"
