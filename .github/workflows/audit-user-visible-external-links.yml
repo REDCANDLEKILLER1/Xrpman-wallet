@@ -1,0 +1,31 @@
+name: Audit user-visible external links
+
+on:
+  push:
+    branches:
+      - fix/internal-explorer-links-20260816
+    paths:
+      - .github/workflows/audit-user-visible-external-links.yml
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/internal-explorer-links-20260816
+      - name: Find external explorer/UI links
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('index.html').read_text(encoding='utf-8').splitlines()
+          needles = ('xrpscan', 'explorerBase', 'window.open(', 'target="_blank"', "target='_blank'", 'href="http', "href='http")
+          for i,line in enumerate(s,1):
+              low=line.lower()
+              if any(n.lower() in low for n in needles):
+                  print(f'{i}: {line.strip()}')
+          PY
