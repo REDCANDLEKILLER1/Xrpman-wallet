@@ -24,8 +24,11 @@ jobs:
           from pathlib import Path
           s = Path('index.html').read_text(encoding='utf-8').splitlines()
           needles = ('xrpscan', 'explorerBase', 'window.open(', 'target="_blank"', "target='_blank'", 'href="http', "href='http")
-          for i,line in enumerate(s,1):
-              low=line.lower()
-              if any(n.lower() in low for n in needles):
-                  print(f'{i}: {line.strip()}')
+          hits=[]
+          for i,line in enumerate(s):
+              if any(n.lower() in line.lower() for n in needles): hits.append(i)
+          for i in hits:
+              print(f'\n--- HIT line {i+1} ---')
+              for j in range(max(0,i-4), min(len(s),i+5)):
+                  print(f'{j+1}: {s[j]}')
           PY
