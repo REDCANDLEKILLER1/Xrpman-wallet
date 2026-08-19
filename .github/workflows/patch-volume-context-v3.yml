@@ -2,7 +2,7 @@ name: Patch volume context V3
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/patch-volume-context-v3.yml']
+    paths: ['.github/volume-context-v3-trigger.txt']
 permissions:
   contents: write
 jobs:
@@ -63,4 +63,3 @@ function _dexVolReport(txid, attempt = 0, context = null) {
           git add index.html
           git commit -m 'Volume V3: report slippage and trade context'
           git push origin HEAD:feature/volume-context-v3-20260819
-# trigger-2
