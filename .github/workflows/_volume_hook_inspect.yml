@@ -1,32 +1,139 @@
-name: volume-hook-inspect
+name: volume-hook-patch
 on:
   push:
     branches: [fix/volume-hook-xrpman-20260818]
-  pull_request:
-    branches: [main]
+permissions:
+  contents: write
 jobs:
-  inspect:
+  patch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect trade code
+        with:
+          ref: fix/volume-hook-xrpman-20260818
+      - name: Patch trade attribution hook
+        env:
+          DEX_VOLUME_APP: xrpman
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          text = Path('index.html').read_text(encoding='utf-8')
-          needles = ['MARKET_SPEND_EXACT_V1','Order result','submitAndWait','OfferCreate','tecKILLED','Signing via','result.hash','txHash','Memos']
-          for needle in needles:
-              print('\n===== NEEDLE:', needle, '=====')
-              start = 0
-              count = 0
-              while True:
-                  i = text.find(needle, start)
-                  if i < 0: break
-                  count += 1
-                  lo = max(0, i - 1800); hi = min(len(text), i + 2600)
-                  print(f'--- match {count} at {i} ---')
-                  print(text[lo:hi])
-                  start = i + len(needle)
-                  if count >= 8: break
-              if count == 0: print('NO MATCH')
+          import os
+          p = Path('index.html')
+          s = p.read_text(encoding='utf-8')
+          app = os.environ['DEX_VOLUME_APP']
+          def once(old, new, name):
+              global s
+              n = s.count(old)
+              assert n == 1, f'{name}: expected 1 anchor, found {n}'
+              s = s.replace(old, new, 1)
+
+          memo_anchor = """function xrplMemos(summary, type) {
+            const d = _hexEnc(summary); if (!d) return undefined;
+            return [{ Memo: { MemoType: _hexEnc(type || 'xrpman/terminal'), MemoData: d, MemoFormat: _hexEnc('text/plain') } }];
+          }
+          """
+          helper = memo_anchor + f"""// DEX_VOLUME_HOOK_V1 — immutable on-ledger app attribution + best-effort validated-hash reporting.
+          const DEX_VOLUME_APP = '{app}';
+          const DEX_VOLUME_ENDPOINT = 'https://volume-for-dex.vercel.app/api/record';
+          function _dexVolXrp(v) {{ return typeof v === 'string' && /^\\d+$/.test(v); }}
+          function _dexVolIssued(v) {{ return !!(v && typeof v === 'object' && typeof v.currency === 'string' && typeof v.issuer === 'string'); }}
+          function _dexVolIsTrade(tx) {{
+            if (!tx) return false;
+            if (tx.TransactionType === 'OfferCreate') return (_dexVolXrp(tx.TakerGets) && _dexVolIssued(tx.TakerPays)) || (_dexVolIssued(tx.TakerGets) && _dexVolXrp(tx.TakerPays));
+            if (tx.TransactionType === 'Payment' && tx.Destination === tx.Account) return (_dexVolXrp(tx.SendMax) && _dexVolIssued(tx.Amount)) || (_dexVolIssued(tx.SendMax) && _dexVolXrp(tx.Amount));
+            return false;
+          }}
+          function _dexVolWithMemo(tx) {{
+            if (!tx || !_dexVolIsTrade(tx)) return tx;
+            const memo = {{ Memo: {{ MemoType: _hexEnc('dex-volume'), MemoData: _hexEnc(DEX_VOLUME_APP) }} }};
+            const memos = Array.isArray(tx.Memos) ? tx.Memos.slice() : [];
+            if (!memos.some(x => x && x.Memo && x.Memo.MemoType === memo.Memo.MemoType && x.Memo.MemoData === memo.Memo.MemoData)) memos.push(memo);
+            return {{ ...tx, Memos: memos }};
+          }}
+          function _dexVolReport(txid, attempt = 0) {{
+            const hash = String(txid || '').trim().toUpperCase();
+            if (!/^[A-F0-9]{{64}}$/.test(hash)) return;
+            const waits = [0, 2500, 5000, 9000, 15000];
+            const n = Math.max(0, Math.min(attempt, waits.length - 1));
+            setTimeout(async () => {{
+              try {{
+                const r = await fetch(DEX_VOLUME_ENDPOINT, {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ app: DEX_VOLUME_APP, txHash: hash }}), keepalive: true }});
+                if ((r.status === 202 || r.status >= 500) && n + 1 < waits.length) return _dexVolReport(hash, n + 1);
+                try {{ DBG.info('DEX volume hook ' + DEX_VOLUME_APP + ' tx=' + hash.slice(0, 10) + '… status=' + r.status); }} catch (e) {{}}
+              }} catch (e) {{
+                if (n + 1 < waits.length) return _dexVolReport(hash, n + 1);
+                try {{ DBG.warn('DEX volume hook report skipped: ' + (e && e.message)); }} catch (_) {{}}
+              }}
+            }}, waits[n]);
+          }}
+          """
+          once(memo_anchor, helper, 'memo helper')
+
+          wallet_old = """    try { return await a.signAndSubmit(txjson, opts); }
+              catch (e) { DBG.error('signAndSubmit error:', e.message); toast(e.message, 'err', 4000); return { signed: false, error: e.message }; }
+          """
+          wallet_new = """    const volumeTrade = _dexVolIsTrade(txjson);
+              try { if (volumeTrade) txjson = _dexVolWithMemo(txjson); }
+              catch (e) { DBG.warn('volume memo attach skipped:', e.message); }
+              try {
+                const res = await a.signAndSubmit(txjson, opts);
+                if (volumeTrade && res && res.txid && (res.signed || res.code === 'tesSUCCESS')) _dexVolReport(res.txid);
+                return res;
+              }
+              catch (e) { DBG.error('signAndSubmit error:', e.message); toast(e.message, 'err', 4000); return { signed: false, error: e.message }; }
+          """
+          once(wallet_old, wallet_new, 'wallet signer')
+
+          batch_old = """    for (const ctx of items) {
+                const tx = { ...ctx.tx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
+                if (lastLedger) tx.LastLedgerSequence = lastLedger;
+                try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, blob: s.tx_blob }); n++; }
+          """
+          batch_new = """    for (const ctx of items) {
+                const volumeTrade = _dexVolIsTrade(ctx.tx);
+                const baseTx = volumeTrade ? _dexVolWithMemo(ctx.tx) : ctx.tx;
+                const tx = { ...baseTx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
+                if (lastLedger) tx.LastLedgerSequence = lastLedger;
+                try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, blob: s.tx_blob, volumeTrade }); n++; }
+          """
+          once(batch_old, batch_new, 'batch signer')
+
+          confirm_old = """          try { const r = await client.request({ command: 'tx', transaction: hash }); if (r.result && r.result.validated) { const code = r.result.meta && r.result.meta.TransactionResult; (code === 'tesSUCCESS' ? done : failedCtx).push(b.ctx); pend.delete(hash); prog(done.length); } } catch (e) {}
+          """
+          confirm_new = """          try {
+                    const r = await client.request({ command: 'tx', transaction: hash });
+                    if (r.result && r.result.validated) {
+                      const code = r.result.meta && r.result.meta.TransactionResult;
+                      if (code === 'tesSUCCESS') { done.push(b.ctx); if (b.volumeTrade) _dexVolReport(hash); }
+                      else failedCtx.push(b.ctx);
+                      pend.delete(hash); prog(done.length);
+                    }
+                  } catch (e) {}
+          """
+          once(confirm_old, confirm_new, 'batch validation')
+
+          assert s.count('DEX_VOLUME_HOOK_V1') == 1
+          assert f"const DEX_VOLUME_APP = '{app}';" in s
+          p.write_text(s, encoding='utf-8')
           PY
+      - name: Static safety checks
+        run: |
+          git diff --check
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s = Path('index.html').read_text(encoding='utf-8')
+          blocks = [m.group(2) for m in re.finditer(r'<script([^>]*)>(.*?)</script>', s, re.I | re.S) if 'src=' not in m.group(1).lower() and 'application/ld+json' not in m.group(1).lower()]
+          assert blocks, 'no inline script found'
+          Path('/tmp/dex-main.js').write_text(max(blocks, key=len), encoding='utf-8')
+          print('hook marker', s.count('DEX_VOLUME_HOOK_V1'), 'main script bytes', Path('/tmp/dex-main.js').stat().st_size)
+          PY
+          node --check /tmp/dex-main.js
+      - name: Commit patch and remove runner
+        run: |
+          rm .github/workflows/_volume_hook_inspect.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html .github/workflows/_volume_hook_inspect.yml
+          git commit -m "Wire XRPMan trades to volume recorder"
+          git push origin HEAD:fix/volume-hook-xrpman-20260818
