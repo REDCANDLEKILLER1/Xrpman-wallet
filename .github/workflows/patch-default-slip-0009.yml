@@ -1,0 +1,44 @@
+name: Patch default slippage 0.009
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/patch-default-slip-0009.yml']
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/default-slippage-0009-20260819
+          fetch-depth: 0
+      - name: Patch exact defaults
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('index.html')
+          s=p.read_text()
+          reps=[
+            ('id="slipEff" class="slip-eff">0.25%</span>', 'id="slipEff" class="slip-eff">0.009%</span>'),
+            ('<button class="chip" data-slip="0.009" onclick="Swap.setSlip(0.009)"', '<button class="chip active" data-slip="0.009" onclick="Swap.setSlip(0.009)"'),
+            ('<button class="chip active" data-slip="0.25" onclick="Swap.setSlip(0.25)"', '<button class="chip" data-slip="0.25" onclick="Swap.setSlip(0.25)"'),
+            ("mode: 'buy', slip: 0.25, slipAuto: false", "mode: 'buy', slip: 0.009, slipAuto: false"),
+          ]
+          for old,new in reps:
+            n=s.count(old)
+            assert n==1, f'expected exactly 1 occurrence, got {n}: {old[:60]}'
+            s=s.replace(old,new,1)
+          assert s.count("mode: 'buy', slip: 0.009, slipAuto: false")==1
+          assert s.count('class="chip active" data-slip="0.009"')==1
+          assert s.count('id="slipEff" class="slip-eff">0.009%</span>')==1
+          p.write_text(s)
+          PY
+      - name: Commit patch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git diff --cached --check
+          git commit -m 'Default trade slippage to 0.009%'
+          git push origin HEAD:fix/default-slippage-0009-20260819
