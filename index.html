@@ -2891,6 +2891,40 @@ function xrplMemos(summary, type) {
   const d = _hexEnc(summary); if (!d) return undefined;
   return [{ Memo: { MemoType: _hexEnc(type || 'xrpman/terminal'), MemoData: d, MemoFormat: _hexEnc('text/plain') } }];
 }
+// DEX_VOLUME_HOOK_V1 — immutable on-ledger app attribution + best-effort validated-hash reporting.
+const DEX_VOLUME_APP = 'xrpman';
+const DEX_VOLUME_ENDPOINT = 'https://volume-for-dex.vercel.app/api/record';
+function _dexVolXrp(v) { return typeof v === 'string' && /^\d+$/.test(v); }
+function _dexVolIssued(v) { return !!(v && typeof v === 'object' && typeof v.currency === 'string' && typeof v.issuer === 'string'); }
+function _dexVolIsTrade(tx) {
+  if (!tx) return false;
+  if (tx.TransactionType === 'OfferCreate') return (_dexVolXrp(tx.TakerGets) && _dexVolIssued(tx.TakerPays)) || (_dexVolIssued(tx.TakerGets) && _dexVolXrp(tx.TakerPays));
+  if (tx.TransactionType === 'Payment' && tx.Destination === tx.Account) return (_dexVolXrp(tx.SendMax) && _dexVolIssued(tx.Amount)) || (_dexVolIssued(tx.SendMax) && _dexVolXrp(tx.Amount));
+  return false;
+}
+function _dexVolWithMemo(tx) {
+  if (!tx || !_dexVolIsTrade(tx)) return tx;
+  const memo = { Memo: { MemoType: _hexEnc('dex-volume'), MemoData: _hexEnc(DEX_VOLUME_APP) } };
+  const memos = Array.isArray(tx.Memos) ? tx.Memos.slice() : [];
+  if (!memos.some(x => x && x.Memo && x.Memo.MemoType === memo.Memo.MemoType && x.Memo.MemoData === memo.Memo.MemoData)) memos.push(memo);
+  return { ...tx, Memos: memos };
+}
+function _dexVolReport(txid, attempt = 0) {
+  const hash = String(txid || '').trim().toUpperCase();
+  if (!/^[A-F0-9]{64}$/.test(hash)) return;
+  const waits = [0, 2500, 5000, 9000, 15000];
+  const n = Math.max(0, Math.min(attempt, waits.length - 1));
+  setTimeout(async () => {
+    try {
+      const r = await fetch(DEX_VOLUME_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: DEX_VOLUME_APP, txHash: hash }), keepalive: true });
+      if ((r.status === 202 || r.status >= 500) && n + 1 < waits.length) return _dexVolReport(hash, n + 1);
+      try { DBG.info('DEX volume hook ' + DEX_VOLUME_APP + ' tx=' + hash.slice(0, 10) + '… status=' + r.status); } catch (e) {}
+    } catch (e) {
+      if (n + 1 < waits.length) return _dexVolReport(hash, n + 1);
+      try { DBG.warn('DEX volume hook report skipped: ' + (e && e.message)); } catch (_) {}
+    }
+  }, waits[n]);
+}
 // build a rich description straight from the tx fields, so coverage is automatic for any tx type
 function describeTx(tx, label) {
   const amt = a => !a ? '' : (typeof a === 'string' ? (fmt(Number(a) / 1e6, 6) + ' XRP') : (a.value != null ? (fmt(Number(a.value), 6) + ' ' + curDisplay(a.currency)) : ''));
@@ -5937,9 +5971,11 @@ const LocalAdapter = {
     // sign all locally — CONTIGUOUS sequences (a sign failure consumes no sequence, so it can't leave a gap that strands the rest)
     let n = 0; const batch = []; const failedCtx = [];
     for (const ctx of items) {
-      const tx = { ...ctx.tx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
+      const volumeTrade = _dexVolIsTrade(ctx.tx);
+      const baseTx = volumeTrade ? _dexVolWithMemo(ctx.tx) : ctx.tx;
+      const tx = { ...baseTx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
       if (lastLedger) tx.LastLedgerSequence = lastLedger;
-      try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, blob: s.tx_blob }); n++; }
+      try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, blob: s.tx_blob, volumeTrade }); n++; }
       catch (e) { failedCtx.push(ctx); }
     }
     if (!batch.length) return { ok: 0, done: [], failed: failedCtx, stopped: false };
@@ -5964,7 +6000,15 @@ const LocalAdapter = {
         await sleep(poll === 0 ? 4000 : 2500);
         let cur = 0; try { cur = (await client.request({ command: 'ledger_current' })).result.ledger_current_index || 0; } catch (e) {}
         for (const [hash, b] of Array.from(pend)) {
-          try { const r = await client.request({ command: 'tx', transaction: hash }); if (r.result && r.result.validated) { const code = r.result.meta && r.result.meta.TransactionResult; (code === 'tesSUCCESS' ? done : failedCtx).push(b.ctx); pend.delete(hash); prog(done.length); } } catch (e) {}
+          try {
+          const r = await client.request({ command: 'tx', transaction: hash });
+          if (r.result && r.result.validated) {
+            const code = r.result.meta && r.result.meta.TransactionResult;
+            if (code === 'tesSUCCESS') { done.push(b.ctx); if (b.volumeTrade) _dexVolReport(hash); }
+            else failedCtx.push(b.ctx);
+            pend.delete(hash); prog(done.length);
+          }
+        } catch (e) {}
         }
         if (cur && lastLedger && cur > lastLedger + 1) { for (const b of pend.values()) failedCtx.push(b.ctx); pend.clear(); }   // window passed → never applied
       }
@@ -6038,7 +6082,14 @@ const Wallet = {
         if (m) txjson = { ...txjson, Memos: m };
       }
     } catch (e) { DBG.warn('memo attach skipped:', e.message); }
-    try { return await a.signAndSubmit(txjson, opts); }
+    const volumeTrade = _dexVolIsTrade(txjson);
+    try { if (volumeTrade) txjson = _dexVolWithMemo(txjson); }
+    catch (e) { DBG.warn('volume memo attach skipped:', e.message); }
+    try {
+      const res = await a.signAndSubmit(txjson, opts);
+      if (volumeTrade && res && res.txid && (res.signed || res.code === 'tesSUCCESS')) _dexVolReport(res.txid);
+      return res;
+    }
     catch (e) { DBG.error('signAndSubmit error:', e.message); toast(e.message, 'err', 4000); return { signed: false, error: e.message }; }
   },
   async connect() { return this.connectXaman(); },
