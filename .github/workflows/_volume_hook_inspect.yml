@@ -2,6 +2,8 @@ name: volume-hook-inspect
 on:
   push:
     branches: [fix/volume-hook-xrpman-20260818]
+  pull_request:
+    branches: [main]
 jobs:
   inspect:
     runs-on: ubuntu-latest
