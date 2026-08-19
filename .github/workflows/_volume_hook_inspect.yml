@@ -1,0 +1,30 @@
+name: volume-hook-inspect
+on:
+  push:
+    branches: [fix/volume-hook-xrpman-20260818]
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect trade code
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('index.html').read_text(encoding='utf-8')
+          needles = ['MARKET_SPEND_EXACT_V1','Order result','submitAndWait','OfferCreate','tecKILLED','Signing via','result.hash','txHash','Memos']
+          for needle in needles:
+              print('\n===== NEEDLE:', needle, '=====')
+              start = 0
+              count = 0
+              while True:
+                  i = text.find(needle, start)
+                  if i < 0: break
+                  count += 1
+                  lo = max(0, i - 1800); hi = min(len(text), i + 2600)
+                  print(f'--- match {count} at {i} ---')
+                  print(text[lo:hi])
+                  start = i + len(needle)
+                  if count >= 8: break
+              if count == 0: print('NO MATCH')
+          PY
