@@ -1130,16 +1130,16 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       </div>
     </div>
     <div class="ckpt-formrow slip-row">
-      <span class="slbl" title="Your cap — the most the price can move against you before the order won't go through. Orders try the best price first and never fill past this."><span data-i18n="Max slippage">Max slippage</span> <span id="slipEff" class="slip-eff">0.25%</span> <span class="slip-cap-note" data-i18n="— your cap, won't fill past it">— your cap, won't fill past it</span></span>
+      <span class="slbl" title="Your cap — the most the price can move against you before the order won't go through. Orders try the best price first and never fill past this."><span data-i18n="Max slippage">Max slippage</span> <span id="slipEff" class="slip-eff">0.009%</span> <span class="slip-cap-note" data-i18n="— your cap, won't fill past it">— your cap, won't fill past it</span></span>
       <button id="degenChip" class="degen-chip" onclick="Swap.toggleDegen()" title="Degen: skip confirmations — instant orders, just a spinner. Still respects your Max slippage.">⚡ <span data-i18n="DEGEN">DEGEN</span></button>
     </div>
     <div class="ckpt-formrow">
       <div class="chips sm" id="slipChips">
         <button class="chip" data-slip="auto" onclick="Swap.setSlip('auto')" title="Auto: just above the live price impact" data-i18n="Auto">Auto</button>
-        <button class="chip" data-slip="0.009" onclick="Swap.setSlip(0.009)" title="0.009% — ultra-tight; fills only at quote-or-better">0.009%</button>
+        <button class="chip active" data-slip="0.009" onclick="Swap.setSlip(0.009)" title="0.009% — ultra-tight; fills only at quote-or-better">0.009%</button>
         <button class="chip" data-slip="0.01" onclick="Swap.setSlip(0.01)" title="0.01% — near-exact fills">0.01%</button>
         <button class="chip" data-slip="0.1" onclick="Swap.setSlip(0.1)" title="0.1% — very tight; the same floor Auto starts from">0.1%</button>
-        <button class="chip active" data-slip="0.25" onclick="Swap.setSlip(0.25)" title="0.25% — a tight cap that still fills most liquid tokens">0.25%</button>
+        <button class="chip" data-slip="0.25" onclick="Swap.setSlip(0.25)" title="0.25% — a tight cap that still fills most liquid tokens">0.25%</button>
         <button class="chip" data-slip="0.5" onclick="Swap.setSlip(0.5)">0.5%</button>
         <button class="chip" data-slip="3" onclick="Swap.setSlip(3)">3%</button>
         <span class="slip-cust"><input id="slipInput" type="number" min="0" max="50" step="any" inputmode="decimal" placeholder="max %" data-i18n-ph="max %" oninput="Swap.setCustomSlip(this.value)" onfocus="this.select()"><span class="pct">%</span></span>
@@ -7602,7 +7602,7 @@ const LimitUI = {
 };
 
 const Swap = {
-  mode: 'buy', slip: 0.25, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0, degen: false, _autoProceed: false,
+  mode: 'buy', slip: 0.009, slipAuto: false, customSlip: null, otype: 'market', _lastImpact: 0, degen: false, _autoProceed: false,
   setOrderType(t) {
     const seg = $('ckptOrderType');
     if (t === 'limit') {
