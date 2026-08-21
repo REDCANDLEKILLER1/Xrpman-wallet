@@ -1334,6 +1334,9 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="row"><span class="k">XRP (total)</span><span class="v" id="bal_xrp">—</span></div>
     <div class="row"><span class="k" data-i18n="Spendable">Spendable</span><span class="v" id="bal_xrp_spend" title="What you can actually move — after the XRPL network reserve (1 XRP base + 0.2 per trustline/object)">—</span></div>
     <div class="row"><span class="k" data-i18n="Reserve held">Reserve held</span><span class="v" id="bal_xrp_resv" title="Locked by the XRPL network: 1 XRP base + 0.2 XRP per trustline/object you own">—</span></div>
+    <!-- Only appears when there is something to reclaim. Tickets are part of "Reserve held" above, so the
+         explanation of that number belongs directly under it. -->
+    <div class="row" id="ticketRow" style="display:none"><span class="k" title="Pre-allocated sequence numbers left behind by a batch tool that stopped early. Each one locks 0.2 XRP until it is used or released."><span data-i18n="🎟 Unused Tickets">🎟 Unused Tickets</span></span><span class="v"><span id="ticketInfo">—</span> <button class="btn-mini" id="ticketRelease" style="margin-left:6px" onclick="Tickets.confirmRelease()" data-i18n="Release">Release</button></span></div>
     <div class="row"><span class="k" id="bal_token_lbl">$XRPMAN</span><span class="v" id="bal_token">—</span></div>
     <div class="row"><span class="k" data-i18n="LP Tokens">LP Tokens</span><span class="v" id="bal_lp">—</span></div>
     <div class="row"><span class="k" data-i18n="Trustline">Trustline</span><span class="v" id="w_trustline">—</span></div>
@@ -1740,7 +1743,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.54-smooth-anim';
+const APP_VERSION = 'v2.6.55-ticket-sweeper';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6367,6 +6370,7 @@ const Wallet = {
     }
     this.renderPending();
     try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
+    try { Tickets.scan(); } catch {}
     try { Contacts.refreshCard(); } catch {}
   },
   async refresh(_attempt) {
@@ -8509,6 +8513,79 @@ const Pools = {
 // ── Inbox / Claim center: incoming things addressed to YOUR wallet that need a tap to accept —
 //    NFT transfers (NFTokenAcceptOffer) and Checks (CheckCash / CheckCancel). Discovery is read-only;
 //    every claim runs through the normal confirm + signing path. (Escrows + sending checks come next.)
+// ── Tickets ─────────────────────────────────────────────────────────────────────────────────────────
+// A Ticket is a pre-allocated sequence number. Batch tools create them so many transactions can be signed
+// and submitted at once instead of queueing behind one another. A transaction that APPLIES consumes its
+// ticket — including one that fails with a tec code, because tec failures still reach the ledger. What
+// leaks is a ticket whose transaction never made it at all: the tool crashed, the tab closed, or the tx
+// expired past its LastLedgerSequence. Each one left behind locks 0.2 XRP of owner reserve indefinitely,
+// and nothing in a normal wallet ever explains where that XRP went.
+const Tickets = {
+  RESERVE_PER: 0.2,
+  _list: [], _busy: false,
+  async scan() {
+    if (!Wallet.addr) { this._list = []; this.render(); return []; }
+    try {
+      let marker, out = [], guard = 0;
+      do {
+        const q = { command: 'account_objects', account: Wallet.addr, type: 'ticket', ledger_index: 'validated', limit: 400 };
+        if (marker) q.marker = marker;
+        const r = await XRPL.req(q);
+        ((r && r.result && r.result.account_objects) || []).forEach(o => { if (o.TicketSequence != null) out.push(Number(o.TicketSequence)); });
+        marker = r && r.result && r.result.marker;
+      } while (marker && ++guard < 20);
+      this._list = out.sort((a, b) => a - b);
+      if (this._list.length) { try { DBG.info('tickets: ' + this._list.length + ' outstanding · ' + (this._list.length * this.RESERVE_PER).toFixed(1) + ' XRP reserved'); } catch (e) {} }
+    } catch (e) { try { DBG.warn('ticket scan: ' + (e && e.message)); } catch (e2) {} }
+    this.render();
+    return this._list;
+  },
+  render() {
+    const row = $('ticketRow'), info = $('ticketInfo'), btn = $('ticketRelease');
+    if (!row) return;
+    const n = this._list.length;
+    row.style.display = n ? '' : 'none';
+    if (!n) return;
+    if (info) info.textContent = n + ' · ' + fmt(n * this.RESERVE_PER, 1) + ' XRP';
+    if (btn) { btn.disabled = !!this._busy || !Wallet.addr || Wallet.walletType === 'watch'; btn.textContent = this._busy ? '…' : t('Release'); }
+  },
+  confirmRelease() {
+    if (!Wallet.addr || Wallet.walletType === 'watch') { toast('Connect a signing wallet to release Tickets', 'work'); return; }
+    const n = this._list.length; if (!n) return;
+    Confirm.show('Release Tickets', [
+      ['Action', 'Cancel ' + n + ' unused Ticket' + (n === 1 ? '' : 's')],
+      ['Reserve returned', '~' + fmt(n * this.RESERVE_PER, 1) + ' XRP'],
+      ['Cost', n + ' network fee' + (n === 1 ? '' : 's')],
+      ['Careful', 'Do this only if no batch tool is mid-run — releasing a Ticket it is about to use would break that run']
+    ], async () => { await this.releaseAll(); });
+  },
+  // Cancelling a Ticket means spending it on something harmless. An AccountSet with no flags changes
+  // nothing about the account; it exists purely to consume the ticket and hand the reserve back.
+  async releaseAll() {
+    if (this._busy) return;
+    const list = this._list.slice(); if (!list.length) return;
+    this._busy = true; this.render();
+    let ok = 0, failed = 0;
+    for (let i = 0; i < list.length; i++) {
+      const tx = { TransactionType: 'AccountSet', Account: Wallet.addr, Sequence: 0, TicketSequence: list[i] };
+      try {
+        const r = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('ticket'), label: 'Release Ticket ' + list[i], noVerify: true });
+        // A result carrying a code or a txid reached the ledger, so this ticket genuinely failed and the
+        // next one may still work. Nothing at all means the signing never happened — locked wallet,
+        // rejected prompt, no key — and every remaining ticket would fail identically, so stop.
+        if (r && r.signed) ok++;
+        else { failed++; if (!r || (!r.code && !r.txid)) { toast('Signing stopped — released ' + ok + ' of ' + list.length, 'work', 5000); break; } }
+      } catch (e) { failed++; }
+      if (list.length > 1) toast('Releasing Tickets… ' + (i + 1) + '/' + list.length, 'work', 1200);
+    }
+    this._busy = false;
+    try { await Wallet.refresh(); } catch (e) {}
+    setTimeout(() => { try { this.scan(); } catch (e) {} }, 3000);
+    if (ok) toast('✓ Released ' + ok + ' Ticket' + (ok === 1 ? '' : 's') + ' — ~' + fmt(ok * this.RESERVE_PER, 1) + ' XRP reserve returned', 'ok', 6000);
+    if (failed) toast(failed + ' Ticket' + (failed === 1 ? '' : 's') + ' could not be released — try again in a moment', 'err', 7000);
+  }
+};
+
 const Inbox = {
   items: [], _scanning: false, _lastScan: 0,
   count() { return this.items.filter(i => i.incoming && (i.kind !== 'escrow' || (i.ready && !i.conditional))).length; },
