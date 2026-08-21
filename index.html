@@ -1743,7 +1743,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.55-ticket-sweeper';
+const APP_VERSION = 'v2.6.56-drift-guard';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6049,6 +6049,7 @@ const LocalAdapter = {
   async disconnect() { this.clear(); },
   async signAndSubmit(txjson, opts = {}) {
     const quiet = !!opts.noVerify;
+    let _signedTx = null;
     if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
     if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
     const tx = { ...txjson };
@@ -6058,13 +6059,42 @@ const LocalAdapter = {
       const client = await XRPL.get();
       const prepared = await client.autofill(tx);
       const signed = this.wallet.sign(prepared);
+      _signedTx = signed;                     // hoisted so the catch can ask the ledger about this hash
       const res = await client.submitAndWait(signed.tx_blob);
       const r = res && res.result;
       const code = r && r.meta && r.meta.TransactionResult;
       const hash = (r && r.hash) || (signed && signed.hash);
       if (code === 'tesSUCCESS') { if (!quiet) { toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); } return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' }; }
       DBG.warn('Local tx result:', code || '(none)'); if (!quiet) toast(txResultMsg(code, tx), 'err', 6000); return { signed: false, txid: hash, code };
-    } catch (e) { DBG.error('Local sign/submit failed:', e && e.message); toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (e && e.message)), 'err', 5000); return { signed: false }; }
+    } catch (e) {
+      DBG.error('Local sign/submit failed:', e && e.message);
+      // submitAndWait throwing says NOTHING about whether the network accepted the transaction. A dropped
+      // websocket mid-submit leaves a signed, broadcast tx that may already be on the ledger — reporting
+      // it as "failed" is how a filled order gets placed a second time by hand. Ask the ledger about the
+      // hash we signed before deciding anything.
+      const hash = _signedTx && _signedTx.hash;
+      if (hash) {
+        let code = null;
+        try { code = await Wallet.resultCode(hash); } catch (e2) {}
+        if (code === 'tesSUCCESS') {
+          DBG.info('Recovered after transport failure: ' + hash + ' validated tesSUCCESS');
+          if (!quiet) toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok');
+          return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' };
+        }
+        if (code) {
+          DBG.info('Recovered after transport failure: ' + hash + ' validated ' + code);
+          if (!quiet) toast(txResultMsg(code, tx), 'err', 6000);
+          return { signed: false, txid: hash, code };
+        }
+        // Genuinely unresolved. Always say so, even on a quiet submit — an unaccounted-for signed
+        // transaction is exactly the thing a user must not be left guessing about.
+        DBG.error('UNRESOLVED submit ' + hash + ' — signed and broadcast, outcome unknown');
+        toast('Connection dropped after your order was signed and sent — it may still have gone through. Check the Transactions tab before trying again.', 'err', 11000);
+        return { signed: false, txid: hash, unresolved: true };
+      }
+      if (!quiet) toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (e && e.message)), 'err', 5000);
+      return { signed: false };
+    }
   },
   // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
   // Pre-sign EVERY tx locally with sequential Sequence numbers + one shared LastLedgerSequence + one fee, then
@@ -7903,9 +7933,9 @@ const Swap = {
     this._mktAttempts = 0;                    // hard ceiling on on-ledger tries per order (fees + sanity)
     try {
       while (true) {
-        const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build });
+        const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build, anchor });
         if (outcome.done) return;                               // filled, rejected, or a non-slippage error
-        const choice = await this._askEscalate(cap, mode, sym);  // ladder exhausted, still too tight
+        const choice = await this._askEscalate(cap, mode, sym, outcome.drift);  // too tight, or the price ran away
         if (choice === 'cancel') { toast('Order cancelled — nothing was sent', 'work', 3000); return; }
         if (choice === 'higher') cap = this._bumpCap(cap);
         // You just made a fresh decision, so re-anchor the cap to the CURRENT price — otherwise the quote
@@ -7917,7 +7947,7 @@ const Swap = {
   },
   // Walk the rungs low→high, re-pricing on a fresh pool each time. Returns { done } — done=false only when
   // every rung was rejected for being too tight, so the caller can ask the user what to do next.
-  async _tryLadder(rungs, { mode, sym, build }) {
+  async _tryLadder(rungs, { mode, sym, build, anchor }) {
     const f = (s) => this._fmtSlip(s);
     for (let i = 0; i < rungs.length; i++) {
       const slip = rungs[i];
@@ -7931,6 +7961,15 @@ const Swap = {
       if (!est) { toast('No liquidity right now — try again in a moment', 'err'); return { done: true }; }
       // Every rung is the SAME cap (see _slipLadder), so there is no "nudging up" message to show — the
       // only thing that changes between tries is the freshness of the quote.
+      // The floor is anchored to the quote you confirmed. If the market has since moved further against
+      // you than your cap allows, that floor is now ABOVE what the book will give — the order cannot fill
+      // by arithmetic, and submitting it only burns a fee to be told so. Three rungs at an impossible
+      // floor is three wasted fees and twenty wasted seconds, so stop and hand back the real number.
+      const drift = (anchor && anchor.out > 0) ? ((anchor.out - est.out) / anchor.out) * 100 : 0;
+      if (drift > slip) {
+        try { DBG.warn('Order ' + mode + ' ' + sym + ': price moved ' + drift.toFixed(3) + '% against you since you confirmed — past the ' + f(slip) + ' cap. Not submitting an unfillable order.'); } catch {}
+        return { done: false, drift: drift };
+      }
       if (!this.degen) toast(i === 0 ? ('Placing ' + mode + ' at ' + (slip === 0 ? '0% (exact)…' : f(slip) + '…'))
                     : ('Price moved — trying again at ' + f(slip) + ' (' + (i + 1) + ' of ' + rungs.length + ')…'), 'work', 2400);
       this._mktAttempts++;
@@ -7964,14 +8003,26 @@ const Swap = {
     return { done: false };                                       // exhausted the ladder, still too tight
   },
   // Hand control back to the user when 0→cap couldn't fill, instead of silently failing.
-  _askEscalate(cap, mode, sym) {
+  // The smallest preset that would actually cover a move of `pct`. Offering "bump to 0.01%" after a
+  // 0.055% move is useless advice — it fails identically, just one rung later.
+  _capFor(pct) {
+    const need = Math.abs(Number(pct) || 0) * 1.2;               // a little headroom over the move we saw
+    const p = this.SLIP_PRESETS.find(x => x >= need);
+    if (p != null) return p;
+    return Math.min(this.SLIP_HARD_MAX, Math.ceil(need * 100) / 100);
+  },
+  _askEscalate(cap, mode, sym, drift) {
     return new Promise((resolve) => {
       const f = (s) => this._fmtSlip(s);
-      const higher = this._bumpCap(cap);
+      const moved = Number(drift) > 0 ? Number(drift) : 0;
+      // When we know the price ran away, offer a cap that clears it rather than the next rung up.
+      const higher = moved > cap ? Math.max(this._bumpCap(cap), this._capFor(moved)) : this._bumpCap(cap);
       try { DBG.warn('Escalation: ' + mode + ' of ' + sym + ' could not fill after ' + this.MKT_TRIES_PER_CAP + ' tries at ' + f(cap) + ' (slippage/liquidity edge)'); } catch {}
       $('overlayRoot').innerHTML = '<div class="overlay"><div class="sheet">'
         + '<h2>Couldn’t fill yet</h2>'
-        + '<p class="note" style="text-align:center;margin:10px 0">Tried <b>' + this.MKT_TRIES_PER_CAP + ' times</b> at <b>' + f(cap) + '</b> and your ' + mode + ' of ' + sym + ' wouldn’t go through — the price keeps moving further than your cap allows. What next?</p>'
+        + (moved > cap
+            ? '<p class="note" style="text-align:center;margin:10px 0">The price moved <b>' + f(moved) + '</b> against you between confirming and sending — further than your <b>' + f(cap) + '</b> cap allows, so the order could not fill at any price you agreed to. <b>Nothing was sent.</b></p>'
+            : '<p class="note" style="text-align:center;margin:10px 0">Tried <b>' + this.MKT_TRIES_PER_CAP + ' times</b> at <b>' + f(cap) + '</b> and your ' + mode + ' of ' + sym + ' wouldn’t go through — the price keeps moving further than your cap allows. What next?</p>')
         // Retry leads. A tight cap that missed usually misses because the pool moved, not because the cap
         // is wrong — so the first thing offered is the one that keeps your cap intact.
         + '<button class="btn btn-buy" id="escRetry">Try again at ' + f(cap) + '</button>'
