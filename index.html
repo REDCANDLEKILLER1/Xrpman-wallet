@@ -1358,6 +1358,37 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <p class="note" style="margin-top:2px;opacity:.75" data-i18n-html="Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and cancel <b>Checks you sent</b> that nobody has claimed. Nothing moves without your approval.">Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and cancel <b>Checks you sent</b> that nobody has claimed. Nothing moves without your approval.</p>
   </div>
 
+  <!-- Bulk distribution. Hidden unless a seed wallet is loaded: it signs hundreds of transactions
+       unattended, which Xaman cannot do without hundreds of prompts. Collapsed so it costs no room. -->
+  <div class="card lockable hidden" id="skyfallCard">
+    <div class="row" style="border:0;padding:0;align-items:center">
+      <h3 style="margin:0">🪂 <span data-i18n="Skyfall">Skyfall</span></h3>
+      <span class="note" style="margin:0 0 0 8px;font-size:.58em;letter-spacing:1px;opacity:.7" data-i18n="BULK SEND · SEED WALLET ONLY">BULK SEND · SEED WALLET ONLY</span>
+      <button class="btn-mini" id="skyfallToggle" style="margin-left:auto" onclick="Skyfall.toggle()">▸</button>
+    </div>
+    <div id="skyfallBody" class="hidden" style="margin-top:10px">
+      <button class="btn btn-ghost hidden" id="skyfallResume" style="margin-bottom:10px" onclick="Skyfall.resume()"></button>
+      <label class="fl" data-i18n="Token to send">Token to send</label>
+      <select id="skyfallToken" class="pin-field" style="text-align:left" onchange="Skyfall.renderSummary()"></select>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <div style="flex:1"><label class="fl" data-i18n="Only holders with at least">Only holders with at least</label><input id="skyfallMin" class="pin-field" type="number" min="0" step="any" placeholder="0" style="text-align:left"></div>
+        <div style="flex:1"><label class="fl" data-i18n="Each one gets">Each one gets</label><input id="skyfallAmt" class="pin-field" type="number" min="0" step="any" placeholder="0.0" style="text-align:left" oninput="Skyfall.renderSummary()"></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-neon" style="flex:1" onclick="Skyfall.snapshot()" data-i18n="① Find holders">① Find holders</button>
+        <button class="btn btn-neon" style="flex:1" onclick="Skyfall.preflight()" data-i18n="② Safety check">② Safety check</button>
+      </div>
+      <div class="row" style="margin-top:10px"><span class="k" data-i18n="Recipients">Recipients</span><span class="v" id="skyfallCount">—</span></div>
+      <div class="row"><span class="k" data-i18n="Total to send">Total to send</span><span class="v" id="skyfallTotal">—</span></div>
+      <p class="note" id="skyfallMsg" style="margin:8px 0 0"></p>
+      <button class="btn btn-buy" id="skyfallGo" style="margin-top:10px" disabled onclick="Skyfall.confirmRun()" data-i18n="🪂 Send to all">🪂 Send to all</button>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-ghost" style="flex:1" onclick="Skyfall.abort()" data-i18n="⛔ Stop">⛔ Stop</button>
+        <button class="btn btn-ghost" style="flex:1" onclick="Skyfall.exportCsv()" data-i18n="⭳ Export CSV">⭳ Export CSV</button>
+      </div>
+    </div>
+  </div>
+
   <div class="card lockable" id="holdingsCard">
     <h3><span data-i18n="Your Tokens">Your Tokens</span> <span style="font-weight:400;font-size:.62em;color:var(--text-dim);letter-spacing:1px" data-i18n="— TAP TO TRADE">— TAP TO TRADE</span></h3>
     <div id="holdingsList"><p class="note" data-i18n="Connect or view a wallet to see the tokens it holds.">Connect or view a wallet to see the tokens it holds.</p></div>
@@ -1743,7 +1774,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.56-drift-guard';
+const APP_VERSION = 'v2.6.57-skyfall';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6401,6 +6432,7 @@ const Wallet = {
     this.renderPending();
     try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
     try { Tickets.scan(); } catch {}
+    try { Skyfall.refreshCard(); } catch {}
     try { Contacts.refreshCard(); } catch {}
   },
   async refresh(_attempt) {
@@ -6458,6 +6490,7 @@ const Wallet = {
         $('bal_lp').textContent = lpBal == null ? '—' : fmt(lpBal, 6);
         this._lpBal = lpBal;   // may be null (unknown) — callers coerce with `|| 0` for math but the UI shows —
 
+        this._lines = lines;   // raw trustlines, reused by the Skyfall token picker
         this._renderHoldings(lines);
         try { Portfolio.update(lines); } catch {}   // enrich rows with XRP values + headline total (non-blocking)
       } else if (this._tokBal == null) {
@@ -8634,6 +8667,304 @@ const Tickets = {
     setTimeout(() => { try { this.scan(); } catch (e) {} }, 3000);
     if (ok) toast('✓ Released ' + ok + ' Ticket' + (ok === 1 ? '' : 's') + ' — ~' + fmt(ok * this.RESERVE_PER, 1) + ' XRP reserve returned', 'ok', 6000);
     if (failed) toast(failed + ' Ticket' + (failed === 1 ? '' : 's') + ' could not be released — try again in a moment', 'err', 7000);
+  }
+};
+
+// ── Skyfall ─────────────────────────────────────────────────────────────────────────────────────────
+// Bulk token distribution. The engine is ported from the standalone Skyfall tool; its wallet loading,
+// node management and seven-step wizard are dropped because this app already has better versions of the
+// first three and does not want the fourth.
+//
+// Why Tickets. A Ticket is a pre-allocated sequence number. Without them, every payment has to queue
+// behind the one before it — one stuck transaction blocks the entire run (this is exactly why the grid
+// batch path can stall). With them each payment is independent, so a whole wave can be signed and
+// submitted at once and any single failure touches nothing else.
+//
+// The dangerous part of a tool like this is not sending; it is losing track of what was sent. Every
+// ticket→wallet→hash mapping is written to storage BEFORE anything is submitted, so a crash, a closed
+// tab or a dropped socket can always be reconciled against the ledger afterwards rather than guessed at.
+const Skyfall = {
+  WINDOW: 25,              // payments per ticket wave
+  ACCOUNT_LIMIT: 250,      // XRPL hard cap on outstanding Tickets per account
+  KEY: 'skyfall_run',
+  BLACKHOLES: ['rrrrrrrrrrrrrrrrrrrrrhoLvTp', 'rrrrrrrrrrrrrrrrrrrrBZbvji', 'rrrrrrrrrrrrrrrrrrrn5RM1rHd', 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh'],
+  FLAG_REQUIRE_DEST: 0x00020000,
+
+  _open: false, _tok: null, _rows: [], _busy: false, _abort: false, _run: null,
+
+  // Only a loaded seed can do this: it signs hundreds of transactions unattended, which Xaman cannot do
+  // without hundreds of prompts. Same gate the burst order path already uses.
+  can() { return typeof Wallet !== 'undefined' && Wallet.walletType === 'local' && !!Wallet.addr; },
+
+  // ── UI ────────────────────────────────────────────────────────────────────────────────────────────
+  refreshCard() {
+    const card = $('skyfallCard'); if (!card) return;
+    card.classList.toggle('hidden', !this.can());
+    if (!this.can()) return;
+    const body = $('skyfallBody'); if (body) body.classList.toggle('hidden', !this._open);
+    const t = $('skyfallToggle'); if (t) t.textContent = this._open ? '▾' : '▸';
+    if (this._open) this.renderTokens();
+    const un = this.unfinished();
+    const r = $('skyfallResume');
+    if (r) { r.classList.toggle('hidden', !un); if (un) r.textContent = '↻ Resume ' + (un.sent || 0) + '/' + (un.total || 0) + ' from ' + new Date(un.started).toLocaleString(); }
+  },
+  toggle() { this._open = !this._open; this.refreshCard(); },
+  _msg(txt, cls) { const e = $('skyfallMsg'); if (e) { e.textContent = txt || ''; e.className = 'note' + (cls ? ' ' + cls : ''); } },
+
+  renderTokens() {
+    const sel = $('skyfallToken'); if (!sel || sel.dataset.filled === Wallet.addr) return;
+    const held = (Wallet._lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
+    sel.innerHTML = held.length
+      ? held.map(l => '<option value="' + l.currency + '|' + l.account + '">' + curDisplay(l.currency) + ' · ' + fmt(Number(l.balance), 4) + '</option>').join('')
+      : '<option value="">No tokens held</option>';
+    sel.dataset.filled = Wallet.addr;
+  },
+  _pick() {
+    const sel = $('skyfallToken'); const v = sel && sel.value; if (!v) return null;
+    const [currency, issuer] = v.split('|');
+    return { currency, issuer, sym: curDisplay(currency) };
+  },
+
+  // ── 1. Holder snapshot ────────────────────────────────────────────────────────────────────────────
+  // Everyone who trusts the token IS the issuer's trustline list. From the issuer's side a holder's
+  // balance is negative, hence the sign flip.
+  async snapshot() {
+    if (this._busy) return;
+    const tok = this._pick(); if (!tok) { this._msg('Pick a token first', 'err'); return; }
+    const minHold = Number(($('skyfallMin') || {}).value) || 0;
+    this._busy = true; this._tok = tok; this._rows = []; this._msg('Reading the ledger for ' + tok.sym + ' holders…');
+    try {
+      let marker, page = 0, out = [];
+      do {
+        const q = { command: 'account_lines', account: tok.issuer, ledger_index: 'validated', limit: 400 };
+        if (marker) q.marker = marker;
+        const r = await XRPL.req(q);
+        const lines = (r && r.result && r.result.lines) || [];
+        lines.forEach(l => {
+          if (l.currency !== tok.currency) return;
+          if (l.account === Wallet.addr || l.account === tok.issuer) return;
+          if (this.BLACKHOLES.indexOf(l.account) >= 0) return;
+          const bal = -Number(l.balance);
+          if (bal >= minHold) out.push({ to: l.account, held: bal, flag: null, status: 'pending' });
+        });
+        marker = r && r.result && r.result.marker;
+        this._msg('Reading the ledger… page ' + (++page) + ' · ' + out.length + ' holders');
+      } while (marker && page < 60);
+      this._rows = out;
+      this._msg(out.length + ' holder' + (out.length === 1 ? '' : 's') + ' of ' + tok.sym + (minHold ? ' holding ≥ ' + minHold : '') + '. Run the safety check next.', 'ok');
+      try { DBG.info('skyfall snapshot: ' + out.length + ' holders of ' + tok.sym + ' across ' + page + ' page(s)'); } catch (e) {}
+    } catch (e) { this._msg('Snapshot failed: ' + (e && e.message), 'err'); }
+    this._busy = false; this.renderSummary();
+  },
+
+  // ── 2. Destination preflight ──────────────────────────────────────────────────────────────────────
+  // The standalone tool sends blind. Two things are worth knowing BEFORE signing: an account with
+  // RequireDestTag set will reject a payment with no tag (that is the guard working), and an unfunded
+  // account cannot receive anything. Both are cheap to detect and expensive to discover afterwards.
+  //
+  // Worth stating plainly: the risk is not in these. It is in an exchange deposit address that has NOT
+  // set the flag — that payment succeeds and the tokens land in an omnibus wallet credited to nobody.
+  // Flagging the guarded ones at least shows you which destinations look like exchanges.
+  async preflight() {
+    if (this._busy || !this._rows.length) { if (!this._rows.length) this._msg('Take a snapshot first', 'err'); return; }
+    this._busy = true; this._abort = false;
+    let done = 0, guarded = 0, unfunded = 0;
+    const rows = this._rows, POOL = 6;
+    const worker = async () => {
+      while (rows.length && !this._abort) {
+        const row = rows.find(r => r.flag === null && !r._checking); if (!row) return;
+        row._checking = true;
+        try {
+          const r = await XRPL.req({ command: 'account_info', account: row.to, ledger_index: 'validated' });
+          const ad = r && r.result && r.result.account_data;
+          if (!ad) { row.flag = 'UNFUNDED'; unfunded++; }
+          else if ((Number(ad.Flags) || 0) & this.FLAG_REQUIRE_DEST) { row.flag = 'GUARDED'; guarded++; }
+          else row.flag = 'OK';
+        } catch (e) { row.flag = (/actNotFound|Account not found/i.test(String(e && e.message)) ? 'UNFUNDED' : 'OK'); if (row.flag === 'UNFUNDED') unfunded++; }
+        row._checking = false;
+        if (++done % 10 === 0) this._msg('Safety check… ' + done + '/' + rows.length);
+      }
+    };
+    this._msg('Safety check… 0/' + rows.length);
+    try { await Promise.all(Array.from({ length: Math.min(POOL, rows.length) }, worker)); } catch (e) {}
+    const skip = guarded + unfunded;
+    this._msg('Checked ' + done + '. ' + (skip ? (skip + ' will be skipped — ' + guarded + ' guarded (need a destination tag), ' + unfunded + ' unfunded.') : 'Nothing flagged.'), skip ? 'work' : 'ok');
+    this._busy = false; this.renderSummary();
+  },
+
+  eligible() { return this._rows.filter(r => r.flag === 'OK'); },
+  renderSummary() {
+    const n = this.eligible().length, tot = this._rows.length;
+    const per = Number(($('skyfallAmt') || {}).value) || 0;
+    this._set('skyfallCount', tot ? (n + ' of ' + tot + ' eligible') : '—');
+    this._set('skyfallTotal', (n && per) ? (fmt(n * per, 6) + ' ' + (this._tok ? this._tok.sym : '')) : '—');
+    const b = $('skyfallGo'); if (b) b.disabled = !(n && per > 0) || this._busy;
+  },
+  _set(id, txt) { const e = $(id); if (e) e.textContent = txt; },
+
+  // ── 3. Ticket helpers ─────────────────────────────────────────────────────────────────────────────
+  async _liveTickets() {
+    let marker, out = [], g = 0;
+    do {
+      const q = { command: 'account_objects', account: Wallet.addr, type: 'ticket', ledger_index: 'validated', limit: 400 };
+      if (marker) q.marker = marker;
+      const r = await XRPL.req(q);
+      ((r && r.result && r.result.account_objects) || []).forEach(o => { if (o.TicketSequence != null) out.push(Number(o.TicketSequence)); });
+      marker = r && r.result && r.result.marker;
+    } while (marker && ++g < 20);
+    return out;
+  },
+  async _fee() {
+    try { const r = await XRPL.req({ command: 'fee' }); const d = r && r.result && r.result.drops; const v = Number(d && (d.open_ledger_fee || d.median_fee)) || 12; return String(Math.max(15, Math.min(2000, Math.ceil(v * 1.3)))); }
+    catch (e) { return '20'; }
+  },
+  async _ledger() { try { const r = await XRPL.req({ command: 'ledger_current' }); return Number(r && r.result && r.result.ledger_current_index) || 0; } catch (e) { return 0; } },
+
+  // Create exactly `count` Tickets, then prove it against validated ledger state rather than trusting the
+  // submit response — which can be lost even when the transaction applied.
+  async _mkTickets(count) {
+    const before = await this._liveTickets();
+    if (this.ACCOUNT_LIMIT - before.length < count) throw new Error('Only ' + (this.ACCOUNT_LIMIT - before.length) + ' Ticket slots free — refusing to touch Tickets this run did not create.');
+    const beforeSet = new Set(before);
+    let err = null;
+    try {
+      const r = await Wallet.signAndSubmit({ TransactionType: 'TicketCreate', Account: Wallet.addr, TicketCount: count }, { cid: Xaman.newCid('tickets'), label: 'Create ' + count + ' Tickets', noVerify: true });
+      if (!r || (!r.signed && !r.txid)) throw new Error('TicketCreate was not signed');
+    } catch (e) { err = e; }
+    const after = await this._liveTickets();
+    const made = after.filter(t => !beforeSet.has(t)).sort((a, b) => a - b);
+    if (made.length !== count) throw new Error('TicketCreate unresolved — expected ' + count + ', found ' + made.length + (err ? ' (' + err.message + ')' : ''));
+    return made;
+  },
+
+  // Cancel unused Tickets by spending them on a no-op AccountSet, handing the reserve back.
+  async _release(tickets) {
+    if (!tickets || !tickets.length) return [];
+    const live = new Set(await this._liveTickets());
+    const stuck = tickets.filter(t => live.has(Number(t)));
+    for (const t of stuck) {
+      try { await Wallet.signAndSubmit({ TransactionType: 'AccountSet', Account: Wallet.addr, Sequence: 0, TicketSequence: Number(t) }, { cid: Xaman.newCid('trel'), label: 'Release Ticket ' + t, noVerify: true }); } catch (e) {}
+    }
+    const still = new Set(await this._liveTickets());
+    return stuck.filter(t => still.has(Number(t)));
+  },
+
+  // ── 4. The run ────────────────────────────────────────────────────────────────────────────────────
+  save() { try { lsSet(this.KEY, this._run); } catch (e) {} },
+  unfinished() { try { const r = lsGet(this.KEY, null); return (r && r.incomplete) ? r : null; } catch (e) { return null; } },
+  abort() { this._abort = true; this._msg('Stopping after this wave…', 'work'); },
+
+  confirmRun() {
+    if (!this.can()) { toast('Load a seed wallet to run a distribution', 'work'); return; }
+    const list = this.eligible(), per = Number(($('skyfallAmt') || {}).value) || 0;
+    if (!list.length || per <= 0) return;
+    const tok = this._tok, held = Number(Wallet._tokBal || 0);
+    const total = list.length * per;
+    const lines = [
+      ['Token', tok.sym],
+      ['Recipients', String(list.length)],
+      ['Each receives', fmt(per, 6) + ' ' + tok.sym],
+      ['Total sent', fmt(total, 6) + ' ' + tok.sym],
+      ['Skipped', String(this._rows.length - list.length) + ' flagged'],
+      ['Reserve', '~' + fmt(Math.min(this.WINDOW, list.length) * 0.2, 1) + ' XRP held per wave, returned as Tickets are used']
+    ];
+    Confirm.show('Send ' + tok.sym + ' to ' + list.length + ' wallets', lines, async () => { await this.run(); });
+  },
+
+  async run() {
+    if (this._busy) return;
+    this._busy = true; this._abort = false;
+    const tok = this._tok, per = Number(($('skyfallAmt') || {}).value) || 0;
+    const list = this.eligible();
+    this._run = { started: Date.now(), token: tok, per, total: list.length, sent: 0, ok: 0, failed: 0, incomplete: true, results: [], active: [], targets: list.map(r => r.to) };
+    this.save();
+    let cursor = 0, waveNo = 0, waveTickets = [];
+    try {
+      while (cursor < list.length && !this._abort) {
+        waveNo++;
+        const n = Math.min(this.WINDOW, list.length - cursor);
+        this._msg('Wave ' + waveNo + ' · creating ' + n + ' Tickets…');
+        waveTickets = await this._mkTickets(n);
+        const fee = await this._fee(), lls = (await this._ledger()) + 20;
+        const client = await XRPL.get();
+        const items = [];
+        for (let j = 0; j < n; j++) {
+          const to = list[cursor + j].to;
+          const tx = { TransactionType: 'Payment', Account: Wallet.addr, Destination: to,
+            Amount: { currency: curCode(tok.currency), issuer: tok.issuer, value: tokPrec(per) },
+            Sequence: 0, TicketSequence: waveTickets[j], Fee: fee, LastLedgerSequence: lls };
+          const signed = LocalAdapter.wallet.sign(tx);
+          items.push({ to, ticket: waveTickets[j], hash: signed.hash, blob: signed.tx_blob });
+        }
+        // Written BEFORE submission. This is the whole safety story: whatever happens next, the mapping
+        // from ticket to wallet to hash already exists on disk and can be checked against the ledger.
+        this._run.active = items.map(i => ({ ticket: i.ticket, to: i.to, hash: i.hash, lls }));
+        this.save();
+
+        this._msg('Wave ' + waveNo + ' · sending ' + n + ' payments…');
+        const rows = await Promise.all(items.map(async it => {
+          let code = null;
+          try { const r = await client.submitAndWait(it.blob); code = r && r.result && r.result.meta && r.result.meta.TransactionResult; }
+          catch (e) { try { code = await Wallet.resultCode(it.hash); } catch (e2) {} }   // never assume a lost response means failure
+          return { to: it.to, hash: it.hash, ticket: it.ticket, code: code || 'unresolved', ok: code === 'tesSUCCESS' };
+        }));
+        rows.forEach(r => { this._run.results.push(r); this._run.sent++; r.ok ? this._run.ok++ : this._run.failed++; });
+
+        const leftover = await this._release(waveTickets);
+        waveTickets = [];
+        if (leftover.length) { this._run.active = leftover.map(t => ({ ticket: t })); this.save(); throw new Error(leftover.length + ' Ticket(s) could not be released — stopping rather than creating more.'); }
+        this._run.active = []; cursor += n; this.save();
+        this._msg('Wave ' + waveNo + ' done · ' + this._run.ok + ' sent, ' + this._run.failed + ' failed, ' + (list.length - cursor) + ' to go');
+      }
+      this._run.incomplete = this._abort || cursor < list.length;
+    } catch (e) {
+      this._run.error = e && e.message; this._msg('Stopped: ' + this._run.error, 'err');
+    } finally {
+      // The standalone tool only released tickets at the end of a successful wave, so a crash or an abort
+      // mid-wave stranded them and their reserve until someone resumed that exact run. Release here too.
+      try { if (waveTickets.length) await this._release(waveTickets); } catch (e) {}
+      this.save(); this._busy = false; this.renderSummary();
+      try { Wallet.refresh(); Tickets.scan(); } catch (e) {}
+    }
+    const R = this._run;
+    this._msg('Finished · ' + R.ok + ' delivered, ' + R.failed + ' failed' + (R.incomplete ? ' · incomplete, resumable' : ''), R.failed ? 'work' : 'ok');
+    toast(R.ok + ' × ' + fmt(R.per, 6) + ' ' + R.token.sym + ' delivered' + (R.failed ? ' · ' + R.failed + ' failed' : ''), R.failed ? 'work' : 'ok', 7000);
+  },
+
+  // ── 5. Resume ─────────────────────────────────────────────────────────────────────────────────────
+  // Reconcile before doing anything else: look up every hash we recorded, then treat a still-live Ticket
+  // as proof its payment never applied. Only then work out who is genuinely still owed.
+  async resume() {
+    const r = this.unfinished(); if (!r || this._busy) return;
+    this._busy = true; this._msg('Reconciling the previous run against the ledger…');
+    try {
+      for (const a of (r.active || [])) {
+        if (!a.hash) continue;
+        let code = null; try { code = await Wallet.resultCode(a.hash); } catch (e) {}
+        if (code) { r.results.push({ to: a.to, hash: a.hash, ticket: a.ticket, code, ok: code === 'tesSUCCESS' }); if (code === 'tesSUCCESS') r.ok++; else r.failed++; }
+      }
+      const paid = new Set(r.results.filter(x => x.ok).map(x => x.to));
+      const owed = (r.targets || []).filter(t => !paid.has(t));
+      try { await this._release((r.active || []).map(a => a.ticket).filter(Boolean)); } catch (e) {}
+      r.active = []; this._run = r; this.save();
+      this._tok = r.token; this._rows = owed.map(to => ({ to, held: 0, flag: 'OK', status: 'pending' }));
+      const amt = $('skyfallAmt'); if (amt) amt.value = r.per;
+      this._msg(owed.length + ' wallet' + (owed.length === 1 ? '' : 's') + ' still owed. Review, then send.', 'ok');
+    } catch (e) { this._msg('Reconcile failed: ' + (e && e.message), 'err'); }
+    this._busy = false; this.renderSummary(); this.refreshCard();
+  },
+
+  exportCsv() {
+    const R = this._run; if (!R || !R.results.length) return;
+    const rows = [['wallet', 'amount', 'token', 'status', 'code', 'tx_hash', 'ticket']].concat(
+      R.results.map(x => [x.to, x.ok ? R.per : 0, R.token.sym, x.ok ? 'success' : 'failed', x.code, x.hash, x.ticket]));
+    const csv = rows.map(r => r.join(',')).join('\n');
+    try {
+      const a = document.createElement('a');
+      a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+      a.download = 'skyfall-' + new Date(R.started).toISOString().slice(0, 10) + '.csv';
+      a.click();
+    } catch (e) { toast('Could not export', 'err'); }
   }
 };
 
