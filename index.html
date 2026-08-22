@@ -1775,7 +1775,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.59-token-colors';
+const APP_VERSION = 'v2.6.61-fast-place-why';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -1868,6 +1868,8 @@ const txResultMsg = (code, tx) => {
     tecNO_LINE_INSUF_RESERVE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
     tecNO_PERMISSION: 'The token issuer doesn’t permit this transfer.',
     tecKILLED: 'Order killed — it couldn’t fill at your price/slippage.',
+    tecUNFUNDED_OFFER: 'Not enough balance left to fund this order — the earlier rungs of the ladder used it up. Reduce the amount or the number of rungs.',
+    tecINSUF_RESERVE_OFFER: 'Not enough XRP for the order reserve — every resting order locks ~0.2 XRP, so a 20-rung ladder needs ~4 XRP free on top of what it spends. Add a little XRP or use fewer rungs.',
     tefPAST_SEQ: 'Out-of-date transaction — refresh and try again.',
     tecAMM_FAILED: 'AMM couldn’t satisfy this — for a one-sided withdrawal the pool side may be too thin. Try a smaller LP amount or a two-sided withdrawal.',
     tecAMM_BALANCE: 'This would empty one side of the pool — reduce the amount or withdraw two-sided.',
@@ -6178,13 +6180,16 @@ const LocalAdapter = {
     // With contiguous sequences the batch is a chain: if the submit for sequence N never reaches the
     // network, N+1 onward arrive with a gap, sit in the node's queue as terPRE_SEQ waiting for a
     // transaction that will never come, and all expire together. One dropped submit in the middle of a
-    // ten-rung grid therefore loses every rung after it.
-    // Tickets remove the ordering relationship entirely, so a failure costs exactly one item. The price
-    // is an extra transaction and roughly a ledger of latency while TicketCreate validates — worth it
-    // for a cancel sweep (where latency is irrelevant) and for a big ladder (where there is most to
-    // lose), not worth it for a couple of fast orders. If tickets cannot be obtained for any reason we
-    // fall back to sequences rather than failing the batch.
-    const wantTickets = !!opts.isCancel || items.length >= 6;
+    // ten-rung grid therefore loses every rung after it. Tickets remove that ordering relationship, so
+    // a failure costs exactly one item.
+    // They are NOT free: TicketCreate has to be signed, submitted and VALIDATED before the first order
+    // can even be signed. Measured on a live 20-rung ladder that was 20.6 seconds of dead time in front
+    // of a batch whose orders then confirmed in 30 — the placement path is the one people watch, and it
+    // is supposed to feel instant. So placement never waits on a TicketCreate: it stays on sequences,
+    // fired the moment you tap PLACE, and a rung that gets stranded comes back in the failed list to
+    // retry. Cancel sweeps still use tickets, because there nobody is watching a clock and losing half
+    // a sweep is the outcome that actually hurts.
+    const wantTickets = !!opts.isCancel;
     let tickets = null;
     if (wantTickets && typeof Skyfall !== 'undefined') {
       try { tickets = await Skyfall._mkTickets(items.length); DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1]); }
@@ -6236,14 +6241,14 @@ const LocalAdapter = {
           if (r.result && r.result.validated) {
             const code = r.result.meta && r.result.meta.TransactionResult;
             if (code === 'tesSUCCESS') { done.push(b.ctx); if (b.volumeTrade) _dexVolReport(hash); }
-            else failedCtx.push(b.ctx);
+            else { b.ctx.code = code; failedCtx.push(b.ctx); DBG.warn('batch: rung rejected by the ledger — ' + code + ' · ' + hash); }
             pend.delete(hash); prog(done.length);
           }
         } catch (e) {}
         }
-        if (cur && lastLedger && cur > lastLedger + 1) { for (const b of pend.values()) failedCtx.push(b.ctx); pend.clear(); }   // window passed → never applied
+        if (cur && lastLedger && cur > lastLedger + 1) { for (const b of pend.values()) { b.ctx.code = 'expired'; failedCtx.push(b.ctx); } pend.clear(); }   // window passed → never applied
       }
-      for (const b of pend.values()) failedCtx.push(b.ctx);
+      for (const b of pend.values()) { b.ctx.code = 'unconfirmed'; failedCtx.push(b.ctx); }
     }
     // Any Ticket still on the ledger belongs to a transaction that never applied — Stop cut the batch
     // short, a submit was lost, or the window expired. Release them so the reserve comes straight back
@@ -6253,7 +6258,12 @@ const LocalAdapter = {
       catch (e) { DBG.warn('batch: Ticket release failed — ' + (e && e.message)); }
       try { Tickets.scan(); } catch (e) {}
     }
-    return { ok: done.length, done, failed: failedCtx.concat(unfired), stopped: fired < batch.length };
+    const failed = failedCtx.concat(unfired);
+    const tally = {};
+    for (const c of failed) { const k = c && c.code; if (k) tally[k] = (tally[k] || 0) + 1; }
+    const reasons = Object.keys(tally).sort((a, b) => tally[b] - tally[a]);
+    if (reasons.length) DBG.warn('batch: ' + failed.length + ' of ' + items.length + ' failed — ' + reasons.map(r => r + '×' + tally[r]).join(', '));
+    return { ok: done.length, done, failed, reasons, tally, stopped: fired < batch.length };
   }
 };
 
@@ -7715,6 +7725,14 @@ const LimitUI = {
     this._blocker(false);
     if (addBtn) addBtn.disabled = !this.multiAllowed(); if (prog) prog.style.display = 'none';
     toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (failed.length ? (' · ' + failed.length + ' failed') : '') + (stopped ? ' · stopped' : '') + ' ✓', failed.length ? 'work' : 'ok', 3400);
+    // A count is not a reason. If the ledger said why a rung was rejected, pass that on — this is the
+    // difference between "1 failed" and "you ran out of reserve on the last rung".
+    if (failed.length && batched && batched.reasons && batched.reasons.length) {
+      const why = batched.reasons.map(c => c === 'expired' ? 'It did not reach the network in time — tap PLACE again to retry.'
+        : c === 'unconfirmed' ? 'It could not be confirmed before the window closed — check the Orders tab before retrying.'
+        : txResultMsg(c)).join(' ');
+      setTimeout(() => toast(why, 'err', 9000), 900);
+    }
     try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
     const rc = $('limRows');
     if (rc) {
@@ -12859,7 +12877,7 @@ const Manual = {
         <b>4.</b> Use <b>＋ ADD PRICE</b> to stack several orders at different prices (a ladder, up to 8).<br>
         <b>5.</b> Press <b>PLACE</b>. Your open orders appear below with one-tap <b>✕ cancel</b> (or Cancel all).</p>`,
     og14: `<p>The grid bot builds a whole ladder of limit orders in one tap. Open <b>⊞ Grid bot</b> and choose how it's spaced: <b>Steps</b> (set how many rungs and the % spacing) or <b>Range</b> (set a low and a high price and how many rungs to spread between them). Pick a side — <b>Buy</b>, <b>Sell</b>, or <b>Both</b> (Both puts buys below the market and sells above it). Type a <b>total to spread</b> evenly across the rungs, in your token or in XRP. The builder previews the rungs and the XRP reserve they'll lock; tap <b>Generate ladder</b>, tweak any rung (each can be flipped buy/sell), then <b>PLACE</b>. Up to 100 rungs on a seed wallet (with progress and a Stop button); with Xaman each order is approved one at a time. Every resting offer holds ~0.2 XRP reserve, returned when it fills or you cancel.</p>
-        <p><b>Bigger ladders are placed side by side.</b> A ladder of six rungs or more — and any <b>Cancel all</b> — gives each order its own numbered slot on the ledger instead of putting them all into a single queue. In a queue, one order that fails to reach the network takes every order behind it down with it; in its own slot it fails alone and the rest still land. Smaller ladders stay on the quick path, so nothing gets slower. The slots are handed back automatically when the batch finishes, along with the XRP they were holding.</p>`,
+        <p><b>Cancel all gets its own lane.</b> Clearing a whole book of orders gives each cancel its own numbered slot on the ledger instead of putting them into a single queue — in a queue, one cancel that fails to reach the network takes every cancel behind it down with it, and a half-cleared book is the outcome that actually costs you. The slots are handed back automatically when the sweep finishes, along with the XRP they were holding. <b>Placing</b> works the other way round: nothing is set up first, the whole ladder is signed and fired the moment you tap PLACE, and any rung that does not land comes back in the list to fix and retry.</p>`,
     og15: `<p>The <b>Pools</b> tab is for providing liquidity and earning a share of trading fees. It shows the pool reserves, the fee, and your share. You can <b>deposit</b> (two-sided = both assets in the pool ratio, or one-sided = a single asset), <b>withdraw</b> your share, or <b>vote</b> on the pool fee (your vote weight is your share of the pool). Providing liquidity carries its own risks (the value of your deposit can shift as the price moves); deposit only what you understand. Every action is confirmed by you.</p>`,
     og16: `<p>The <b>NFTs</b> tab shows the NFTs your wallet holds, grouped into collections so a large set shows as one card. Filter by Music, Video or Images, open any NFT to play or view it, and use <b>Transfer</b> to send one to a friend.</p>
         <p><b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.</p>
@@ -13159,7 +13177,7 @@ const UI = {
 
         <h4 id="og14">14 · The grid bot</h4>
         <p>The grid bot builds a whole ladder of limit orders in one tap. Open <b>⊞ Grid bot</b> and choose how it's spaced: <b>Steps</b> (set how many rungs and the % spacing) or <b>Range</b> (set a low and a high price and how many rungs to spread between them). Pick a side — <b>Buy</b>, <b>Sell</b>, or <b>Both</b> (Both puts buys below the market and sells above it). Type a <b>total to spread</b> evenly across the rungs, in your token or in XRP. The builder previews the rungs and the XRP reserve they'll lock; tap <b>Generate ladder</b>, tweak any rung (each can be flipped buy/sell), then <b>PLACE</b>. Up to 100 rungs on a seed wallet (with progress and a Stop button); with Xaman each order is approved one at a time. Every resting offer holds ~0.2 XRP reserve, returned when it fills or you cancel.</p>
-        <p><b>Bigger ladders are placed side by side.</b> A ladder of six rungs or more — and any <b>Cancel all</b> — gives each order its own numbered slot on the ledger instead of putting them all into a single queue. In a queue, one order that fails to reach the network takes every order behind it down with it; in its own slot it fails alone and the rest still land. Smaller ladders stay on the quick path, so nothing gets slower. The slots are handed back automatically when the batch finishes, along with the XRP they were holding.</p>
+        <p><b>Cancel all gets its own lane.</b> Clearing a whole book of orders gives each cancel its own numbered slot on the ledger instead of putting them into a single queue — in a queue, one cancel that fails to reach the network takes every cancel behind it down with it, and a half-cleared book is the outcome that actually costs you. The slots are handed back automatically when the sweep finishes, along with the XRP they were holding. <b>Placing</b> works the other way round: nothing is set up first, the whole ladder is signed and fired the moment you tap PLACE, and any rung that does not land comes back in the list to fix and retry.</p>
 
         <h4 id="og15">15 · Liquidity pools (AMM)</h4>
         <p>The <b>Pools</b> tab is for providing liquidity and earning a share of trading fees. It shows the pool reserves, the fee, and your share. You can <b>deposit</b> (two-sided = both assets in the pool ratio, or one-sided = a single asset), <b>withdraw</b> your share, or <b>vote</b> on the pool fee (your vote weight is your share of the pool). Providing liquidity carries its own risks (the value of your deposit can shift as the price moves); deposit only what you understand. Every action is confirmed by you.</p>
@@ -13789,9 +13807,9 @@ Object.assign(I18N.dict.es, {
   "Wallet Scan": "Escaneo de cartera",
   "⧉ Copy NFT ID": "⧉ Copiar ID NFT"
 });
-Object.assign(I18N.dict.fr, {"<b>Bigger ladders are placed side by side.</b> A ladder of six rungs or more — and any <b>Cancel all</b> — gives each order its own numbered slot on the ledger instead of putting them all into a single queue. In a queue, one order that fails to reach the network takes every order behind it down with it; in its own slot it fails alone and the rest still land. Smaller ladders stay on the quick path, so nothing gets slower. The slots are handed back automatically when the batch finishes, along with the XRP they were holding.": "<b>Les grandes échelles sont placées côte à côte.</b> Une échelle de six paliers ou plus — et tout <b>Tout annuler</b> — donne à chaque ordre son propre emplacement numéroté sur le registre au lieu de les mettre tous dans une seule file. Dans une file, un seul ordre qui n'atteint pas le réseau entraîne avec lui tous ceux qui le suivent ; dans son propre emplacement, il échoue seul et les autres passent quand même. Les petites échelles gardent la voie rapide : rien n'est ralenti. Les emplacements sont rendus automatiquement à la fin du lot, avec le XRP qu'ils immobilisaient."});
-Object.assign(I18N.dict.es, {"<b>Bigger ladders are placed side by side.</b> A ladder of six rungs or more — and any <b>Cancel all</b> — gives each order its own numbered slot on the ledger instead of putting them all into a single queue. In a queue, one order that fails to reach the network takes every order behind it down with it; in its own slot it fails alone and the rest still land. Smaller ladders stay on the quick path, so nothing gets slower. The slots are handed back automatically when the batch finishes, along with the XRP they were holding.": "<b>Las escaleras grandes se colocan una junto a otra.</b> Una escalera de seis peldaños o más — y cualquier <b>Cancelar todo</b> — da a cada orden su propia ranura numerada en el ledger en vez de ponerlas todas en una sola cola. En una cola, una sola orden que no llega a la red se lleva por delante a todas las que van detrás; en su propia ranura falla sola y el resto sí entran. Las escaleras pequeñas siguen por la vía rápida, así que nada se vuelve más lento. Las ranuras se devuelven automáticamente al terminar el lote, junto con el XRP que retenían."});
-Object.assign(I18N.dict.ja, {"<b>Bigger ladders are placed side by side.</b> A ladder of six rungs or more — and any <b>Cancel all</b> — gives each order its own numbered slot on the ledger instead of putting them all into a single queue. In a queue, one order that fails to reach the network takes every order behind it down with it; in its own slot it fails alone and the rest still land. Smaller ladders stay on the quick path, so nothing gets slower. The slots are handed back automatically when the batch finishes, along with the XRP they were holding.": "<b>大きなラダーは横並びで発注されます。</b>6段以上のラダー、および<b>すべて取消</b>は、注文をひとつの列に並べるのではなく、各注文にレジャー上の専用スロットを割り当てます。列では、ネットワークに届かなかった注文ひとつが後続すべてを道連れにしますが、専用スロットならそれ単体で失敗し、残りはきちんと成立します。小さなラダーは従来の高速な経路のままなので、遅くなることはありません。スロットはバッチ終了時に、確保していた XRP とともに自動的に返却されます。"});
+Object.assign(I18N.dict.fr, {"<b>Cancel all gets its own lane.</b> Clearing a whole book of orders gives each cancel its own numbered slot on the ledger instead of putting them into a single queue — in a queue, one cancel that fails to reach the network takes every cancel behind it down with it, and a half-cleared book is the outcome that actually costs you. The slots are handed back automatically when the sweep finishes, along with the XRP they were holding. <b>Placing</b> works the other way round: nothing is set up first, the whole ladder is signed and fired the moment you tap PLACE, and any rung that does not land comes back in the list to fix and retry.": "<b>Tout annuler a sa propre voie.</b> Vider tout un carnet d'ordres donne à chaque annulation son propre emplacement numéroté sur le registre au lieu de les mettre dans une seule file — dans une file, une annulation qui n'atteint pas le réseau entraîne avec elle toutes celles qui la suivent, et un carnet à moitié vidé est le résultat qui coûte vraiment cher. Les emplacements sont rendus automatiquement à la fin du balayage, avec le XRP qu'ils immobilisaient. Le <b>placement</b> fonctionne à l'inverse : rien n'est préparé au préalable, toute l'échelle est signée et envoyée dès que vous touchez PLACE, et tout palier qui ne passe pas revient dans la liste pour être corrigé et réessayé."});
+Object.assign(I18N.dict.es, {"<b>Cancel all gets its own lane.</b> Clearing a whole book of orders gives each cancel its own numbered slot on the ledger instead of putting them into a single queue — in a queue, one cancel that fails to reach the network takes every cancel behind it down with it, and a half-cleared book is the outcome that actually costs you. The slots are handed back automatically when the sweep finishes, along with the XRP they were holding. <b>Placing</b> works the other way round: nothing is set up first, the whole ladder is signed and fired the moment you tap PLACE, and any rung that does not land comes back in the list to fix and retry.": "<b>Cancelar todo tiene su propio carril.</b> Vaciar un libro entero de órdenes da a cada cancelación su propia ranura numerada en el ledger en vez de ponerlas en una sola cola — en una cola, una cancelación que no llega a la red se lleva por delante a todas las que van detrás, y un libro medio vaciado es el resultado que de verdad te cuesta. Las ranuras se devuelven automáticamente al terminar el barrido, junto con el XRP que retenían. <b>Colocar</b> funciona al revés: no se prepara nada antes, la escalera entera se firma y se envía en cuanto tocas PLACE, y cualquier peldaño que no entre vuelve a la lista para corregirlo y reintentarlo."});
+Object.assign(I18N.dict.ja, {"<b>Cancel all gets its own lane.</b> Clearing a whole book of orders gives each cancel its own numbered slot on the ledger instead of putting them into a single queue — in a queue, one cancel that fails to reach the network takes every cancel behind it down with it, and a half-cleared book is the outcome that actually costs you. The slots are handed back automatically when the sweep finishes, along with the XRP they were holding. <b>Placing</b> works the other way round: nothing is set up first, the whole ladder is signed and fired the moment you tap PLACE, and any rung that does not land comes back in the list to fix and retry.": "<b>「すべて取消」には専用レーンがあります。</b>板の注文をまとめて取り消すとき、各取消はひとつの列に並ぶのではなくレジャー上の専用スロットを割り当てられます。列では、ネットワークに届かなかった取消ひとつが後続すべてを道連れにしてしまい、板が半分だけ残る状態こそが本当に損をする結果だからです。スロットは掃引の終了時に、確保していた XRP とともに自動的に返却されます。<b>発注</b>は逆で、事前準備は一切なく、PLACE をタップした瞬間にラダー全体が署名・送信されます。通らなかった段はリストに戻るので、直して再試行できます。"});
 Object.assign(I18N.dict.ja, {
   "On-ledger history, Commander. Tap a trader to open Wallet Scan.": "オンレジャー履歴です、Commander。トレーダーをタップするとウォレットスキャンが開きます。",
   "Wallet Scan": "ウォレットスキャン",
