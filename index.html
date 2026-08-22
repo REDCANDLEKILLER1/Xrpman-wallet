@@ -1774,7 +1774,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.57-skyfall';
+const APP_VERSION = 'v2.6.58-grid-tickets';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6149,20 +6149,45 @@ const LocalAdapter = {
     const lastLedger = curLedger ? curLedger + Math.min(60, 12 + Math.ceil(items.length / 5)) : undefined;   // expiry window scales with batch size
     let fee = '15';
     try { const f = await client.request({ command: 'fee' }); const open = Number(f.result && f.result.drops && f.result.drops.open_ledger_fee) || 0, base = Number(f.result && f.result.drops && f.result.drops.base_fee) || 10; fee = String(Math.min(500, Math.max(base, Math.ceil((open || base) * 1.15)))); } catch (e) {}
-    // sign all locally — CONTIGUOUS sequences (a sign failure consumes no sequence, so it can't leave a gap that strands the rest)
+    // ── Tickets vs sequences ────────────────────────────────────────────────────────────────────────
+    // With contiguous sequences the batch is a chain: if the submit for sequence N never reaches the
+    // network, N+1 onward arrive with a gap, sit in the node's queue as terPRE_SEQ waiting for a
+    // transaction that will never come, and all expire together. One dropped submit in the middle of a
+    // ten-rung grid therefore loses every rung after it.
+    // Tickets remove the ordering relationship entirely, so a failure costs exactly one item. The price
+    // is an extra transaction and roughly a ledger of latency while TicketCreate validates — worth it
+    // for a cancel sweep (where latency is irrelevant) and for a big ladder (where there is most to
+    // lose), not worth it for a couple of fast orders. If tickets cannot be obtained for any reason we
+    // fall back to sequences rather than failing the batch.
+    const wantTickets = !!opts.isCancel || items.length >= 6;
+    let tickets = null;
+    if (wantTickets && typeof Skyfall !== 'undefined') {
+      try { tickets = await Skyfall._mkTickets(items.length); DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1]); }
+      catch (e) { tickets = null; DBG.warn('batch: Ticket setup unavailable, using sequences — ' + (e && e.message)); }
+    }
     let n = 0; const batch = []; const failedCtx = [];
     for (const ctx of items) {
       const volumeTrade = _dexVolIsTrade(ctx.tx);
       const baseTx = volumeTrade ? _dexVolWithMemo(ctx.tx) : ctx.tx;
-      const tx = { ...baseTx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
+      const tx = tickets
+        ? { ...baseTx, Account: this.addr, Sequence: 0, TicketSequence: tickets[n], Fee: fee }
+        : { ...baseTx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
       if (lastLedger) tx.LastLedgerSequence = lastLedger;
-      try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, blob: s.tx_blob, volumeTrade }); n++; }
+      try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, ticket: tickets ? tickets[n] : null, blob: s.tx_blob, volumeTrade }); n++; }
       catch (e) { failedCtx.push(ctx); }
     }
     if (!batch.length) return { ok: 0, done: [], failed: failedCtx, stopped: false };
     // fire in Sequence order (no submitAndWait); honor Stop between sends
     let fired = 0;
-    for (const b of batch) { if (stop()) break; try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); } catch (e) {} fired++; }   // no prog() here — the single visible countdown runs during confirmation, so it doesn't count up twice
+    if (tickets) {
+      // No ordering relationship, so these go out together rather than one after another, and a submit
+      // that fails takes nothing else down with it.
+      const send = []; for (const b of batch) { if (stop()) break; send.push(b); }
+      await Promise.all(send.map(async b => { try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); } catch (e) {} }));
+      fired = send.length;
+    } else {
+      for (const b of batch) { if (stop()) break; try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); } catch (e) {} fired++; }   // no prog() here — the single visible countdown runs during confirmation, so it doesn't count up twice
+    }
     const firedBatch = batch.slice(0, fired);
     const unfired = batch.slice(fired).map(b => b.ctx);   // Stop cut the batch short — these never went out
     // confirm against the VALIDATED ledger (definitive — no re-submitting)
@@ -6194,6 +6219,14 @@ const LocalAdapter = {
         if (cur && lastLedger && cur > lastLedger + 1) { for (const b of pend.values()) failedCtx.push(b.ctx); pend.clear(); }   // window passed → never applied
       }
       for (const b of pend.values()) failedCtx.push(b.ctx);
+    }
+    // Any Ticket still on the ledger belongs to a transaction that never applied — Stop cut the batch
+    // short, a submit was lost, or the window expired. Release them so the reserve comes straight back
+    // instead of sitting locked until someone notices.
+    if (tickets) {
+      try { const left = await Skyfall._release(tickets); if (left.length) DBG.warn('batch: ' + left.length + ' Ticket(s) still held — see Balances › Unused Tickets'); }
+      catch (e) { DBG.warn('batch: Ticket release failed — ' + (e && e.message)); }
+      try { Tickets.scan(); } catch (e) {}
     }
     return { ok: done.length, done, failed: failedCtx.concat(unfired), stopped: fired < batch.length };
   }
