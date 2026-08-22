@@ -1775,7 +1775,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.62-cornman-anim';
+const APP_VERSION = 'v2.6.63-ticket-recovery';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6255,7 +6255,7 @@ const LocalAdapter = {
     // short, a submit was lost, or the window expired. Release them so the reserve comes straight back
     // instead of sitting locked until someone notices.
     if (tickets) {
-      try { const left = await Skyfall._release(tickets); if (left.length) DBG.warn('batch: ' + left.length + ' Ticket(s) still held — see Balances › Unused Tickets'); }
+      try { const left = await Skyfall._release(tickets, { afterLedger: lastLedger }); if (left.length) DBG.warn('batch: ' + left.length + ' Ticket(s) still held — see Balances › Unused Tickets'); }
       catch (e) { DBG.warn('batch: Ticket release failed — ' + (e && e.message)); }
       try { Tickets.scan(); } catch (e) {}
     }
@@ -8896,6 +8896,28 @@ const Skyfall = {
     catch (e) { return '20'; }
   },
   async _ledger() { try { const r = await XRPL.req({ command: 'ledger_current' }); return Number(r && r.result && r.result.ledger_current_index) || 0; } catch (e) { return 0; } },
+  // ledger_current is the one being built; for deciding that a transaction can no longer land we need
+  // the last VALIDATED one, which is the only number the network will not take back.
+  async _ledgerV() {
+    try {
+      const r = await XRPL.req({ command: 'ledger', ledger_index: 'validated' });
+      return Number((r && r.result && (r.result.ledger_index || (r.result.ledger && r.result.ledger.ledger_index)))) || 0;
+    } catch (e) { return 0; }
+  },
+  // A Ticket may only be cancelled once the transaction holding it can no longer apply — that is, once
+  // the validated ledger has passed its LastLedgerSequence. Cancel earlier and you are racing your own
+  // payment: sometimes the AccountSet wins and kills a transfer that was about to land. Bounded, because
+  // a stalled node must not hang the sweep; on timeout we still release, since stranded reserve is worse.
+  async _waitLedgerPast(target, maxMs = 45000) {
+    if (!target) return true;
+    const t0 = Date.now();
+    for (;;) {
+      const cur = await this._ledgerV();
+      if (cur && cur > target) return true;
+      if (Date.now() - t0 >= maxMs) return false;
+      await new Promise(r => setTimeout(r, 2500));
+    }
+  },
 
   // Create exactly `count` Tickets, then prove it against validated ledger state rather than trusting the
   // submit response — which can be lost even when the transaction applied.
@@ -8910,20 +8932,39 @@ const Skyfall = {
     } catch (e) { err = e; }
     const after = await this._liveTickets();
     const made = after.filter(t => !beforeSet.has(t)).sort((a, b) => a - b);
-    if (made.length !== count) throw new Error('TicketCreate unresolved — expected ' + count + ', found ' + made.length + (err ? ' (' + err.message + ')' : ''));
+    if (made.length !== count) {
+      // The reserve on a partial TicketCreate is locked just the same. Nothing has used these yet, so
+      // there is no window to wait out — hand it straight back rather than leaving it for the user to
+      // find in Balances later.
+      if (made.length) { try { await this._release(made); } catch (e) {} }
+      throw new Error('TicketCreate unresolved — expected ' + count + ', found ' + made.length + (err ? ' (' + err.message + ')' : ''));
+    }
     return made;
   },
 
   // Cancel unused Tickets by spending them on a no-op AccountSet, handing the reserve back.
-  async _release(tickets) {
+  // opts.afterLedger: the LastLedgerSequence of whatever was using these Tickets. Given it, the sweep
+  // waits until that window has definitively closed before cancelling anything.
+  async _release(tickets, opts = {}) {
     if (!tickets || !tickets.length) return [];
-    const live = new Set(await this._liveTickets());
-    const stuck = tickets.filter(t => live.has(Number(t)));
-    for (const t of stuck) {
-      try { await Wallet.signAndSubmit({ TransactionType: 'AccountSet', Account: Wallet.addr, Sequence: 0, TicketSequence: Number(t) }, { cid: Xaman.newCid('trel'), label: 'Release Ticket ' + t, noVerify: true }); } catch (e) {}
+    if (opts.afterLedger) {
+      const clear = await this._waitLedgerPast(Number(opts.afterLedger));
+      if (!clear) DBG.warn('Tickets: ledger did not pass ' + opts.afterLedger + ' in time — releasing anyway');
+    }
+    // Two passes. A release can itself be lost to a dropped socket or a fee that went stale, and a
+    // single attempt leaves the reserve locked with nothing to retry it.
+    let pending = tickets.map(Number);
+    for (let pass = 1; pass <= 2; pass++) {
+      const live = new Set(await this._liveTickets());
+      pending = pending.filter(t => live.has(t));
+      if (!pending.length) return [];
+      if (pass > 1) DBG.info('Tickets: retrying release of ' + pending.length + ' Ticket(s)');
+      for (const t of pending) {
+        try { await Wallet.signAndSubmit({ TransactionType: 'AccountSet', Account: Wallet.addr, Sequence: 0, TicketSequence: t }, { cid: Xaman.newCid('trel'), label: 'Release Ticket ' + t, noVerify: true }); } catch (e) {}
+      }
     }
     const still = new Set(await this._liveTickets());
-    return stuck.filter(t => still.has(Number(t)));
+    return pending.filter(t => still.has(t));
   },
 
   // ── 4. The run ────────────────────────────────────────────────────────────────────────────────────
@@ -8955,7 +8996,7 @@ const Skyfall = {
     const list = this.eligible();
     this._run = { started: Date.now(), token: tok, per, total: list.length, sent: 0, ok: 0, failed: 0, incomplete: true, results: [], active: [], targets: list.map(r => r.to) };
     this.save();
-    let cursor = 0, waveNo = 0, waveTickets = [];
+    let cursor = 0, waveNo = 0, waveTickets = [], waveLls = 0;
     try {
       while (cursor < list.length && !this._abort) {
         waveNo++;
@@ -8963,6 +9004,7 @@ const Skyfall = {
         this._msg('Wave ' + waveNo + ' · creating ' + n + ' Tickets…');
         waveTickets = await this._mkTickets(n);
         const fee = await this._fee(), lls = (await this._ledger()) + 20;
+        waveLls = lls;   // the finally block needs it to know when this wave's Tickets are safe to cancel
         const client = await XRPL.get();
         const items = [];
         for (let j = 0; j < n; j++) {
@@ -8987,7 +9029,7 @@ const Skyfall = {
         }));
         rows.forEach(r => { this._run.results.push(r); this._run.sent++; r.ok ? this._run.ok++ : this._run.failed++; });
 
-        const leftover = await this._release(waveTickets);
+        const leftover = await this._release(waveTickets, { afterLedger: waveLls });
         waveTickets = [];
         if (leftover.length) { this._run.active = leftover.map(t => ({ ticket: t })); this.save(); throw new Error(leftover.length + ' Ticket(s) could not be released — stopping rather than creating more.'); }
         this._run.active = []; cursor += n; this.save();
@@ -8999,7 +9041,7 @@ const Skyfall = {
     } finally {
       // The standalone tool only released tickets at the end of a successful wave, so a crash or an abort
       // mid-wave stranded them and their reserve until someone resumed that exact run. Release here too.
-      try { if (waveTickets.length) await this._release(waveTickets); } catch (e) {}
+      try { if (waveTickets.length) await this._release(waveTickets, { afterLedger: waveLls }); } catch (e) {}
       this.save(); this._busy = false; this.renderSummary();
       try { Wallet.refresh(); Tickets.scan(); } catch (e) {}
     }
@@ -9022,7 +9064,11 @@ const Skyfall = {
       }
       const paid = new Set(r.results.filter(x => x.ok).map(x => x.to));
       const owed = (r.targets || []).filter(t => !paid.has(t));
-      try { await this._release((r.active || []).map(a => a.ticket).filter(Boolean)); } catch (e) {}
+      try {
+        const act = r.active || [];
+        const maxLls = act.reduce((m, a) => Math.max(m, Number(a.lls) || 0), 0);
+        await this._release(act.map(a => a.ticket).filter(Boolean), { afterLedger: maxLls });
+      } catch (e) {}
       r.active = []; this._run = r; this.save();
       this._tok = r.token; this._rows = owed.map(to => ({ to, held: 0, flag: 'OK', status: 'pending' }));
       const amt = $('skyfallAmt'); if (amt) amt.value = r.per;
