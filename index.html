@@ -1775,7 +1775,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.64-skyfall-menu';
+const APP_VERSION = 'v2.6.65-batch-prep';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6168,15 +6168,26 @@ const LocalAdapter = {
     const stop = () => { try { return !!(opts.stop && opts.stop()); } catch (e) { return false; } };
     const prog = d => { try { opts.onProgress && opts.onProgress(d, items.length); } catch (e) {} };
     const sleep = ms => new Promise(r => setTimeout(r, ms));
-    let client, baseSeq, curLedger;
+    const _t0 = Date.now();
+    let client, baseSeq, curLedger, fee = '15';
     try {
       client = await XRPL.get();
-      const ai = await client.request({ command: 'account_info', account: this.addr, ledger_index: 'current' });
+      // account_info and fee have nothing to do with each other, but they were asked for one after the
+      // other — two full round trips to a public node stacked end to end before the first order could
+      // even be signed. They now go out together, so the wait is one round trip rather than two. The fee
+      // is allowed to fail on its own without taking the batch down; the default covers it.
+      const [ai, f] = await Promise.all([
+        client.request({ command: 'account_info', account: this.addr, ledger_index: 'current' }),
+        client.request({ command: 'fee' }).catch(() => null)
+      ]);
       baseSeq = ai.result.account_data.Sequence; curLedger = ai.result.ledger_current_index || 0;
+      if (f) {
+        const open = Number(f.result && f.result.drops && f.result.drops.open_ledger_fee) || 0, base = Number(f.result && f.result.drops && f.result.drops.base_fee) || 10;
+        fee = String(Math.min(500, Math.max(base, Math.ceil((open || base) * 1.15))));
+      }
     } catch (e) { DBG.warn('batch: account_info failed, falling back to serial — ' + (e.message || e)); return null; }
+    const _tNet = Date.now() - _t0;
     const lastLedger = curLedger ? curLedger + Math.min(60, 12 + Math.ceil(items.length / 5)) : undefined;   // expiry window scales with batch size
-    let fee = '15';
-    try { const f = await client.request({ command: 'fee' }); const open = Number(f.result && f.result.drops && f.result.drops.open_ledger_fee) || 0, base = Number(f.result && f.result.drops && f.result.drops.base_fee) || 10; fee = String(Math.min(500, Math.max(base, Math.ceil((open || base) * 1.15)))); } catch (e) {}
     // ── Tickets vs sequences ────────────────────────────────────────────────────────────────────────
     // With contiguous sequences the batch is a chain: if the submit for sequence N never reaches the
     // network, N+1 onward arrive with a gap, sit in the node's queue as terPRE_SEQ waiting for a
@@ -6193,7 +6204,7 @@ const LocalAdapter = {
     const wantTickets = !!opts.isCancel;
     let tickets = null;
     if (wantTickets && typeof Skyfall !== 'undefined') {
-      try { tickets = await Skyfall._mkTickets(items.length); DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1]); }
+      try { tickets = await Skyfall._mkTickets(items.length); DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1] + ' (+' + (Date.now() - _t0 - _tNet) + 'ms)'); }
       catch (e) { tickets = null; DBG.warn('batch: Ticket setup unavailable, using sequences — ' + (e && e.message)); }
     }
     let n = 0; const batch = []; const failedCtx = [];
@@ -6207,6 +6218,7 @@ const LocalAdapter = {
       try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, ticket: tickets ? tickets[n] : null, blob: s.tx_blob, volumeTrade }); n++; }
       catch (e) { failedCtx.push(ctx); }
     }
+    DBG.info('batch: prep ' + (Date.now() - _t0) + 'ms for ' + batch.length + ' ' + (tickets ? 'ticketed' : 'sequenced') + ' order(s) — ' + _tNet + 'ms fetching, ' + (Date.now() - _t0 - _tNet) + 'ms signing');
     if (!batch.length) return { ok: 0, done: [], failed: failedCtx, stopped: false };
     // fire in Sequence order (no submitAndWait); honor Stop between sends
     let fired = 0;
