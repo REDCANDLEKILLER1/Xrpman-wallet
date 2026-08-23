@@ -1775,7 +1775,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.65-batch-prep';
+const APP_VERSION = 'v2.6.66-prep-buckets';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6202,10 +6202,11 @@ const LocalAdapter = {
     // retry. Cancel sweeps still use tickets, because there nobody is watching a clock and losing half
     // a sweep is the outcome that actually hurts.
     const wantTickets = !!opts.isCancel;
-    let tickets = null;
+    let tickets = null, _tTicket = 0;
     if (wantTickets && typeof Skyfall !== 'undefined') {
-      try { tickets = await Skyfall._mkTickets(items.length); DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1] + ' (+' + (Date.now() - _t0 - _tNet) + 'ms)'); }
-      catch (e) { tickets = null; DBG.warn('batch: Ticket setup unavailable, using sequences — ' + (e && e.message)); }
+      const _tk0 = Date.now();
+      try { tickets = await Skyfall._mkTickets(items.length); _tTicket = Date.now() - _tk0; DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1] + ' (+' + _tTicket + 'ms)'); }
+      catch (e) { _tTicket = Date.now() - _tk0; tickets = null; DBG.warn('batch: Ticket setup unavailable, using sequences — ' + (e && e.message)); }
     }
     let n = 0; const batch = []; const failedCtx = [];
     for (const ctx of items) {
@@ -6218,7 +6219,7 @@ const LocalAdapter = {
       try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, ticket: tickets ? tickets[n] : null, blob: s.tx_blob, volumeTrade }); n++; }
       catch (e) { failedCtx.push(ctx); }
     }
-    DBG.info('batch: prep ' + (Date.now() - _t0) + 'ms for ' + batch.length + ' ' + (tickets ? 'ticketed' : 'sequenced') + ' order(s) — ' + _tNet + 'ms fetching, ' + (Date.now() - _t0 - _tNet) + 'ms signing');
+    DBG.info('batch: prep ' + (Date.now() - _t0) + 'ms for ' + batch.length + ' ' + (tickets ? 'ticketed' : 'sequenced') + ' order(s) — ' + _tNet + 'ms fetching' + (_tTicket ? ', ' + _tTicket + 'ms Tickets' : '') + ', ' + (Date.now() - _t0 - _tNet - _tTicket) + 'ms signing');
     if (!batch.length) return { ok: 0, done: [], failed: failedCtx, stopped: false };
     // fire in Sequence order (no submitAndWait); honor Stop between sends
     let fired = 0;
