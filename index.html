@@ -1775,7 +1775,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.66-prep-buckets';
+const APP_VERSION = 'v2.6.67-skyfall-unstick';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -8897,8 +8897,11 @@ const Skyfall = {
   eligible() { return this._rows.filter(r => r.flag === 'OK'); },
   renderSummary() {
     const n = this.eligible().length, tot = this._rows.length;
+    const checked = this._rows.filter(r => r.flag !== null).length;
     const per = Number(($('skyfallAmt') || {}).value) || 0;
-    this._set('skyfallCount', tot ? (n + ' of ' + tot + ' eligible') : '—');
+    // Straight after a snapshot nothing has a flag yet, so "0 of 646 eligible" was technically true and
+    // completely misleading — it reads as a failed search rather than a step not taken. Say which it is.
+    this._set('skyfallCount', !tot ? '—' : (checked ? (n + ' of ' + tot + ' eligible') : (tot + ' found · run the safety check')));
     this._set('skyfallTotal', (n && per) ? (fmt(n * per, 6) + ' ' + (this._tok ? this._tok.sym : '')) : '—');
     const b = $('skyfallGo'); if (b) b.disabled = !(n && per > 0) || this._busy;
   },
@@ -8933,7 +8936,10 @@ const Skyfall = {
   // the validated ledger has passed its LastLedgerSequence. Cancel earlier and you are racing your own
   // payment: sometimes the AccountSet wins and kills a transfer that was about to land. Bounded, because
   // a stalled node must not hang the sweep; on timeout we still release, since stranded reserve is worse.
-  async _waitLedgerPast(target, maxMs = 45000) {
+  // The default has to outlast the windows actually in use: an airdrop wave sets LastLedgerSequence 20
+  // ledgers out, which at roughly four seconds a ledger is about eighty. The old 45s bound was shorter
+  // than that, so it could never succeed — it just burned the full bound and warned, every single wave.
+  async _waitLedgerPast(target, maxMs = 150000) {
     if (!target) return true;
     const t0 = Date.now();
     for (;;) {
@@ -8972,13 +8978,19 @@ const Skyfall = {
   // waits until that window has definitively closed before cancelling anything.
   async _release(tickets, opts = {}) {
     if (!tickets || !tickets.length) return [];
+    // Establish there is anything to cancel BEFORE waiting for anything. A wave that delivered consumed
+    // every Ticket it created, which is the normal outcome — and waiting out a ledger window in order to
+    // cancel Tickets that no longer exist is pure dead time with the screen apparently frozen.
+    let pending = tickets.map(Number);
+    const live0 = new Set(await this._liveTickets());
+    pending = pending.filter(t => live0.has(t));
+    if (!pending.length) return [];                       // nothing left to cancel
     if (opts.afterLedger) {
       const clear = await this._waitLedgerPast(Number(opts.afterLedger));
       if (!clear) DBG.warn('Tickets: ledger did not pass ' + opts.afterLedger + ' in time — releasing anyway');
     }
     // Two passes. A release can itself be lost to a dropped socket or a fee that went stale, and a
     // single attempt leaves the reserve locked with nothing to retry it.
-    let pending = tickets.map(Number);
     for (let pass = 1; pass <= 2; pass++) {
       const live = new Set(await this._liveTickets());
       pending = pending.filter(t => live.has(t));
@@ -9028,6 +9040,7 @@ const Skyfall = {
         const n = Math.min(this.WINDOW, list.length - cursor);
         this._msg('Wave ' + waveNo + ' · creating ' + n + ' Tickets…');
         waveTickets = await this._mkTickets(n);
+        try { DBG.info('skyfall wave ' + waveNo + ': ' + waveTickets.length + ' Ticket(s) ' + waveTickets[0] + '…' + waveTickets[waveTickets.length - 1]); } catch (e) {}
         const fee = await this._fee(), lls = (await this._ledger()) + 20;
         waveLls = lls;   // the finally block needs it to know when this wave's Tickets are safe to cancel
         const client = await XRPL.get();
@@ -9054,7 +9067,10 @@ const Skyfall = {
         }));
         rows.forEach(r => { this._run.results.push(r); this._run.sent++; r.ok ? this._run.ok++ : this._run.failed++; });
 
-        const leftover = await this._release(waveTickets, { afterLedger: waveLls });
+        // submitAndWait already waited for each payment to reach a final state, so the window only
+        // matters for one that never resolved — otherwise we know the outcome and can sweep immediately.
+        const unresolved = rows.some(r => r.code === 'unresolved');
+        const leftover = await this._release(waveTickets, unresolved ? { afterLedger: waveLls } : {});
         waveTickets = [];
         if (leftover.length) { this._run.active = leftover.map(t => ({ ticket: t })); this.save(); throw new Error(leftover.length + ' Ticket(s) could not be released — stopping rather than creating more.'); }
         this._run.active = []; cursor += n; this.save();
