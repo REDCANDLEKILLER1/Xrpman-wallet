@@ -1784,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.73-ledger-window';
+const APP_VERSION = 'v2.6.74-sweep-visible';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -9124,7 +9124,9 @@ const Skyfall = {
     const live0 = new Set(await this._liveTickets());
     pending = pending.filter(t => live0.has(t));
     if (!pending.length) return [];                       // nothing left to cancel
+    const note = typeof opts.onProgress === 'function' ? opts.onProgress : null;
     if (opts.afterLedger) {
+      if (note) note(0, pending.length, 'waiting');
       const clear = await this._waitLedgerPast(Number(opts.afterLedger));
       if (!clear) DBG.warn('Tickets: ledger did not pass ' + opts.afterLedger + ' in time — releasing anyway');
     }
@@ -9135,9 +9137,21 @@ const Skyfall = {
       pending = pending.filter(t => live.has(t));
       if (!pending.length) return [];
       if (pass > 1) DBG.info('Tickets: retrying release of ' + pending.length + ' Ticket(s)');
-      for (const t of pending) {
-        try { await Wallet.signAndSubmit({ TransactionType: 'AccountSet', Account: Wallet.addr, Sequence: 0, TicketSequence: t }, { cid: Xaman.newCid('trel'), label: 'Release Ticket ' + t, noVerify: true }); } catch (e) {}
-      }
+      // Each release stands on its own Ticket, so they have no ordering relationship and were being
+      // sent one at a time for no reason — a 25-Ticket sweep took over a minute of apparent hang.
+      // A small pool rather than all at once: every signAndSubmit autofills, and the public nodes
+      // rate-limit under a burst, which is what stranded the reserve in the first place.
+      const total = pending.length; let done = 0;
+      if (note) note(0, total, 'releasing');
+      const queue = pending.slice();
+      const worker = async () => {
+        for (;;) {
+          const t = queue.shift(); if (t === undefined) return;
+          try { await Wallet.signAndSubmit({ TransactionType: 'AccountSet', Account: Wallet.addr, Sequence: 0, TicketSequence: t }, { cid: Xaman.newCid('trel'), label: 'Release Ticket ' + t, noVerify: true }); } catch (e) {}
+          done++; if (note) note(done, total, 'releasing');
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(6, total) }, worker));
     }
     const still = new Set(await this._liveTickets());
     return pending.filter(t => still.has(t));
@@ -9183,6 +9197,11 @@ const Skyfall = {
     // Closing the tab mid-run would strand Tickets and leave recipients half-paid; make it deliberate.
     this._holdTab = e => { e.preventDefault(); e.returnValue = ''; };
     try { window.addEventListener('beforeunload', this._holdTab); } catch (e) {}
+    // The sweep runs while the screen still reads "sending payments", which is exactly when it looks
+    // stuck — a tester asked how to cancel Tickets manually while the app was already doing it.
+    const relNote = (d, tot, phase) => this._msg(phase === 'waiting'
+      ? t('Returning reserve — waiting for the ledger window to close…')
+      : t('Returning reserve on {n} Ticket(s)… {d}/{n}').replace(/\{n\}/g, tot).replace('{d}', d));
     let cursor = 0, waveNo = 0, waveTickets = [], waveLls = 0;
     try {
       while (cursor < list.length && !this._abort) {
@@ -9231,7 +9250,7 @@ const Skyfall = {
         // submitAndWait already waited for each payment to reach a final state, so the window only
         // matters for one that never resolved — otherwise we know the outcome and can sweep immediately.
         const unresolved = rows.some(r => r.code === 'unresolved');
-        const leftover = await this._release(waveTickets, unresolved ? { afterLedger: waveLls } : {});
+        const leftover = await this._release(waveTickets, unresolved ? { afterLedger: waveLls, onProgress: relNote } : { onProgress: relNote });
         waveTickets = [];
         if (leftover.length) { this._run.active = leftover.map(t => ({ ticket: t })); this.save(); throw new Error(leftover.length + ' Ticket(s) could not be released — stopping rather than creating more.'); }
         this._run.active = []; cursor += n; this.save();
@@ -9244,7 +9263,7 @@ const Skyfall = {
     } finally {
       // The standalone tool only released tickets at the end of a successful wave, so a crash or an abort
       // mid-wave stranded them and their reserve until someone resumed that exact run. Release here too.
-      try { if (waveTickets.length) await this._release(waveTickets, { afterLedger: waveLls }); } catch (e) {}
+      try { if (waveTickets.length) await this._release(waveTickets, { afterLedger: waveLls, onProgress: relNote }); } catch (e) {}
       try { window.removeEventListener('beforeunload', this._holdTab); } catch (e) {}
       this.save(); this._busy = false; this.renderSummary();
       try { Wallet.refresh(); Tickets.scan(); } catch (e) {}
@@ -14080,6 +14099,9 @@ Object.assign(I18N.dict.ja, {"<b>A message on every payment.</b> You can add a s
 Object.assign(I18N.dict.fr, {"Choose a token…": "Choisissez un jeton…", "No tokens held": "Aucun jeton détenu"});
 Object.assign(I18N.dict.es, {"Choose a token…": "Elige un token…", "No tokens held": "No tienes tokens"});
 Object.assign(I18N.dict.ja, {"Choose a token…": "トークンを選択…", "No tokens held": "保有トークンなし"});
+Object.assign(I18N.dict.fr, {"Returning reserve — waiting for the ledger window to close…": "Restitution de la réserve — attente de la fermeture de la fenêtre du registre…", "Returning reserve on {n} Ticket(s)… {d}/{n}": "Restitution de la réserve sur {n} ticket(s)… {d}/{n}"});
+Object.assign(I18N.dict.es, {"Returning reserve — waiting for the ledger window to close…": "Devolviendo la reserva — esperando a que se cierre la ventana del ledger…", "Returning reserve on {n} Ticket(s)… {d}/{n}": "Devolviendo la reserva de {n} ticket(s)… {d}/{n}"});
+Object.assign(I18N.dict.ja, {"Returning reserve — waiting for the ledger window to close…": "準備金を返却中 — レジャーのウィンドウが閉じるのを待っています…", "Returning reserve on {n} Ticket(s)… {d}/{n}": "{n} 件のチケットの準備金を返却中… {d}/{n}"});
 Object.assign(I18N.dict.ja, {
   "On-ledger history, Commander. Tap a trader to open Wallet Scan.": "オンレジャー履歴です、Commander。トレーダーをタップするとウォレットスキャンが開きます。",
   "Wallet Scan": "ウォレットスキャン",
