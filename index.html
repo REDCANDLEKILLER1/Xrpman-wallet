@@ -632,7 +632,10 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-guard.bad b{color:#fff}
 .lim-cancelbtn{margin-left:8px;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:6px;padding:2px 9px;font-size:.85em;cursor:pointer}
 #limRows{max-height:46vh;overflow-y:auto}
-.lim-blocker{position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:24px}
+/* z-index 10200: an in-flight real-money operation outranks every ordinary control, including the
+   first-run language gate (10100), the boot container (10000) and the splash (9999). Neither blocker can
+   coexist with boot or first-run, so nothing legitimate is ever covered by this. */
+.lim-blocker{position:fixed;inset:0;z-index:10200;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:24px}
 .lim-blk-card{background:var(--bg2);border:1px solid var(--neon);border-radius:16px;padding:26px 22px;max-width:320px;width:100%;text-align:center;box-shadow:0 0 34px var(--neon-glow)}
 .lim-blk-msg{margin-top:16px;font-size:.84em;color:var(--text-bright);line-height:1.6}
 .sky-blk-count{margin-top:9px;font-family:'Orbitron',sans-serif;font-size:.72em;letter-spacing:1px;color:var(--neon)}
@@ -1781,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.69-airdrop-progress';
+const APP_VERSION = 'v2.6.70-blocker-ztop';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
