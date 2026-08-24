@@ -1784,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.71-token-drift';
+const APP_VERSION = 'v2.6.72-token-list';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -8875,9 +8875,25 @@ const Skyfall = {
   renderTokens() {
     const sel = $('skyfallToken'); if (!sel || sel.dataset.filled === Wallet.addr) return;
     const held = (Wallet._lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
-    sel.innerHTML = held.length
-      ? held.map(l => '<option value="' + l.currency + '|' + l.account + '">' + curDisplay(l.currency) + ' · ' + fmt(Number(l.balance), 4) + '</option>').join('')
-      : '<option value="">No tokens held</option>';
+    if (!held.length) {
+      // Do NOT stamp as filled: balances may simply not have arrived yet, and stamping here left the
+      // dropdown permanently empty for anyone who opened Skyfall before the wallet finished loading.
+      sel.innerHTML = '<option value="">' + t('No tokens held') + '</option>';
+      return;
+    }
+    // The ledger returns trustlines in creation order, which is arbitrary, and the list was rendered in
+    // exactly that order — so whichever token happened to be first was preselected in a bulk-send tool.
+    // On the tester's wallet that was RLUSD, i.e. real dollars sitting one tap from Send to all.
+    // Sorted by symbol so the list is predictable, and nothing is preselected at all: the first entry is
+    // a placeholder with no value, so a token has to be chosen deliberately before anything can run.
+    const rows = held.slice().sort((a, b) =>
+      curDisplay(a.currency).localeCompare(curDisplay(b.currency), undefined, { sensitivity: 'base' }));
+    sel.innerHTML = '<option value="">' + t('Choose a token…') + '</option>' + rows.map(l => {
+      const bal = Number(l.balance);
+      let shown = fmt(bal, bal >= 1 ? 4 : 8);
+      if (bal > 0 && Number(String(shown).replace(/,/g, '')) === 0) shown = '~0';   // dust must not read as nothing
+      return '<option value="' + l.currency + '|' + l.account + '">' + curDisplay(l.currency) + ' · ' + shown + '</option>';
+    }).join('');
     sel.dataset.filled = Wallet.addr;
   },
   _pick() {
@@ -14034,6 +14050,9 @@ Object.assign(I18N.dict.ja, {"<b>What it is.</b> Skyfall sends one of your token
 Object.assign(I18N.dict.fr, {"<b>A message on every payment.</b> You can add a short note that rides along with each payment as an XRPL memo, so recipients see who sent it and why instead of an unexplained token arriving from a stranger. It is written to the public ledger and cannot be edited or taken back afterwards, so keep it short and never put anything private in it. A memo is not a destination tag: wallets flagged as guarded still need a tag specific to each recipient, so the safety check keeps leaving them out.": "<b>Un message sur chaque paiement.</b> Vous pouvez ajouter une courte note qui accompagne chaque paiement sous forme de mémo XRPL, afin que les destinataires voient qui envoie et pourquoi, au lieu de recevoir un jeton inexpliqué d'un inconnu. Elle est inscrite sur le registre public et ne peut plus être modifiée ni retirée : gardez-la courte et n'y mettez jamais rien de confidentiel. Un mémo n'est pas une étiquette de destination : les portefeuilles signalés comme protégés ont toujours besoin d'une étiquette propre à chaque destinataire, et la vérification de sécurité continue donc de les écarter.", "Message on each payment (optional)": "Message sur chaque paiement (facultatif)", "Message": "Message"});
 Object.assign(I18N.dict.es, {"<b>A message on every payment.</b> You can add a short note that rides along with each payment as an XRPL memo, so recipients see who sent it and why instead of an unexplained token arriving from a stranger. It is written to the public ledger and cannot be edited or taken back afterwards, so keep it short and never put anything private in it. A memo is not a destination tag: wallets flagged as guarded still need a tag specific to each recipient, so the safety check keeps leaving them out.": "<b>Un mensaje en cada pago.</b> Puedes añadir una nota breve que viaja con cada pago como un memo de XRPL, para que quien lo recibe vea quién lo envía y por qué, en lugar de un token inexplicable llegando de un desconocido. Queda escrita en el ledger público y después no se puede editar ni retirar, así que hazla corta y no pongas nunca nada privado. Un memo no es una etiqueta de destino: las billeteras marcadas como protegidas siguen necesitando una etiqueta propia de cada destinatario, así que la comprobación de seguridad las sigue dejando fuera.", "Message on each payment (optional)": "Mensaje en cada pago (opcional)", "Message": "Mensaje"});
 Object.assign(I18N.dict.ja, {"<b>A message on every payment.</b> You can add a short note that rides along with each payment as an XRPL memo, so recipients see who sent it and why instead of an unexplained token arriving from a stranger. It is written to the public ledger and cannot be edited or taken back afterwards, so keep it short and never put anything private in it. A memo is not a destination tag: wallets flagged as guarded still need a tag specific to each recipient, so the safety check keeps leaving them out.": "<b>各送金にメッセージを添える。</b>短いメモを XRPL のメモ欄として各送金に添付できます。受け取った人は、見知らぬ相手から理由の分からないトークンが届いたと感じる代わりに、誰が何のために送ったのかを確認できます。内容は公開レジャーに記録され、後から編集も取り消しもできません。短くまとめ、私的な情報は決して入れないでください。なお、メモは宛先タグではありません。「保護」と判定されたウォレットには受取先ごとに固有のタグが必要なため、安全チェックは引き続きそれらを除外します。", "Message on each payment (optional)": "各送金へのメッセージ（任意）", "Message": "メッセージ"});
+Object.assign(I18N.dict.fr, {"Choose a token…": "Choisissez un jeton…", "No tokens held": "Aucun jeton détenu"});
+Object.assign(I18N.dict.es, {"Choose a token…": "Elige un token…", "No tokens held": "No tienes tokens"});
+Object.assign(I18N.dict.ja, {"Choose a token…": "トークンを選択…", "No tokens held": "保有トークンなし"});
 Object.assign(I18N.dict.ja, {
   "On-ledger history, Commander. Tap a trader to open Wallet Scan.": "オンレジャー履歴です、Commander。トレーダーをタップするとウォレットスキャンが開きます。",
   "Wallet Scan": "ウォレットスキャン",
