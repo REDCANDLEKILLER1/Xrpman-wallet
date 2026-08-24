@@ -635,6 +635,11 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .lim-blocker{position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);padding:24px}
 .lim-blk-card{background:var(--bg2);border:1px solid var(--neon);border-radius:16px;padding:26px 22px;max-width:320px;width:100%;text-align:center;box-shadow:0 0 34px var(--neon-glow)}
 .lim-blk-msg{margin-top:16px;font-size:.84em;color:var(--text-bright);line-height:1.6}
+.sky-blk-count{margin-top:9px;font-family:'Orbitron',sans-serif;font-size:.72em;letter-spacing:1px;color:var(--neon)}
+.sky-blk-why{margin-top:13px;font-size:.73em;color:var(--text-dim);line-height:1.55;text-align:left;max-height:28vh;overflow-y:auto}
+.sky-blk-why b{color:var(--text-bright)}
+.sky-blk-mark{font-size:2.1em;line-height:1;color:var(--neon)}
+.sky-blk-mark.warn{color:var(--yellow)}
 .lim-stopbtn{display:inline-block;margin-top:12px;background:var(--bg3);border:1px solid var(--red);color:#ff8888;border-radius:8px;padding:7px 18px;font-size:.95em;cursor:pointer}
 .lim-stopbtn:active{transform:scale(.96)}
 .lim-row label{font-size:.58em;color:var(--text-dim);letter-spacing:.5px;display:block;margin-bottom:3px;text-transform:uppercase}
@@ -1776,7 +1781,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.68-airdrop-memo';
+const APP_VERSION = 'v2.6.69-airdrop-progress';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -1870,6 +1875,7 @@ const txResultMsg = (code, tx) => {
     tecNO_LINE_INSUF_RESERVE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
     tecNO_PERMISSION: 'The token issuer doesn’t permit this transfer.',
     tecKILLED: 'Order killed — it couldn’t fill at your price/slippage.',
+    tecDST_TAG_NEEDED: 'That wallet requires a destination tag — it is almost certainly an exchange deposit address, and the tag is specific to one account holder. It cannot be paid without one.',
     tecUNFUNDED_OFFER: 'Not enough balance left to fund this order — the earlier rungs of the ladder used it up. Reduce the amount or the number of rungs.',
     tecINSUF_RESERVE_OFFER: 'Not enough XRP for the order reserve — every resting order locks ~0.2 XRP, so a 20-rung ladder needs ~4 XRP free on top of what it spends. Add a little XRP or use fewer rungs.',
     tefPAST_SEQ: 'Out-of-date transaction — refresh and try again.',
@@ -8812,7 +8818,56 @@ const Skyfall = {
     if (r) { r.classList.toggle('hidden', !un); if (un) r.textContent = '↻ Resume ' + (un.sent || 0) + '/' + (un.total || 0) + ' from ' + new Date(un.started).toLocaleString(); }
   },
   toggle() { this._open = !this._open; this.refreshCard(); },
-  _msg(txt, cls) { const e = $('skyfallMsg'); if (e) { e.textContent = txt || ''; e.className = 'note' + (cls ? ' ' + cls : ''); } },
+  // A run takes minutes and moves real money, so it gets a screen of its own rather than a spinner on a
+  // button. Before this the confirm sheet stayed up reading "Signing…" for the whole run while every
+  // progress message rendered on the card BEHIND it, so there was nothing to watch and no way to tell a
+  // working run from a stuck one. The overlay covers the app, so a stray tap cannot navigate away
+  // mid-flight, and it does NOT close itself at the end — the result stays up until it is dismissed.
+  _blocker(show) {
+    let b = document.getElementById('skyBlocker');
+    if (show) {
+      if (!b) { b = document.createElement('div'); b.id = 'skyBlocker'; b.className = 'lim-blocker'; document.body.appendChild(b); }
+      b.innerHTML = '<div class="lim-blk-card"><div class="spinner"></div>'
+        + '<div id="skyBlkMsg" class="lim-blk-msg">' + t('Starting…') + '</div>'
+        + '<div id="skyBlkCount" class="sky-blk-count"></div>'
+        + '<span class="lim-stopbtn" onclick="Skyfall.abort()">' + t('Stop after this wave') + '</span></div>';
+      b.style.display = 'flex';
+    } else if (b) { b.remove(); }
+  },
+  _blkProg() {
+    const c = document.getElementById('skyBlkCount'), r = this._run;
+    if (!c || !r) return;
+    c.textContent = (r.ok || 0) + ' / ' + (r.total || 0) + t(' delivered') + (r.failed ? ' · ' + r.failed + t(' failed') : '');
+  },
+  // Group the ledger's own verdicts so "3 failed" says what actually went wrong.
+  _reasons() {
+    const tally = {};
+    for (const x of ((this._run && this._run.results) || [])) if (!x.ok && x.code) tally[x.code] = (tally[x.code] || 0) + 1;
+    return Object.keys(tally).sort((a, b) => tally[b] - tally[a]).map(c => ({ code: c, n: tally[c] }));
+  },
+  _blkFinish() {
+    const b = document.getElementById('skyBlocker'); if (!b) return;
+    const R = this._run || {}, rs = this._reasons();
+    const why = rs.length
+      ? '<div class="sky-blk-why">' + rs.map(x => '<b>' + x.n + '×</b> ' + (x.code === 'unresolved'
+          ? t('Never confirmed — check the wallet before resending these.')
+          : (typeof txResultMsg === 'function' ? txResultMsg(x.code, Skyfall._TO_OTHER) : x.code))).join('<br>') + '</div>'
+      : '';
+    b.innerHTML = '<div class="lim-blk-card">'
+      + '<div class="sky-blk-mark' + (R.failed ? ' warn' : '') + '">' + (R.failed ? '⚠' : '✓') + '</div>'
+      + '<div class="lim-blk-msg"><b>' + (R.ok || 0) + '</b> ' + t('of') + ' ' + (R.total || 0) + ' ' + t('delivered')
+      + (R.failed ? ' · <b>' + R.failed + '</b> ' + t('failed') : '')
+      + (R.incomplete ? '<br>' + t('Incomplete — reopen Skyfall to resume where it stopped.') : '') + '</div>'
+      + why
+      + '<button class="btn btn-neon" style="margin-top:15px" onclick="Skyfall._blocker(false);Skyfall.refreshCard()">' + t('Done') + '</button>'
+      + ((R.results && R.results.length) ? '<button class="btn btn-ghost" style="margin-top:8px" onclick="Skyfall.exportCsv()">' + t('Export CSV') + '</button>' : '')
+      + '</div>';
+  },
+  _msg(txt, cls) {
+    const e = $('skyfallMsg'); if (e) { e.textContent = txt || ''; e.className = 'note' + (cls ? ' ' + cls : ''); }
+    const b = document.getElementById('skyBlkMsg'); if (b) b.textContent = txt || '';
+    this._blkProg();
+  },
 
   renderTokens() {
     const sel = $('skyfallToken'); if (!sel || sel.dataset.filled === Wallet.addr) return;
@@ -8903,6 +8958,7 @@ const Skyfall = {
   // NOTE: a Memo is NOT a destination tag. Wallets flagged GUARDED need a tag, which is specific to each
   // recipient and cannot be guessed; those stay excluded by the safety check.
   MEMO_MAX: 200,
+  _TO_OTHER: { Account: 'sender', Destination: 'recipient' },   // shape only: marks a result as "paid to someone else"
   _memo() {
     const v = String((($('skyfallMemo') || {}).value) || '').trim();
     return v ? v.slice(0, this.MEMO_MAX) : '';
@@ -9037,7 +9093,7 @@ const Skyfall = {
     ];
     const memo = this._memo();
     if (memo) lines.push(['Message', '“' + memo + '” — public and permanent on the ledger']);
-    Confirm.show('Send ' + tok.sym + ' to ' + list.length + ' wallets', lines, async () => { await this.run(); });
+    Confirm.show('Send ' + tok.sym + ' to ' + list.length + ' wallets', lines, async () => { Confirm.close(); await this.run(); });
   },
 
   async run() {
@@ -9048,6 +9104,10 @@ const Skyfall = {
     const list = this.eligible();
     this._run = { started: Date.now(), token: tok, per, memo, total: list.length, sent: 0, ok: 0, failed: 0, incomplete: true, results: [], active: [], targets: list.map(r => r.to) };
     this.save();
+    this._blocker(true);
+    // Closing the tab mid-run would strand Tickets and leave recipients half-paid; make it deliberate.
+    this._holdTab = e => { e.preventDefault(); e.returnValue = ''; };
+    try { window.addEventListener('beforeunload', this._holdTab); } catch (e) {}
     let cursor = 0, waveNo = 0, waveTickets = [], waveLls = 0;
     try {
       while (cursor < list.length && !this._abort) {
@@ -9082,6 +9142,7 @@ const Skyfall = {
           return { to: it.to, hash: it.hash, ticket: it.ticket, code: code || 'unresolved', ok: code === 'tesSUCCESS' };
         }));
         rows.forEach(r => { this._run.results.push(r); this._run.sent++; r.ok ? this._run.ok++ : this._run.failed++; });
+        this._blkProg();
 
         // submitAndWait already waited for each payment to reach a final state, so the window only
         // matters for one that never resolved — otherwise we know the outcome and can sweep immediately.
@@ -9099,11 +9160,13 @@ const Skyfall = {
       // The standalone tool only released tickets at the end of a successful wave, so a crash or an abort
       // mid-wave stranded them and their reserve until someone resumed that exact run. Release here too.
       try { if (waveTickets.length) await this._release(waveTickets, { afterLedger: waveLls }); } catch (e) {}
+      try { window.removeEventListener('beforeunload', this._holdTab); } catch (e) {}
       this.save(); this._busy = false; this.renderSummary();
       try { Wallet.refresh(); Tickets.scan(); } catch (e) {}
     }
     const R = this._run;
     this._msg('Finished · ' + R.ok + ' delivered, ' + R.failed + ' failed' + (R.incomplete ? ' · incomplete, resumable' : ''), R.failed ? 'work' : 'ok');
+    this._blkFinish();   // stays up until dismissed — the run is over, but the result is the point
     toast(R.ok + ' × ' + fmt(R.per, 6) + ' ' + R.token.sym + ' delivered' + (R.failed ? ' · ' + R.failed + ' failed' : ''), R.failed ? 'work' : 'ok', 7000);
   },
 
