@@ -1784,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.72-token-list';
+const APP_VERSION = 'v2.6.73-ledger-window';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -9045,7 +9045,24 @@ const Skyfall = {
     try { const r = await XRPL.req({ command: 'fee' }); const d = r && r.result && r.result.drops; const v = Number(d && (d.open_ledger_fee || d.median_fee)) || 12; return String(Math.max(15, Math.min(2000, Math.ceil(v * 1.3)))); }
     catch (e) { return '20'; }
   },
-  async _ledger() { try { const r = await XRPL.req({ command: 'ledger_current' }); return Number(r && r.result && r.result.ledger_current_index) || 0; } catch (e) { return 0; } },
+  // Reported from device testing: "create ticket worked, but no airdrop, and it is holding 5 XRP in
+  // reserve". This was the cause. A failed ledger read returned 0, the wave then set
+  // LastLedgerSequence to 0 + 20 = 20 — a ledger from 2012 — and every payment was rejected as
+  // tefMAX_LEDGER before it could apply. A tef rejection consumes no Ticket, so the TicketCreate stood,
+  // nothing was sent, and the reserve stayed locked with no error that named the cause.
+  // There is no safe default for this number. Retry, and if it still cannot be read, stop the wave.
+  async _ledger(strict) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await XRPL.req({ command: 'ledger_current' });
+        const n = Number(r && r.result && r.result.ledger_current_index) || 0;
+        if (n > 0) return n;
+      } catch (e) {}
+      if (attempt < 2) await new Promise(r => setTimeout(r, 900));
+    }
+    if (strict) throw new Error('Could not read the current ledger after 3 tries — nothing was sent. The public nodes are busy; try again shortly.');
+    return 0;
+  },
   // ledger_current is the one being built; for deciding that a transaction can no longer land we need
   // the last VALIDATED one, which is the only number the network will not take back.
   async _ledgerV() {
@@ -9174,7 +9191,10 @@ const Skyfall = {
         this._msg('Wave ' + waveNo + ' · creating ' + n + ' Tickets…');
         waveTickets = await this._mkTickets(n);
         try { DBG.info('skyfall wave ' + waveNo + ': ' + waveTickets.length + ' Ticket(s) ' + waveTickets[0] + '…' + waveTickets[waveTickets.length - 1]); } catch (e) {}
-        const fee = await this._fee(), lls = (await this._ledger()) + 20;
+        const fee = await this._fee(), lls = (await this._ledger(true)) + 20;
+        // Belt and braces: a payment window this far in the past can only be rejected, so refuse to sign
+        // one rather than burning a wave of Tickets discovering that.
+        if (!(lls > 1000000)) throw new Error('Refusing to sign with an implausible ledger window (' + lls + ') — nothing was sent.');
         waveLls = lls;   // the finally block needs it to know when this wave's Tickets are safe to cancel
         const client = await XRPL.get();
         const items = [];
@@ -9184,6 +9204,7 @@ const Skyfall = {
             Amount: { currency: curCode(tok.currency), issuer: tok.issuer, value: tokPrec(per) },
             Sequence: 0, TicketSequence: waveTickets[j], Fee: fee, LastLedgerSequence: lls };
           if (memo) { const m = xrplMemos(memo, 'airdrop'); if (m) tx.Memos = m; }
+          if (!LocalAdapter.wallet) throw new Error('The signing wallet is no longer loaded — nothing was sent. Reconnect the wallet and run again.');
           const signed = LocalAdapter.wallet.sign(tx);
           items.push({ to, ticket: waveTickets[j], hash: signed.hash, blob: signed.tx_blob });
         }
@@ -9192,6 +9213,7 @@ const Skyfall = {
         this._run.active = items.map(i => ({ ticket: i.ticket, to: i.to, hash: i.hash, lls }));
         this.save();
 
+        try { DBG.info('skyfall wave ' + waveNo + ': signed ' + items.length + ' payment(s) of ' + tokPrec(per) + ' ' + tok.sym + ', fee ' + fee + ', window ' + lls); } catch (e) {}
         this._msg('Wave ' + waveNo + ' · sending ' + n + ' payments…');
         const rows = await Promise.all(items.map(async it => {
           let code = null;
@@ -9199,6 +9221,10 @@ const Skyfall = {
           catch (e) { try { code = await Wallet.resultCode(it.hash); } catch (e2) {} }   // never assume a lost response means failure
           return { to: it.to, hash: it.hash, ticket: it.ticket, code: code || 'unresolved', ok: code === 'tesSUCCESS' };
         }));
+        try {
+          const tally = {}; rows.forEach(r => { tally[r.code] = (tally[r.code] || 0) + 1; });
+          DBG.info('skyfall wave ' + waveNo + ': ' + Object.keys(tally).map(k => k + '×' + tally[k]).join(', '));
+        } catch (e) {}
         rows.forEach(r => { this._run.results.push(r); this._run.sent++; r.ok ? this._run.ok++ : this._run.failed++; });
         this._blkProg();
 
@@ -9214,6 +9240,7 @@ const Skyfall = {
       this._run.incomplete = this._abort || cursor < list.length;
     } catch (e) {
       this._run.error = e && e.message; this._msg('Stopped: ' + this._run.error, 'err');
+      try { DBG.error('skyfall stopped in wave ' + waveNo + ': ' + (e && e.message)); } catch (e2) {}
     } finally {
       // The standalone tool only released tickets at the end of a successful wave, so a crash or an abort
       // mid-wave stranded them and their reserve until someone resumed that exact run. Release here too.
