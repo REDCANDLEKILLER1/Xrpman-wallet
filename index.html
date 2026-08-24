@@ -1378,9 +1378,9 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div id="skyfallBody" class="hidden" style="margin-top:10px">
       <button class="btn btn-ghost hidden" id="skyfallResume" style="margin-bottom:10px" onclick="Skyfall.resume()"></button>
       <label class="fl" data-i18n="Token to send">Token to send</label>
-      <select id="skyfallToken" class="pin-field" style="text-align:left" onchange="Skyfall.renderSummary()"></select>
+      <select id="skyfallToken" class="pin-field" style="text-align:left" onchange="Skyfall.onPick()"></select>
       <div style="display:flex;gap:8px;margin-top:8px">
-        <div style="flex:1"><label class="fl" data-i18n="Only holders with at least">Only holders with at least</label><input id="skyfallMin" class="pin-field" type="number" min="0" step="any" placeholder="0" style="text-align:left"></div>
+        <div style="flex:1"><label class="fl" data-i18n="Only holders with at least">Only holders with at least</label><input id="skyfallMin" class="pin-field" type="number" min="0" step="any" placeholder="0" style="text-align:left" oninput="Skyfall.onFilter()"></div>
         <div style="flex:1"><label class="fl" data-i18n="Each one gets">Each one gets</label><input id="skyfallAmt" class="pin-field" type="number" min="0" step="any" placeholder="0.0" style="text-align:left" oninput="Skyfall.renderSummary()"></div>
       </div>
       <div style="margin-top:8px"><label class="fl" data-i18n="Message on each payment (optional)">Message on each payment (optional)</label><input id="skyfallMemo" class="pin-field" type="text" maxlength="200" placeholder="Thanks for holding" style="text-align:left" oninput="Skyfall.renderSummary()"></div>
@@ -1784,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.70-blocker-ztop';
+const APP_VERSION = 'v2.6.71-token-drift';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -8885,6 +8885,41 @@ const Skyfall = {
     const [currency, issuer] = v.split('|');
     return { currency, issuer, sym: curDisplay(currency) };
   },
+  _syncSelect(tok) {
+    const sel = $('skyfallToken'); if (!sel || !tok) return;
+    const want = tok.currency + '|' + tok.issuer;
+    if ([...sel.options].some(o => o.value === want)) sel.value = want;
+  },
+
+  // Changing the token — or the minimum holding — makes the results on screen the answer to a different
+  // question. The rows, the eligibility count and the total were all computed for the OLD selection, so
+  // leaving them up while the dropdown advertises the new one is how you send the wrong asset to the
+  // wrong list. Throw the stale scan away and say so.
+  invalidate(why) {
+    this._rows = []; this._tok = null;
+    this._msg(why, 'work');
+    this.renderSummary();
+  },
+  onPick() {
+    if (this._busy) return;
+    this.invalidate(t('Token changed — run ① Find holders again.'));
+  },
+  onFilter() {
+    if (this._busy) return;
+    if (this._rows.length) this.invalidate(t('Minimum holding changed — run ① Find holders again.'));
+    else this.renderSummary();
+  },
+
+  // The last line of defence before money moves. Whatever route got us here, the holder list must belong
+  // to the token the dropdown currently names — this catches any path that skips invalidate().
+  _tokenDrift() {
+    const now = this._pick(), was = this._tok;
+    if (!now) return t('Pick a token first.');
+    if (!was || !this._rows.length) return t('Run ① Find holders first.');
+    if (now.currency !== was.currency || now.issuer !== was.issuer)
+      return t('The holder list on screen was gathered for {a}, but {b} is selected. Run ① Find holders again.').replace('{a}', was.sym).replace('{b}', now.sym);
+    return null;
+  },
 
   // ── 1. Holder snapshot ────────────────────────────────────────────────────────────────────────────
   // Everyone who trusts the token IS the issuer's trustline list. From the issuer's side a holder's
@@ -9082,6 +9117,8 @@ const Skyfall = {
 
   confirmRun() {
     if (!this.can()) { toast('Load a seed wallet to run a distribution', 'work'); return; }
+    const drift = this._tokenDrift();
+    if (drift) { this._msg(drift, 'err'); toast(drift, 'err', 7000); return; }
     const list = this.eligible(), per = Number(($('skyfallAmt') || {}).value) || 0;
     if (!list.length || per <= 0) return;
     const tok = this._tok, held = Number(Wallet._tokBal || 0);
@@ -9101,6 +9138,8 @@ const Skyfall = {
 
   async run() {
     if (this._busy) return;
+    const drift = this._tokenDrift();
+    if (drift) { this._msg(drift, 'err'); toast(drift, 'err', 7000); return; }   // never spend against a stale list
     this._busy = true; this._abort = false;
     const tok = this._tok, per = Number(($('skyfallAmt') || {}).value) || 0;
     const memo = this._memo();
@@ -9194,6 +9233,7 @@ const Skyfall = {
       } catch (e) {}
       r.active = []; this._run = r; this.save();
       this._tok = r.token; this._rows = owed.map(to => ({ to, held: 0, flag: 'OK', status: 'pending' }));
+      this._syncSelect(r.token);   // the resumed run decides the token, not whatever the dropdown was left on
       const amt = $('skyfallAmt'); if (amt) amt.value = r.per;
     const mm = $('skyfallMemo'); if (mm && r.memo) mm.value = r.memo;   // the rest of the run carries the note it started with
       this._msg(owed.length + ' wallet' + (owed.length === 1 ? '' : 's') + ' still owed. Review, then send.', 'ok');
