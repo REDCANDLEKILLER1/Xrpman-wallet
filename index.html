@@ -298,6 +298,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .nft-card:hover{border-color:var(--neon)}
 .nft-thumb{width:100%;aspect-ratio:1;object-fit:cover;background:var(--bg3);display:block}
 .nft-thumb.ph{display:flex;align-items:center;justify-content:center;font-size:1.6em;color:var(--text-dim)}
+.nft-ph-ic{width:34%;height:34%;max-width:46px;max-height:46px;opacity:.45}
 .nft-meta{padding:6px 8px}
 .nft-meta .nm{color:var(--text-bright);font-size:.74em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nft-meta .sub{color:var(--text-dim);font-size:.64em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1784,7 +1785,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.76-live-gateways';
+const APP_VERSION = 'v2.6.77-nft-placeholder';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -10119,7 +10120,12 @@ const NFT = {
     if (addr && this._scanned !== addr) return;
     this._pendingMeta = 0;
     (this._items || []).forEach(it => { if (!it.type) { it.type = 'image'; it._unresolved = true; if (!it.name) it.name = '#' + (it.serial || ''); } });
-    DBG.info('NFT resolve done · reasons: ' + JSON.stringify(this._tallyC || {}));
+    const tal = this._tallyC || {};
+    DBG.info('NFT resolve done · reasons: ' + JSON.stringify(tal));
+    const blocked = (tal['gateways-failed→img'] || 0) + (tal['fetch-error→img'] || 0);
+    const shown = (this._items || []).filter(x => x.thumb).length;
+    DBG.info('NFT art: ' + shown + ' of ' + (this._items || []).length + ' have an image' + (blocked ? ' · ' + blocked + ' could not reach any IPFS gateway' : ''));
+    if (blocked && blocked >= ((this._items || []).length / 2)) DBG.warn('NFT art: most images are unreachable — every IPFS gateway failed from this device/network, not a problem with the NFTs themselves.');
     if (App.tab === 'nfts') this.renderGrid();
   },
   _scheduleRender() {
@@ -10176,6 +10182,12 @@ const NFT = {
     el.innerHTML = h;
   },
   _icon(t) { return t === 'audio' ? '♪' : t === 'video' ? '▶' : '🖼'; },
+  _iconSvg(t) {
+    const a = 'class="nft-ph-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
+    if (t === 'audio') return '<svg ' + a + '><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>';
+    if (t === 'video') return '<svg ' + a + '><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"/></svg>';
+    return '<svg ' + a + '><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 15.5L16 10.5 5 21"/></svg>';
+  },
   // Extract the IPFS path (CID + subpath) from an ipfs:// URL, a gateway URL, or a bare CID — else null.
   _ipfsPath(u) {
     if (!u) return null;
@@ -10187,7 +10199,7 @@ const NFT = {
   // Render a thumbnail that falls back to the NEXT gateway on error (fixes iOS Safari, where the
   // single default gateway often fails to load) before showing a placeholder.
   _thumbImg(url, type, cls) {
-    if (!url) return `<div class="${cls} ph">${this._icon(type)}</div>`;
+    if (!url) return `<div class="${cls} ph">${this._iconSvg(type)}</div>`;
     const cid = this._ipfsPath(url);
     return `<img class="${cls}" loading="lazy" src="${url}" ${cid ? `data-cid="${this._e(cid)}" data-gw="0"` : ''} onerror="NFT._imgRetry(this,'${type}')">`;
   },
@@ -10196,7 +10208,7 @@ const NFT = {
     if (cid && gw < this.GATEWAYS.length) { img.dataset.gw = String(gw); img.src = this.GATEWAYS[gw] + cid; }
     else this._imgErr(img, t);
   },
-  _imgErr(img, t) { const d = document.createElement('div'); d.className = 'nft-thumb ph'; d.textContent = this._icon(t); try { img.replaceWith(d); } catch {} },
+  _imgErr(img, t) { const d = document.createElement('div'); d.className = 'nft-thumb ph'; d.innerHTML = this._iconSvg(t); try { img.replaceWith(d); } catch {} },
   _collCard(c) {
     return `<div class="nft-card" onclick="NFT.openCollection('${c.key}')">${this._thumbImg(c.thumb, 'image', 'nft-thumb')}<span class="nft-badge">${c.items.length}</span><div class="nft-meta"><div class="nm">${this._e(c.name)}</div><div class="sub">${c.items.length} item${c.items.length > 1 ? 's' : ''}</div></div></div>`;
   },
