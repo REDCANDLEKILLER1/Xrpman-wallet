@@ -1784,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.75-splash-video';
+const APP_VERSION = 'v2.6.76-live-gateways';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -9928,7 +9928,12 @@ const Risk = {
 };
 
 const NFT = {
-  GATEWAYS: ['https://dweb.link/ipfs/', 'https://cloudflare-ipfs.com/ipfs/', 'https://ipfs.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://nftstorage.link/ipfs/'],
+  // Raced against each other in _raceFetch — first OK response wins, losers are aborted. Keep them on
+  // DIFFERENT operators so one provider's outage cannot take the set down, and re-check them
+  // occasionally: cloudflare-ipfs.com sat in this list after it was retired and now answers 502, and
+  // the race hid that completely. flk-ipfs.xyz is also dead. Filebase answers 206 directly rather than
+  // redirecting, which wins races.
+  GATEWAYS: ['https://dweb.link/ipfs/', 'https://ipfs.filebase.io/ipfs/', 'https://ipfs.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://nftstorage.link/ipfs/'],
   // XLS-20 NFToken flags. NOTE what BURNABLE actually means: the OWNER can always burn their own NFT —
   // this flag additionally lets the ISSUER burn it. So it never gates your own Burn button; it is a
   // disclosure that someone else can destroy this one too.
