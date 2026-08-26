@@ -328,7 +328,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 #splash-screen.fade-out{opacity:0;pointer-events:none}
 #boot-container{z-index:10000;display:flex;flex-direction:column;gap:20px;align-items:center}
 /* ── Background video (splash + lock only; gone once you're in the wallet) ── */
-#cornVideo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;z-index:1400;background:#000;pointer-events:none}
+#cornVideo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;z-index:1400;background:#000 url('/icons/xrpman-poster.jpg') center/cover no-repeat;pointer-events:none}
 #cornScrim{position:fixed;inset:0;z-index:1400;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.18) 0%,rgba(0,0,0,.5) 100%)}
 body.cornbg-off #cornVideo,body.cornbg-off #cornScrim{display:none}
 html.sign-return #cornVideo,html.sign-return #cornScrim{display:none!important}
@@ -941,7 +941,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 <body>
 
 <!-- Background loop behind the splash + lock screens (landscape → cover/centered: middle on phone, full on PC). -->
-<video id="cornVideo" autoplay muted loop playsinline preload="auto" aria-hidden="true" src="https://ipfs.filebase.io/ipfs/QmUTCrEJRu4ipiquW5ecwgq94FJusW6r3KiNPjA3TaCscL"></video>
+<video id="cornVideo" autoplay muted loop playsinline preload="auto" poster="/icons/xrpman-poster.jpg" aria-hidden="true" src="/icons/xrpman-splash.mp4"></video>
 <div id="cornScrim" aria-hidden="true"></div>
 
 <!-- FIRST-RUN LANGUAGE GATE — the very first thing a new user sees, above everything. Pick a language and
@@ -1784,7 +1784,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.74-sweep-visible';
+const APP_VERSION = 'v2.6.75-splash-video';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -13848,6 +13848,19 @@ function finishBoot() {
 }
 // Background video shows ONLY while the splash or the lock screen is up; it goes away once you're in the
 // wallet. One source of truth, called after every gate transition.
+// Nothing recorded what the background video was doing, so a flashing splash could only be reported,
+// never traced. These are quiet unless something goes wrong.
+try {
+  const _bv = document.getElementById('cornVideo');
+  if (_bv && typeof DBG !== 'undefined') {
+    ['stalled', 'waiting', 'error', 'emptied', 'abort'].forEach(ev => _bv.addEventListener(ev, () => {
+      try { DBG.warn('splash video: ' + ev + ' · readyState ' + _bv.readyState + ' networkState ' + _bv.networkState); } catch (e) {}
+    }));
+    _bv.addEventListener('playing', () => { try { DBG.info('splash video: playing'); } catch (e) {} });
+    _bv.addEventListener('pause', () => { try { DBG.warn('splash video: paused by the browser'); } catch (e) {} });
+  }
+} catch (e) {}
+
 function syncCornBg() {
   try {
     const s = document.getElementById('splash-screen');
