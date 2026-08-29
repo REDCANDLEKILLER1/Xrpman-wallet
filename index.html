@@ -1785,7 +1785,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.78-nft-keepalive';
+const APP_VERSION = 'v2.6.79-nft-audio';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -10256,11 +10256,30 @@ const NFT = {
   onSearch(v) { this.q = (v || '').trim(); this.page = 0; clearTimeout(this._st); this._st = setTimeout(() => this.renderGrid(), 200); },
   openCollection(key) { this.openColl = key; this.page = 0; this.renderGrid(); window.scrollTo(0, 0); },
   closeCollection() { this.openColl = null; this.page = 0; this.renderGrid(); },
+  // NOTE: a media element ignores its <source> children if it also carries a src attribute, so these
+  // elements must be built WITHOUT one.
+  _mediaSources(url) {
+    if (!url) return '';
+    const cid = this._ipfsPath(url);
+    const list = cid ? this.GATEWAYS.map(g => g + cid) : [url];
+    return list.map(u => '<source src="' + this._e(u) + '">').join('');
+  },
+  // Only fires once every source has been tried and failed, so it means the file is genuinely
+  // unreachable — say that instead of leaving a dead transport bar.
+  _mediaFail(el) {
+    try {
+      const d = document.createElement('p');
+      d.className = 'note';
+      d.style.color = 'var(--yellow)';
+      d.textContent = t('Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.');
+      el.replaceWith(d);
+    } catch (e) {}
+  },
   detail(id) {
     const x = this._items.find(i => i.id === id); if (!x) return;
     let media;
-    if (x.type === 'audio') media = this._thumbImg(x.thumb || '', 'audio', 'nft-detail-art') + `<audio class="nft-detail-media" style="margin-top:10px" controls autoplay src="${x.media}"></audio>`;
-    else if (x.type === 'video') media = `<video class="nft-detail-media" controls autoplay playsinline src="${x.media}"></video>`;
+    if (x.type === 'audio') media = this._thumbImg(x.thumb || '', 'audio', 'nft-detail-art') + `<audio class="nft-detail-media" style="margin-top:10px" controls autoplay onerror="NFT._mediaFail(this)">${this._mediaSources(x.media)}</audio>`;
+    else if (x.type === 'video') media = `<video class="nft-detail-media" controls autoplay playsinline onerror="NFT._mediaFail(this)">${this._mediaSources(x.media)}</video>`;
     else media = this._thumbImg(x.media, 'image', 'nft-detail-art');
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
@@ -14166,6 +14185,9 @@ Object.assign(I18N.dict.ja, {"Choose a token…": "トークンを選択…", "N
 Object.assign(I18N.dict.fr, {"Returning reserve — waiting for the ledger window to close…": "Restitution de la réserve — attente de la fermeture de la fenêtre du registre…", "Returning reserve on {n} Ticket(s)… {d}/{n}": "Restitution de la réserve sur {n} ticket(s)… {d}/{n}"});
 Object.assign(I18N.dict.es, {"Returning reserve — waiting for the ledger window to close…": "Devolviendo la reserva — esperando a que se cierre la ventana del ledger…", "Returning reserve on {n} Ticket(s)… {d}/{n}": "Devolviendo la reserva de {n} ticket(s)… {d}/{n}"});
 Object.assign(I18N.dict.ja, {"Returning reserve — waiting for the ledger window to close…": "準備金を返却中 — レジャーのウィンドウが閉じるのを待っています…", "Returning reserve on {n} Ticket(s)… {d}/{n}": "{n} 件のチケットの準備金を返却中… {d}/{n}"});
+Object.assign(I18N.dict.fr, {"Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.": "Impossible de charger ce fichier depuis une passerelle IPFS — il n'est peut-être plus épinglé, ou votre connexion les bloque."});
+Object.assign(I18N.dict.es, {"Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.": "No se pudo cargar este archivo desde ninguna pasarela IPFS — puede que ya no esté fijado, o tu conexión las bloquea."});
+Object.assign(I18N.dict.ja, {"Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.": "いずれの IPFS ゲートウェイからもこのファイルを読み込めませんでした。ピン留めが外れているか、接続側でゲートウェイが遮断されている可能性があります。"});
 Object.assign(I18N.dict.ja, {
   "On-ledger history, Commander. Tap a trader to open Wallet Scan.": "オンレジャー履歴です、Commander。トレーダーをタップするとウォレットスキャンが開きます。",
   "Wallet Scan": "ウォレットスキャン",
