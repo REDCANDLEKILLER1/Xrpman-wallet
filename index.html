@@ -1785,7 +1785,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.77-nft-placeholder';
+const APP_VERSION = 'v2.6.78-nft-keepalive';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -10130,7 +10130,7 @@ const NFT = {
   },
   _scheduleRender() {
     if (this._renderT) return;
-    this._renderT = setTimeout(() => { this._renderT = null; if (App.tab === 'nfts') this.renderGrid(); }, 500);
+    this._renderT = setTimeout(() => { this._renderT = null; if (App.tab === 'nfts') this.renderGrid(); }, 1200);
   },
   async render() {
     const addr = Wallet.addr;
@@ -10165,12 +10165,46 @@ const NFT = {
       this._renderPage(body, items, x => this._nftCard(x), !!this.openColl);
     }
   },
+  // What a card is showing right now. Two cards with the same signature are visually identical, so the
+  // one on screen can be left exactly where it is.
+  _cardSig(x) { return (x.thumb || '') + '|' + (x.name || '') + '|' + (x.items ? x.items.length : (x.type || '')); },
+  _cardKey(x) { return x.key || x.id || ''; },
+  _stamp(grid, slice) {
+    for (let i = 0; i < grid.children.length; i++) {
+      if (slice[i]) grid.children[i].dataset.sig = this._cardSig(slice[i]);
+    }
+  },
   _renderPage(body, list, cardFn, crumb) {
     const pages = Math.max(1, Math.ceil(list.length / this.PAGE));
     if (this.page >= pages) this.page = 0;
     const slice = list.slice(this.page * this.PAGE, (this.page + 1) * this.PAGE);
     const crumbHtml = crumb ? `<div class="nft-crumb"><a onclick="NFT.closeCollection()">‹ All collections</a> · ${list.length} items</div>` : '';
+    const keys = slice.map(x => this._cardKey(x)).join('|');
+    const grid = body.querySelector('.nft-grid');
+
+    // Rebuilding innerHTML destroys every <img> and cancels its download. This ran every 500ms for the
+    // whole scan, so an image needing longer than that — which is every IPFS image on a phone — was
+    // killed and restarted before it could finish, and nothing appeared until the scan stopped. When the
+    // same cards are already on screen, patch only the ones whose content actually changed; the rest
+    // keep their DOM nodes and their downloads run to completion.
+    if (grid && grid.dataset.keys === keys && grid.children.length === slice.length) {
+      for (let i = 0; i < slice.length; i++) {
+        const el = grid.children[i], x = slice[i];
+        const sig = this._cardSig(x);
+        if (!el || el.dataset.sig === sig) continue;      // unchanged — do not touch it
+        const tmp = document.createElement('div');
+        tmp.innerHTML = cardFn(x);
+        const nw = tmp.firstElementChild; if (!nw) continue;
+        nw.dataset.sig = sig;
+        el.replaceWith(nw);                               // only this card restarts
+      }
+      this._renderPager(pages);
+      return;
+    }
+
     body.innerHTML = crumbHtml + '<div class="nft-grid">' + slice.map(cardFn).join('') + '</div>';
+    const g = body.querySelector('.nft-grid');
+    if (g) { g.dataset.keys = keys; this._stamp(g, slice); }
     this._renderPager(pages);
   },
   _renderPager(pages) {
