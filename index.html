@@ -437,6 +437,7 @@ html.sign-return #cornVideo,html.sign-return #cornScrim{display:none!important}
 .ws-nft-coll{grid-column:1/-1;font-family:'Orbitron',sans-serif;font-size:.56em;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim);padding:6px 2px 0}
 .ws-nft{position:relative;aspect-ratio:1;background:var(--bg3);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .ws-nft-img{width:100%;height:100%;object-fit:cover}
+.ws-nft-img.ph{display:flex;align-items:center;justify-content:center;object-fit:none;background:var(--bg3);color:var(--text-dim)}
 .ws-nft-ph{color:var(--text-dim);font-size:1.2em}
 #xrpman-strip .xrp-scan{position:absolute;top:0;left:0;right:0;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,#00ff00,transparent);background-size:200% 100%;animation:xrp-shimmer 3s linear infinite}
 @keyframes xrp-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -1858,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.81-live-tape';
+const APP_VERSION = 'v2.6.82-scan-art';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -7616,7 +7617,7 @@ const WalletScan = {
     for (let i = start; i < end; i++) {
       const it = items[i];
       if (st.group) { const ck = it.issuer + ':' + it.taxon; if (ck !== this._nftLastColl) { this._nftLastColl = ck; const n = items.filter(x => x.issuer === it.issuer && x.taxon === it.taxon).length; h += `<div class="ws-nft-coll">Taxon ${it.taxon} · ${n}</div>`; } }
-      h += `<div class="ws-nft" id="wsnft${i}" data-i="${i}" title="${this._e(it.id)}" style="cursor:pointer" onclick="NFT.lookup('${this._e(it.id)}')"><div class="ws-nft-ph">◊</div></div>`;
+      h += `<div class="ws-nft" id="wsnft${i}" data-i="${i}" title="${this._e(it.id)}" style="cursor:pointer" onclick="NFT.lookup('${this._e(it.id)}')"><div class="ws-nft-img ph">${NFT._iconSvg('image')}</div></div>`;
     }
     host.insertAdjacentHTML('beforeend', h);
     this._nftShown = end;
@@ -7634,7 +7635,14 @@ const WalletScan = {
   _pumpThumbs() {
     while (this._nftActive < this.NFT_CONC && this._nftQueue.length) {
       const idx = this._nftQueue.shift(); this._nftActive++;
-      this._resolveOne(idx, this._nftGen).then(() => { this._nftActive--; this._pumpThumbs(); if (!this._nftActive && !this._nftQueue.length) { try { NFT.saveCache(); } catch {} } });
+      this._resolveOne(idx, this._nftGen).then(() => {
+        this._nftActive--; this._pumpThumbs();
+        if (!this._nftActive && !this._nftQueue.length) {
+          try { NFT.saveCache(); } catch {}
+          const tl = this._nftTally;
+          if (tl) { try { DBG.info('scan NFT art: ' + tl.art + ' with an image, ' + tl.none + ' with none' + (NFT._phN ? ' · ' + NFT._phN + ' fell back to the placeholder after every gateway failed' : '')); } catch (e) {} this._nftTally = null; }
+        }
+      });
     }
   },
   async _resolveOne(idx, gen) {
@@ -7642,7 +7650,9 @@ const WalletScan = {
     let img = ''; try { img = await this._nftThumb(it); } catch {}
     if (this._nftGen !== gen) return;
     const tile = $('wsnft' + idx);
-    if (tile && img) tile.innerHTML = `<img class="ws-nft-img" src="${img}" loading="lazy" onerror="this.parentNode.innerHTML='<div class=\\'ws-nft-ph\\'>?</div>'">`;
+    if (tile && img) tile.innerHTML = NFT._thumbImg(img, it.type || 'image', 'ws-nft-img');
+    this._nftTally = this._nftTally || { art: 0, none: 0 };
+    this._nftTally[img ? 'art' : 'none']++;
     if (++this._nftSaveN % 20 === 0) { try { NFT.saveCache(); } catch {} }
   },
   // Reuse the NFT module's proven resolver (IPFS gateway racing + media extraction) AND its 7-day localStorage
@@ -10691,14 +10701,22 @@ const NFT = {
   _thumbImg(url, type, cls) {
     if (!url) return `<div class="${cls} ph">${this._iconSvg(type)}</div>`;
     const cid = this._ipfsPath(url);
-    return `<img class="${cls}" loading="lazy" src="${url}" ${cid ? `data-cid="${this._e(cid)}" data-gw="0"` : ''} onerror="NFT._imgRetry(this,'${type}')">`;
+    return `<img class="${cls}" loading="lazy" src="${this._e(url)}" ${cid ? `data-cid="${this._e(cid)}" data-gw="0"` : ''} onerror="NFT._imgRetry(this,'${this._e(type)}')">`;
   },
   _imgRetry(img, t) {
     const cid = img.dataset && img.dataset.cid; let gw = (parseInt(img.dataset && img.dataset.gw, 10) || 0) + 1;
     if (cid && gw < this.GATEWAYS.length) { img.dataset.gw = String(gw); img.src = this.GATEWAYS[gw] + cid; }
     else this._imgErr(img, t);
   },
-  _imgErr(img, t) { const d = document.createElement('div'); d.className = 'nft-thumb ph'; d.innerHTML = this._iconSvg(t); try { img.replaceWith(d); } catch {} },
+  _imgErr(img, t) {
+    const d = document.createElement('div');
+    // Wear whatever class the <img> had. The NFT tab's cards and Wallet Scan's tiles size their
+    // thumbnails differently, and a hard-coded 'nft-thumb' collapsed the placeholder in the latter.
+    d.className = (((img && img.className) || 'nft-thumb').replace(/\bph\b/g, '').trim() || 'nft-thumb') + ' ph';
+    d.innerHTML = this._iconSvg(t);
+    this._phN = (this._phN || 0) + 1;
+    try { img.replaceWith(d); } catch {}
+  },
   _collCard(c) {
     return `<div class="nft-card" onclick="NFT.openCollection('${c.key}')">${this._thumbImg(c.thumb, 'image', 'nft-thumb')}<span class="nft-badge">${c.items.length}</span><div class="nft-meta"><div class="nm">${this._e(c.name)}</div><div class="sub">${c.items.length} item${c.items.length > 1 ? 's' : ''}</div></div></div>`;
   },
