@@ -778,6 +778,64 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .ckpt-stat{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:4px 4px;text-align:center}
 .ckpt-stat .lbl{display:block;font-size:.52em;color:var(--text-dim);letter-spacing:.5px;text-transform:uppercase}
 .ckpt-stat .val{display:block;font-size:.72em;color:var(--text-bright);margin-top:2px}
+/* ── live tape: trades in this token as they land, size first ── */
+.tape{flex:0 0 auto;margin:4px 10px 0;background:var(--bg3);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.tape-hd{display:flex;align-items:center;gap:5px;padding:4px 7px;font-size:.55em;letter-spacing:.6px;color:var(--text-dim);text-transform:uppercase;user-select:none}
+.tape-hd .th-t{font-family:'Orbitron',sans-serif;color:var(--neon);letter-spacing:1.3px;cursor:pointer}
+.tape-hd .th-n{color:var(--text-bright)}
+.tape-hd .th-sp{flex:1}
+.tape-dot{width:6px;height:6px;border-radius:50%;background:#5a5a5a;flex:0 0 auto}
+.tape-dot.on{background:#38e08a;box-shadow:0 0 6px #38e08a;animation:tapePulse 2.2s infinite}
+@keyframes tapePulse{0%,100%{opacity:1}50%{opacity:.3}}
+.tape-btn{background:var(--bg2);border:1px solid var(--border);color:var(--text-dim);border-radius:6px;padding:2px 6px;font-size:1.05em;line-height:1.4;cursor:pointer;font-family:inherit;letter-spacing:.4px}
+.tape-btn.on{border-color:var(--neon);color:var(--neon)}
+.tape-btn:active{transform:scale(.93)}
+.tape-body{max-height:152px;overflow-y:auto;-webkit-overflow-scrolling:touch;border-top:1px solid var(--border)}
+.tape.collapsed .tape-body{display:none}
+/* A grid, not a flex row: the size is the number you are here for, so it gets a column that cannot be
+   squeezed by a long address. Price is the one column narrow phones drop (it is on the chart already). */
+.tape-row{position:relative;display:grid;grid-template-columns:13px auto auto 1fr auto;align-items:center;gap:7px;padding:3px 8px;font-size:.7em;font-family:'Share Tech Mono',monospace;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;overflow:hidden}
+.tape-row:last-child{border-bottom:none}
+.tape-bar{position:absolute;top:0;bottom:0;left:0;opacity:.15;z-index:0}
+.tape-row.buy .tape-bar{background:#38e08a}
+.tape-row.sell .tape-bar{background:#ff4d6d}
+.tape-row>span:not(.tape-bar){position:relative;z-index:1;min-width:0}
+.tape-sd{text-align:center}
+.tape-row.buy .tape-sd,.tape-row.buy .tape-sz{color:#5ff0a8}
+.tape-row.sell .tape-sd,.tape-row.sell .tape-sz{color:#ff8095}
+.tape-sz{min-width:58px;font-size:1.15em;white-space:nowrap}
+.tape-sz i{font-style:normal;font-size:.62em;opacity:.55;margin-left:2px}
+.tape-tok{min-width:48px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tape-px{display:none;color:var(--text-dim);white-space:nowrap}
+.tape-who{color:var(--text-dim);opacity:.8;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tape-age{color:var(--text-dim);opacity:.6;min-width:24px;text-align:right}
+@media (min-width:430px){
+  .tape-row{grid-template-columns:13px auto auto auto 1fr auto}
+  .tape-px{display:block}
+}
+.tape-row.whale{box-shadow:inset 0 0 0 1px rgba(255,200,0,.38)}
+.tape-row.fresh{animation:tapeIn .6s ease}
+@keyframes tapeIn{from{background:rgba(255,255,255,.18)}to{background:transparent}}
+.tape-empty{padding:10px 8px;font-size:.62em;color:var(--text-dim);text-align:center}
+/* a stat chip you can open (Trustlines → the holder list) */
+.ckpt-stat.tap{cursor:pointer}
+.ckpt-stat.tap:active{transform:scale(.97)}
+.ckpt-stat.tap .lbl::after{content:' ›';color:var(--neon)}
+/* ── holders sheet ── */
+.hld-q{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;font-size:.8em;padding:8px 10px;margin-bottom:8px}
+.hld-q:focus{outline:none;border-color:var(--neon)}
+.hld-head{display:flex;justify-content:space-between;font-size:.66em;color:var(--text-dim);padding:0 3px 6px;border-bottom:1px solid var(--border);margin-bottom:4px}
+.hld-head b{color:var(--text-bright);font-weight:400}
+.hld-row{position:relative;display:flex;align-items:center;gap:8px;padding:6px 6px;font-size:.74em;font-family:'Share Tech Mono',monospace;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;overflow:hidden}
+.hld-row:active{background:rgba(255,255,255,.05)}
+.hld-row.me{outline:1px solid var(--neon);outline-offset:-1px;border-radius:5px}
+.hld-bar{position:absolute;top:0;bottom:0;left:0;background:var(--neon);opacity:.12;z-index:0}
+.hld-row>span:not(.hld-bar){position:relative;z-index:1}
+.hld-rk{flex:0 0 auto;min-width:38px;color:var(--text-dim)}
+.hld-ad{flex:1 1 auto;min-width:0;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hld-ad b{color:var(--neon);font-weight:400}
+.hld-bl{flex:0 0 auto;color:var(--text-bright)}
+.hld-pc{flex:0 0 auto;min-width:52px;text-align:right;color:var(--neon)}
 .src-fallback,.src-demo{opacity:.55}.src-demo::after{content:' ~';color:var(--yellow)}
 .ckpt-bal{display:flex;justify-content:space-between;padding:3px 12px;font-size:.66em;color:var(--text-dim);flex:0 0 auto}
 .ckpt-bal b{color:var(--text-bright);font-weight:400}
@@ -811,6 +869,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   body.cockpit .ck-main{overflow:hidden}
   body.cockpit .ck-side{overflow-y:auto;-webkit-overflow-scrolling:touch;gap:2px}
   body.cockpit #chart{min-height:240px}
+  body.cockpit .ck-main .tape-body{max-height:220px}
   /* trade controls breathe a little more in the side column */
   body.cockpit .ck-side .ckpt-io .fmini input{font-size:1.75em}
   body.cockpit .ck-side .seg.side button{padding:8px 18px;font-size:.72em}
@@ -1103,11 +1162,25 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div class="ckpt-meter" id="rsiPanel"><div class="mh">RSI <b id="rsiVal">—</b></div><canvas id="rsiCanvas"></canvas></div>
     <div class="ckpt-meter"><div class="mh">FLOW <b id="flowSide">—</b></div><div class="ckpt-flow"><div class="flow-bull" id="flowBull"></div><div class="flow-bear" id="flowBear"></div><div class="flow-label" id="flowLabel"></div></div></div>
   </div>
+  <!-- ── live tape: every trade in this token as it lands (subscription, not a poll) ── -->
+  <div class="tape" id="tapePanel">
+    <div class="tape-hd">
+      <span class="tape-dot" id="tapeLive"></span>
+      <span class="th-t" onclick="Tape.toggle()">TAPE</span>
+      <span class="th-n" id="tapeCount"></span>
+      <span class="th-sp"></span>
+      <button class="tape-btn" id="tapeSize" title="Minimum trade size to show" onclick="Tape.cycleSize()">All</button>
+      <button class="tape-btn" id="tapeAlertBtn" title="Whale alerts off" onclick="Tape.cycleAlert()">🔔</button>
+      <button class="tape-btn" title="Holders" onclick="HoldersUI.open()">👥</button>
+      <button class="tape-btn" id="tapeToggle" title="Show / hide the tape" onclick="Tape.toggle()">▾</button>
+    </div>
+    <div class="tape-body" id="tapeRows"></div>
+  </div>
   <!-- ── stat chips ── -->
   <div class="ckpt-stats">
     <div class="ckpt-stat"><span class="lbl">Liquidity</span><span class="val" id="st_liq">—</span></div>
     <div class="ckpt-stat"><span class="lbl">Pool Depth</span><span class="val" id="st_depth">—</span></div>
-    <div class="ckpt-stat"><span class="lbl">Trustlines</span><span class="val" id="st_trust">—</span></div>
+    <div class="ckpt-stat tap" title="Every wallet holding this token, biggest first" onclick="HoldersUI.open()"><span class="lbl">Trustlines</span><span class="val" id="st_trust">—</span></div>
     <div class="ckpt-stat"><span class="lbl">24h Txns</span><span class="val" id="st_txns">—</span></div>
   </div>
   </div><!-- /ck-main -->
@@ -1785,7 +1858,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.80-nft-instant';
+const APP_VERSION = 'v2.6.81-live-tape';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -1809,7 +1882,7 @@ const BOT_FACE_FALLBACK = LOGO_XRPMAN;   // still frame if the file is missing o
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.onerror = function () { this.onerror = null; this.src = BOT_FACE_FALLBACK; }; i.src = BOT_FACE; }); } catch (e) {}
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
-const WHATS_NEW_VER = 'wn-2026-08-21-reunited';
+const WHATS_NEW_VER = 'wn-2026-08-30-tape';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -2878,6 +2951,12 @@ Object.assign(I18N.dict.ja, {"<b>Kept live.</b> Your balances refresh on their o
 Object.assign(I18N.dict.fr, {"Find":"Chercher","Paste an NFT ID — view, buy or offer…":"Collez un identifiant de NFT — voir, acheter ou proposer…","Connect a signing wallet to burn":"Connectez un portefeuille signataire pour brûler","Connect a signing wallet to buy":"Connectez un portefeuille signataire pour acheter","Connect a signing wallet to sell":"Connectez un portefeuille signataire pour vendre","Connect a signing wallet to make an offer":"Connectez un portefeuille signataire pour faire une offre","Type BURN to confirm":"Tapez BURN pour confirmer","NFT burned 🔥 — reserve returned":"NFT brûlé 🔥 — réserve restituée","Bought ✔ — it will appear in your NFT vault":"Acheté ✔ — il apparaîtra dans votre coffre NFT","Sold ✔ — the XRP is on its way":"Vendu ✔ — les XRP sont en route","Offer sent ✔ — you can withdraw it any time from this NFT":"Offre envoyée ✔ — vous pouvez la retirer à tout moment depuis ce NFT","Offer withdrawn ✔ — reserve returned":"Offre retirée ✔ — réserve restituée","That is not an NFT ID — paste the full 64-character NFTokenID":"Ce n’est pas un identifiant de NFT — collez le NFTokenID complet de 64 caractères","Could not find that NFT on the ledger":"Impossible de trouver ce NFT sur le registre","That NFT has been burned — it no longer exists":"Ce NFT a été brûlé — il n’existe plus","Looking up NFT…":"Recherche du NFT…","Enter an amount in XRP":"Saisissez un montant en XRP","That one is already yours":"Celui-ci est déjà à vous","<b>Your cap is remembered.</b> A new install starts at the tightest preset, <b>0.009%</b>, and from then on the app keeps whatever you last chose — a preset, Auto, or a typed value. Before this it was never saved, so every launch quietly snapped back to 0.25% and a cap you thought you had set had stopped applying.":"<b>Votre plafond est mémorisé.</b> Une nouvelle installation démarre au préréglage le plus serré, <b>0,009 %</b>, puis l’app conserve votre dernier choix — un préréglage, Auto, ou une valeur saisie. Auparavant rien n’était enregistré : chaque lancement revenait discrètement à 0,25 %, et un plafond que vous pensiez avoir réglé ne s’appliquait plus.","<b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.":"<b>Brûler un NFT.</b> Ouvrez un NFT que vous possédez et touchez <b>🔥 Burn this NFT</b>. Cela le détruit définitivement sur le registre — personne ne peut le récupérer ni le re-minter, vous compris — vous devez donc taper le mot BURN pour confirmer. La réserve d’environ 0,2 XRP qu’il immobilisait vous revient. Si un NFT est marqué comme destructible par son émetteur, la fiche vous le dit : cela signifie qu’il peut le détruire, que vous le fassiez ou non.","<b>Buying, and offering.</b> Paste any NFT ID into the box under the search bar, or tap an NFT in a <b>Wallet Scan</b> result, to open someone else’s NFT. If it is listed you see the asking price and a <b>🛒 Buy now</b> button; listed or not, you can <b>💰 Make an offer</b> in XRP. An offer does not move your money — the owner accepts it whenever they like — but it does hold about <b>0.2 XRP of reserve</b> until it is accepted or you withdraw it, and you withdraw it from the same screen. Listings made on any XRPL marketplace are ordinary on-ledger offers, so they all appear here.":"<b>Acheter et proposer.</b> Collez n’importe quel identifiant de NFT dans le champ sous la barre de recherche, ou touchez un NFT dans un résultat de <b>Wallet Scan</b>, pour ouvrir le NFT de quelqu’un d’autre. S’il est en vente, vous voyez le prix demandé et un bouton <b>🛒 Buy now</b> ; en vente ou non, vous pouvez <b>💰 Make an offer</b> en XRP. Une offre ne déplace pas votre argent — le propriétaire l’accepte quand il le souhaite — mais elle immobilise environ <b>0,2 XRP de réserve</b> jusqu’à son acceptation ou son retrait, et vous la retirez depuis le même écran. Les annonces publiées sur n’importe quelle place de marché XRPL sont de simples offres inscrites au registre : elles apparaissent donc toutes ici.","<b>Selling.</b> Open one of your own NFTs and any open offers on it appear at the bottom, best first, with a one-tap <b>Sell</b>. That is wider than the Inbox, which only ever sees offers addressed specifically to you.":"<b>Vendre.</b> Ouvrez l’un de vos propres NFT : les offres en cours apparaissent en bas, la meilleure en premier, avec un bouton <b>Sell</b> en un geste. C’est plus large que la boîte de réception, qui ne voit que les offres qui vous sont expressément adressées."});
 Object.assign(I18N.dict.es, {"Find":"Buscar","Paste an NFT ID — view, buy or offer…":"Pega un ID de NFT — ver, comprar u ofertar…","Connect a signing wallet to burn":"Conecta una cartera con firma para quemar","Connect a signing wallet to buy":"Conecta una cartera con firma para comprar","Connect a signing wallet to sell":"Conecta una cartera con firma para vender","Connect a signing wallet to make an offer":"Conecta una cartera con firma para hacer una oferta","Type BURN to confirm":"Escribe BURN para confirmar","NFT burned 🔥 — reserve returned":"NFT quemado 🔥 — reserva devuelta","Bought ✔ — it will appear in your NFT vault":"Comprado ✔ — aparecerá en tu bóveda de NFT","Sold ✔ — the XRP is on its way":"Vendido ✔ — los XRP van en camino","Offer sent ✔ — you can withdraw it any time from this NFT":"Oferta enviada ✔ — puedes retirarla en cualquier momento desde este NFT","Offer withdrawn ✔ — reserve returned":"Oferta retirada ✔ — reserva devuelta","That is not an NFT ID — paste the full 64-character NFTokenID":"Eso no es un ID de NFT — pega el NFTokenID completo de 64 caracteres","Could not find that NFT on the ledger":"No se encontró ese NFT en el ledger","That NFT has been burned — it no longer exists":"Ese NFT fue quemado — ya no existe","Looking up NFT…":"Buscando el NFT…","Enter an amount in XRP":"Introduce un importe en XRP","That one is already yours":"Ese ya es tuyo","<b>Your cap is remembered.</b> A new install starts at the tightest preset, <b>0.009%</b>, and from then on the app keeps whatever you last chose — a preset, Auto, or a typed value. Before this it was never saved, so every launch quietly snapped back to 0.25% and a cap you thought you had set had stopped applying.":"<b>Tu techo se recuerda.</b> Una instalación nueva empieza en el preajuste más estrecho, <b>0,009 %</b>, y a partir de ahí la app conserva lo último que elegiste — un preajuste, Auto o un valor escrito. Antes no se guardaba nada: cada arranque volvía en silencio a 0,25 %, y un techo que creías haber fijado ya no se aplicaba.","<b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.":"<b>Quemar un NFT.</b> Abre un NFT que poseas y toca <b>🔥 Burn this NFT</b>. Eso lo destruye en el ledger de forma permanente — nadie puede recuperarlo ni volver a acuñarlo, tú incluido — por eso hay que escribir la palabra BURN para confirmar. La reserva de ~0,2 XRP que retenía vuelve a ti. Si un NFT está marcado como quemable por su emisor, la ficha te lo indica, porque significa que él también puede destruirlo.","<b>Buying, and offering.</b> Paste any NFT ID into the box under the search bar, or tap an NFT in a <b>Wallet Scan</b> result, to open someone else’s NFT. If it is listed you see the asking price and a <b>🛒 Buy now</b> button; listed or not, you can <b>💰 Make an offer</b> in XRP. An offer does not move your money — the owner accepts it whenever they like — but it does hold about <b>0.2 XRP of reserve</b> until it is accepted or you withdraw it, and you withdraw it from the same screen. Listings made on any XRPL marketplace are ordinary on-ledger offers, so they all appear here.":"<b>Comprar y ofertar.</b> Pega cualquier ID de NFT en el campo bajo la barra de búsqueda, o toca un NFT en un resultado de <b>Wallet Scan</b>, para abrir el NFT de otra persona. Si está a la venta verás el precio pedido y un botón <b>🛒 Buy now</b>; esté a la venta o no, puedes <b>💰 Make an offer</b> en XRP. Una oferta no mueve tu dinero — el dueño la acepta cuando quiera — pero sí retiene unos <b>0,2 XRP de reserva</b> hasta que se acepte o la retires, y la retiras desde la misma pantalla. Los anuncios publicados en cualquier mercado del XRPL son ofertas normales del ledger, así que todos aparecen aquí.","<b>Selling.</b> Open one of your own NFTs and any open offers on it appear at the bottom, best first, with a one-tap <b>Sell</b>. That is wider than the Inbox, which only ever sees offers addressed specifically to you.":"<b>Vender.</b> Abre uno de tus propios NFT y las ofertas abiertas aparecen abajo, la mejor primero, con un <b>Sell</b> de un toque. Es más amplio que la bandeja de entrada, que solo ve las ofertas dirigidas expresamente a ti."});
 Object.assign(I18N.dict.ja, {"Find":"検索","Paste an NFT ID — view, buy or offer…":"NFT IDを貼り付け — 表示・購入・オファー…","Connect a signing wallet to burn":"焼却するには署名できるウォレットを接続してください","Connect a signing wallet to buy":"購入するには署名できるウォレットを接続してください","Connect a signing wallet to sell":"売却するには署名できるウォレットを接続してください","Connect a signing wallet to make an offer":"オファーするには署名できるウォレットを接続してください","Type BURN to confirm":"確認のため BURN と入力","NFT burned 🔥 — reserve returned":"NFTを焼却しました 🔥 — リザーブが返還されました","Bought ✔ — it will appear in your NFT vault":"購入しました ✔ — NFTボールトに表示されます","Sold ✔ — the XRP is on its way":"売却しました ✔ — XRPが送金されます","Offer sent ✔ — you can withdraw it any time from this NFT":"オファーを送信しました ✔ — このNFTからいつでも取り下げられます","Offer withdrawn ✔ — reserve returned":"オファーを取り下げました ✔ — リザーブが返還されました","That is not an NFT ID — paste the full 64-character NFTokenID":"NFT IDではありません — 64文字のNFTokenID全体を貼り付けてください","Could not find that NFT on the ledger":"そのNFTはレジャー上で見つかりませんでした","That NFT has been burned — it no longer exists":"そのNFTは焼却済みです — もう存在しません","Looking up NFT…":"NFTを検索中…","Enter an amount in XRP":"XRPの金額を入力してください","That one is already yours":"それはすでにあなたのものです","<b>Your cap is remembered.</b> A new install starts at the tightest preset, <b>0.009%</b>, and from then on the app keeps whatever you last chose — a preset, Auto, or a typed value. Before this it was never saved, so every launch quietly snapped back to 0.25% and a cap you thought you had set had stopped applying.":"<b>上限は記憶されます。</b> 新規インストールは最も狭いプリセット <b>0.009%</b> から始まり、以降は最後に選んだ設定（プリセット・Auto・手入力のいずれか）を保持します。これまでは保存されていなかったため、起動のたびに静かに0.25%へ戻り、設定したはずの上限が効かなくなっていました。","<b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.":"<b>NFTを焼却する。</b> 所有しているNFTを開き、<b>🔥 Burn this NFT</b> をタップします。レジャー上から完全に消滅し、あなたを含め誰も復元も再ミントもできません。そのため確認として BURN と入力する必要があります。保持していた約0.2 XRPのリザーブは返還されます。発行者による焼却が許可されているNFTの場合はその旨が表示されます — あなたが焼却しなくても発行者が破棄できるという意味だからです。","<b>Buying, and offering.</b> Paste any NFT ID into the box under the search bar, or tap an NFT in a <b>Wallet Scan</b> result, to open someone else’s NFT. If it is listed you see the asking price and a <b>🛒 Buy now</b> button; listed or not, you can <b>💰 Make an offer</b> in XRP. An offer does not move your money — the owner accepts it whenever they like — but it does hold about <b>0.2 XRP of reserve</b> until it is accepted or you withdraw it, and you withdraw it from the same screen. Listings made on any XRPL marketplace are ordinary on-ledger offers, so they all appear here.":"<b>購入とオファー。</b> 検索バーの下の欄にNFT IDを貼り付けるか、<b>Wallet Scan</b> の結果でNFTをタップすると、他人のNFTを開けます。出品中なら提示価格と <b>🛒 Buy now</b> ボタンが表示されます。出品の有無にかかわらず、XRPで <b>💰 Make an offer</b> ができます。オファーを出しても資金は動きません — 所有者はいつでも承諾できます — ただし承諾または取り下げまで約 <b>0.2 XRP のリザーブ</b> を保持します。取り下げは同じ画面から行えます。XRPLのどのマーケットプレイスの出品も通常のオンレジャーのオファーなので、すべてここに表示されます。","<b>Selling.</b> Open one of your own NFTs and any open offers on it appear at the bottom, best first, with a one-tap <b>Sell</b>. That is wider than the Inbox, which only ever sees offers addressed specifically to you.":"<b>売却する。</b> 自分のNFTを開くと、届いているオファーが下部に高い順で表示され、ワンタップの <b>Sell</b> が使えます。受信箱は自分宛に指定されたオファーしか見えないため、こちらのほうが広く拾えます。"});
+Object.assign(I18N.dict.fr, {"(partial)":"(partiel)","This token has more trustlines than one read can return — the shares below are of what was read.":"Ce token compte plus de lignes de confiance qu’une seule lecture ne peut en renvoyer — les parts ci-dessous portent sur ce qui a été lu."});
+Object.assign(I18N.dict.es, {"(partial)":"(parcial)","This token has more trustlines than one read can return — the shares below are of what was read.":"Este token tiene más líneas de confianza de las que una sola lectura puede devolver — los porcentajes de abajo son sobre lo que se leyó."});
+Object.assign(I18N.dict.ja, {"(partial)":"（一部）","This token has more trustlines than one read can return — the shares below are of what was read.":"このトークンのトラストラインは1回の読み取りで返せる数を超えています — 以下の割合は読み取れた分に対するものです。"});
+Object.assign(I18N.dict.fr, {"Live":"En direct","Reconnecting…":"Reconnexion…","Whale alerts off":"Alertes baleines désactivées","Whale alerts at {n} XRP":"Alertes baleines à partir de {n} XRP","No trades this size yet — tap the size chip to widen it.":"Aucune transaction de cette taille pour l’instant — touchez la puce de taille pour élargir.","Watching for the next trade…":"En attente de la prochaine transaction…","HOLDERS":"DÉTENTEURS","Search address…":"Rechercher une adresse…","Reading the ledger… {n} holders":"Lecture du registre… {n} détenteurs","Could not read the holder list.":"Impossible de lire la liste des détenteurs.","holders":"détenteurs","Circulating":"En circulation","No holder matches that address.":"Aucun détenteur ne correspond à cette adresse.","No holders found.":"Aucun détenteur trouvé.","you":"vous","Show more":"Afficher plus","<b>The tape.</b> Under the meters is <b>TAPE</b> — every trade in this token as it lands, newest at the top, with the <b>XRP size</b> as the biggest number on the row. A green <b>▲</b> is a buy, a red <b>▼</b> a sell, and the shaded bar behind each row is that trade’s size against the largest one on screen, so a big order is obvious at a glance. Tap a row to open it on the explorer, or the address to run a <b>Wallet Scan</b> on whoever made it. The <b>All</b> chip sets a minimum size (1 / 10 / 100 / 1K XRP) to cut the dust, <b>🔔</b> toasts you when a trade lands above a size you choose, and the title collapses the panel if you want the chart back. The feed is a live subscription to the ledger, not a refresh loop — the dot goes green when it is connected.":"<b>La bande.</b> Sous les indicateurs se trouve <b>TAPE</b> — chaque transaction sur ce token dès qu’elle arrive, la plus récente en haut, avec la <b>taille en XRP</b> comme plus grand nombre de la ligne. Un <b>▲</b> vert est un achat, un <b>▼</b> rouge une vente, et la barre ombrée derrière chaque ligne représente la taille de cette transaction par rapport à la plus grosse à l’écran : un gros ordre saute aux yeux. Touchez une ligne pour l’ouvrir dans l’explorateur, ou l’adresse pour lancer un <b>Wallet Scan</b> sur son auteur. La puce <b>All</b> fixe une taille minimale (1 / 10 / 100 / 1K XRP) pour filtrer la poussière, <b>🔔</b> vous prévient quand une transaction dépasse la taille choisie, et le titre replie le panneau si vous voulez retrouver le graphique. Le flux est un abonnement en direct au registre, pas une boucle de rafraîchissement — le point passe au vert lorsqu’il est connecté.","<b>Holders.</b> Tap the <b>Trustlines</b> box under the chart (or <b>👥</b> on the tape) for every wallet holding this token, biggest first, each with its balance and share of the circulating supply. Your own wallet is outlined if it is in there, the search box narrows to one address, and tapping any row opens a <b>Wallet Scan</b> of it. It reads the whole trustline set off the ledger, so it is the real list, not the first page of one.":"<b>Détenteurs.</b> Touchez la case <b>Trustlines</b> sous le graphique (ou <b>👥</b> sur la bande) pour voir tous les portefeuilles détenant ce token, du plus gros au plus petit, avec leur solde et leur part de l’offre en circulation. Votre portefeuille est encadré s’il y figure, le champ de recherche isole une adresse, et toucher une ligne ouvre un <b>Wallet Scan</b>. La lecture parcourt l’ensemble des lignes de confiance du registre : c’est la vraie liste, pas la première page."});
+Object.assign(I18N.dict.es, {"Live":"En vivo","Reconnecting…":"Reconectando…","Whale alerts off":"Alertas de ballena desactivadas","Whale alerts at {n} XRP":"Alertas de ballena desde {n} XRP","No trades this size yet — tap the size chip to widen it.":"Todavía no hay operaciones de este tamaño — toca el chip de tamaño para ampliarlo.","Watching for the next trade…":"Esperando la próxima operación…","HOLDERS":"TENEDORES","Search address…":"Buscar dirección…","Reading the ledger… {n} holders":"Leyendo el ledger… {n} tenedores","Could not read the holder list.":"No se pudo leer la lista de tenedores.","holders":"tenedores","Circulating":"En circulación","No holder matches that address.":"Ningún tenedor coincide con esa dirección.","No holders found.":"No se encontraron tenedores.","you":"tú","Show more":"Mostrar más","<b>The tape.</b> Under the meters is <b>TAPE</b> — every trade in this token as it lands, newest at the top, with the <b>XRP size</b> as the biggest number on the row. A green <b>▲</b> is a buy, a red <b>▼</b> a sell, and the shaded bar behind each row is that trade’s size against the largest one on screen, so a big order is obvious at a glance. Tap a row to open it on the explorer, or the address to run a <b>Wallet Scan</b> on whoever made it. The <b>All</b> chip sets a minimum size (1 / 10 / 100 / 1K XRP) to cut the dust, <b>🔔</b> toasts you when a trade lands above a size you choose, and the title collapses the panel if you want the chart back. The feed is a live subscription to the ledger, not a refresh loop — the dot goes green when it is connected.":"<b>La cinta.</b> Bajo los medidores está <b>TAPE</b>: cada operación de este token en cuanto ocurre, la más reciente arriba, con el <b>tamaño en XRP</b> como el número más grande de la fila. Un <b>▲</b> verde es una compra, un <b>▼</b> rojo una venta, y la barra sombreada detrás de cada fila es el tamaño de esa operación frente a la mayor en pantalla, así que una orden grande se ve de un vistazo. Toca una fila para abrirla en el explorador, o la dirección para hacer un <b>Wallet Scan</b> de quien la hizo. El chip <b>All</b> fija un tamaño mínimo (1 / 10 / 100 / 1K XRP) para quitar el polvo, <b>🔔</b> te avisa cuando entra una operación por encima del tamaño que elijas, y el título pliega el panel si quieres recuperar el gráfico. El flujo es una suscripción en vivo al ledger, no un bucle de refresco: el punto se pone verde cuando está conectado.","<b>Holders.</b> Tap the <b>Trustlines</b> box under the chart (or <b>👥</b> on the tape) for every wallet holding this token, biggest first, each with its balance and share of the circulating supply. Your own wallet is outlined if it is in there, the search box narrows to one address, and tapping any row opens a <b>Wallet Scan</b> of it. It reads the whole trustline set off the ledger, so it is the real list, not the first page of one.":"<b>Tenedores.</b> Toca la casilla <b>Trustlines</b> bajo el gráfico (o <b>👥</b> en la cinta) para ver todas las carteras que tienen este token, de mayor a menor, con su saldo y su parte del suministro en circulación. Tu propia cartera aparece recuadrada si está ahí, el buscador reduce a una dirección, y tocar cualquier fila abre un <b>Wallet Scan</b>. Lee todo el conjunto de líneas de confianza del ledger, así que es la lista real, no la primera página de una."});
+Object.assign(I18N.dict.ja, {"Live":"ライブ","Reconnecting…":"再接続中…","Whale alerts off":"クジラ通知オフ","Whale alerts at {n} XRP":"{n} XRP 以上でクジラ通知","No trades this size yet — tap the size chip to widen it.":"このサイズの取引はまだありません — サイズチップで条件を広げてください。","Watching for the next trade…":"次の取引を待っています…","HOLDERS":"保有者","Search address…":"アドレスを検索…","Reading the ledger… {n} holders":"レジャーを読み込み中… {n} 件の保有者","Could not read the holder list.":"保有者リストを読み込めませんでした。","holders":"保有者","Circulating":"流通量","No holder matches that address.":"そのアドレスに一致する保有者はいません。","No holders found.":"保有者が見つかりませんでした。","you":"あなた","Show more":"もっと見る","<b>The tape.</b> Under the meters is <b>TAPE</b> — every trade in this token as it lands, newest at the top, with the <b>XRP size</b> as the biggest number on the row. A green <b>▲</b> is a buy, a red <b>▼</b> a sell, and the shaded bar behind each row is that trade’s size against the largest one on screen, so a big order is obvious at a glance. Tap a row to open it on the explorer, or the address to run a <b>Wallet Scan</b> on whoever made it. The <b>All</b> chip sets a minimum size (1 / 10 / 100 / 1K XRP) to cut the dust, <b>🔔</b> toasts you when a trade lands above a size you choose, and the title collapses the panel if you want the chart back. The feed is a live subscription to the ledger, not a refresh loop — the dot goes green when it is connected.":"<b>テープ。</b> メーターの下にあるのが <b>TAPE</b> です。このトークンの取引が発生した順に、最新のものを一番上に表示し、行の中でいちばん大きな数字が <b>XRPの取引サイズ</b> です。緑の <b>▲</b> は買い、赤の <b>▼</b> は売り、各行の背後にある帯は画面上で最大の取引に対するその取引の大きさなので、大口注文がひと目で分かります。行をタップするとエクスプローラーで開き、アドレスをタップすると取引した相手の <b>Wallet Scan</b> を実行できます。<b>All</b> チップで最小サイズ（1 / 10 / 100 / 1K XRP）を設定して細かい取引を除外でき、<b>🔔</b> は指定サイズを超える取引が入ったときに通知します。タイトルをタップするとパネルを畳んでチャートに戻せます。このフィードは更新ループではなくレジャーへのライブ購読で、接続中はドットが緑になります。","<b>Holders.</b> Tap the <b>Trustlines</b> box under the chart (or <b>👥</b> on the tape) for every wallet holding this token, biggest first, each with its balance and share of the circulating supply. Your own wallet is outlined if it is in there, the search box narrows to one address, and tapping any row opens a <b>Wallet Scan</b> of it. It reads the whole trustline set off the ledger, so it is the real list, not the first page of one.":"<b>保有者。</b> チャート下の <b>Trustlines</b> ボックス（またはテープの <b>👥</b>）をタップすると、このトークンを保有する全ウォレットが多い順に、残高と流通量に対する割合とともに表示されます。自分のウォレットが含まれていれば枠で示され、検索欄で特定のアドレスに絞り込め、行をタップすると <b>Wallet Scan</b> が開きます。レジャー上のトラストラインを最後まで読み取るので、1ページ目だけではなく本当の全リストです。"});
 Object.assign(I18N.dict.fr, {"<b>Loading.</b> The tab remembers the NFTs it found last time and paints them the moment you open it, then re-checks the ledger in the background — the count line says <b>refreshing…</b> while it does. Anything bought, sold or burned appears or disappears when that check lands, and <b>↻ Rescan</b> forces it early. If the ledger cannot be reached at all your NFTs stay on screen rather than vanishing.":"<b>Chargement.</b> L’onglet mémorise les NFT trouvés la dernière fois et les affiche dès son ouverture, puis revérifie le registre en arrière-plan — la ligne de compte indique <b>refreshing…</b> pendant ce temps. Ce que vous avez acheté, vendu ou brûlé apparaît ou disparaît à l’arrivée de cette vérification, et <b>↻ Rescan</b> la déclenche tout de suite. Si le registre est totalement injoignable, vos NFT restent affichés au lieu de disparaître."});
 Object.assign(I18N.dict.es, {"<b>Loading.</b> The tab remembers the NFTs it found last time and paints them the moment you open it, then re-checks the ledger in the background — the count line says <b>refreshing…</b> while it does. Anything bought, sold or burned appears or disappears when that check lands, and <b>↻ Rescan</b> forces it early. If the ledger cannot be reached at all your NFTs stay on screen rather than vanishing.":"<b>Carga.</b> La pestaña recuerda los NFT que encontró la última vez y los muestra en cuanto la abres, y luego vuelve a consultar el ledger en segundo plano — mientras tanto la línea del contador indica <b>refreshing…</b>. Lo que hayas comprado, vendido o quemado aparece o desaparece cuando llega esa comprobación, y <b>↻ Rescan</b> la fuerza al momento. Si el ledger no responde en absoluto, tus NFT siguen en pantalla en lugar de desaparecer."});
 Object.assign(I18N.dict.ja, {"<b>Loading.</b> The tab remembers the NFTs it found last time and paints them the moment you open it, then re-checks the ledger in the background — the count line says <b>refreshing…</b> while it does. Anything bought, sold or burned appears or disappears when that check lands, and <b>↻ Rescan</b> forces it early. If the ledger cannot be reached at all your NFTs stay on screen rather than vanishing.":"<b>読み込み。</b> このタブは前回見つかったNFTを覚えていて、開いた瞬間に表示します。その裏でレジャーを再確認し、その間はカウント行に <b>refreshing…</b> と表示されます。購入・売却・焼却した分は、その確認が届いた時点で反映されます。<b>↻ Rescan</b> ですぐに実行することもできます。レジャーにまったく接続できない場合でも、NFTは消えずに画面に残ります。"});
@@ -4243,7 +4322,7 @@ const App = {
     this.tab = tab;
     // CHART tab = full-screen DGN cockpit; single class drives chrome-hide + layout (recomputed every nav)
     document.body.classList.toggle('cockpit', tab === 'trades');
-    if (tab !== 'trades') { try { Chart.stopLive(); Chart._teardownTransient(); } catch {} }   // pause the live price ticker + drop pending bg/retry renders when the chart isn't on screen
+    if (tab !== 'trades') { try { Chart.stopLive(); Chart._teardownTransient(); } catch {} try { Tape.stop(); } catch {} }   // pause the live price ticker + drop pending bg/retry renders when the chart isn't on screen
     document.querySelectorAll('.tabpane').forEach(p => p.classList.remove('active'));
     const pane = $('pane-' + tab); if (pane) pane.classList.add('active');
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -4251,6 +4330,7 @@ const App = {
     try { window.xrpmanReact && window.xrpmanReact('screen-' + tab); } catch {}
     if (tab === 'trades') {
       try { Cockpit.render(); } catch {}
+      try { Tape.start(); } catch {}   // selectToken() re-enters App.go, so this also re-points the tape at a new token
       try { Wallet.refresh(); } catch {}   // never size an order against a balance from whenever you were last here
       // The live-chart pane is excluded from the per-second auto-translate observer (perf), so translate its
       // static labels (VOL/RSI/FLOW, Liquidity/Pool Depth/…, 24h H/Vol/MC, Candle/Line, Loading chart…) ONCE
@@ -5637,6 +5717,325 @@ const Cockpit = {
   _favKey() { return 'fav_' + TK().issuer + '_' + curCode(TK().currency); },
   toggleFav() { const cur = !lsGet(this._favKey(), false); lsSet(this._favKey(), cur); this.applyFav(); toast(cur ? 'Added to favorites' : 'Removed from favorites', 'ok', 1500); },
   applyFav() { const cur = lsGet(this._favKey(), false); const e = $('ckptFav'); if (e) { e.textContent = cur ? '★' : '☆'; e.classList.toggle('dim', !cur); } }
+};
+
+// ── LIVE TAPE ─────────────────────────────────────────────────────────────────────────────────────
+// Every trade in the token on screen, as it lands, with the number that actually matters — the XRP
+// size — first and widest. Before this you had to leave the chart (or the app) to see who was buying
+// and how big, which is exactly the round trip this removes.
+//
+// The feed is a real XRPL SUBSCRIPTION, not a poll: `subscribe` on the token's issuer AND its AMM pool
+// account, so a fill appears about as fast as the ledger closes it. Both accounts are watched because
+// a CLOB fill and an AMM swap touch different things; hashes dedupe the overlap. account_tx seeds the
+// first screenful so the panel is never blank, and a watchdog re-subscribes when the shared socket
+// rotates nodes underneath us (XRPL._drop() silently takes the subscription with it).
+const Tape = {
+  MAX: 60,             // rows kept in memory
+  SEED: 40,            // account_tx rows pulled to fill the panel on open
+  TICK_MS: 5000,       // age refresh + liveness check
+  DEAD_MS: 26000,      // no ledger for this long → the stream is gone, resubscribe
+  POLL_MS: 12000,      // fallback cadence when subscribe is unavailable
+  ALERTS: [0, 25, 100, 500, 2000],   // whale-toast thresholds the 🔔 button cycles through
+  SIZES: [0, 1, 10, 100, 1000],      // size filters the chip cycles through
+
+  rows: [], _seen: null, _accts: [], _acct: null, _key: null, _code: null, _seq: 0,
+  _live: false, _started: false, _run: 0, _client: null, _handler: null, _ledgerH: null,
+  _tick: null, _poll: null, _lastLedger: 0, _paintT: null, _alerted: null,
+
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  _tokKey() { try { return TK().issuer + '|' + curCode(TK().currency); } catch { return null; } },
+  isOpen() { return lsGet('tapeOpen', true) !== false; },
+  minXrp() { return Number(lsGet('tapeMin', 0)) || 0; },
+  alertXrp() { return Number(lsGet('tapeAlert', 0)) || 0; },
+
+  // ── lifecycle ───────────────────────────────────────────────────────────────────────────────────
+  async start() {
+    const key = this._tokKey(); if (!key) return;
+    if (this._started && this._key === key) { this._paint(); return; }
+    this.stop();
+    const run = ++this._run;
+    this._key = key; this._code = curCode(TK().currency); this._started = true;
+    this.rows = []; this._seen = new Set(); this._alerted = new Set();
+    this._paint();
+    this._accts = [TK().issuer];
+    // The AMM pool account is where most swaps actually settle, and passing it to parseTxList is what
+    // lets the parser read the XRP leg (and therefore the SIDE) from ground truth instead of guessing.
+    try { const p = await Data.getPool(); if (p && p.account && p.account !== TK().issuer) { this._accts.push(p.account); this._acct = p.account; } } catch (e) {}
+    if (this._run !== run || !this._started) return;
+    await this._seed();
+    if (this._run !== run || !this._started) return;
+    this._subscribe();
+    this._tick = setInterval(() => this._onTick(), this.TICK_MS);
+  },
+  stop() {
+    this._started = false; this._live = false;
+    if (this._tick) { clearInterval(this._tick); this._tick = null; }
+    if (this._poll) { clearInterval(this._poll); this._poll = null; }
+    if (this._paintT) { clearTimeout(this._paintT); this._paintT = null; }
+    const c = this._client;
+    if (c) {
+      try { if (this._handler) c.off('transaction', this._handler); } catch (e) {}
+      try { if (this._ledgerH) c.off('ledgerClosed', this._ledgerH); } catch (e) {}
+      try { if (c.isConnected() && this._accts.length) c.request({ command: 'unsubscribe', accounts: this._accts.slice() }).catch(() => {}); } catch (e) {}
+    }
+    this._client = null; this._handler = null; this._ledgerH = null; this._acct = null; this._key = null;
+  },
+
+  async _seed() {
+    const acct = this._acct || this._accts[0]; if (!acct) return;
+    try {
+      const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 });
+      const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: this._acct, code: this._code });
+      list.forEach(t => this._push(t, true));
+      DBG.info('tape: seeded ' + this.rows.length + ' recent trade(s) for ' + TKSYM());
+    } catch (e) { DBG.warn('tape: seed failed — ' + ((e && e.message) || e)); }
+    this._paint();
+  },
+
+  async _subscribe() {
+    const key = this._key;
+    try {
+      const c = await XRPL.get();
+      if (this._key !== key || !this._started) return;
+      if (this._client) { try { this._client.off('transaction', this._handler); this._client.off('ledgerClosed', this._ledgerH); } catch (e) {} }
+      this._handler = m => { try { this._onTx(m); } catch (e) {} };
+      this._ledgerH = () => { this._lastLedger = now(); if (!this._live) { this._live = true; this._paint(); } };
+      c.on('transaction', this._handler);
+      c.on('ledgerClosed', this._ledgerH);
+      this._client = c;
+      await c.request({ command: 'subscribe', accounts: this._accts.slice(), streams: ['ledger'] });
+      if (this._key !== key || !this._started) return;
+      this._lastLedger = now(); this._live = true;
+      if (this._poll) { clearInterval(this._poll); this._poll = null; }
+      DBG.info('tape: live on ' + this._accts.length + ' account(s) for ' + TKSYM());
+    } catch (e) {
+      this._live = false;
+      DBG.warn('tape: subscribe failed (' + ((e && e.message) || e) + ') — falling back to polling');
+      this._startPoll();
+    }
+    this._paint();
+  },
+  _startPoll() {
+    if (this._poll || !this._started) return;
+    this._poll = setInterval(() => { if (this._started) this._seed(); }, this.POLL_MS);
+  },
+  _onTick() {
+    if (!this._started) return;
+    const c = this._client;
+    const dead = !c || !c.isConnected() || (now() - this._lastLedger > this.DEAD_MS);
+    if (dead) { this._live = false; DBG.info('tape: stream went quiet — resubscribing'); this._subscribe(); }
+    this._paint();   // also refreshes the age column
+  },
+
+  // ── ingest ──────────────────────────────────────────────────────────────────────────────────────
+  _onTx(m) {
+    if (!this._started || !m) return;
+    const tx = m.transaction || m.tx_json || m.tx, meta = m.meta || m.metaData;
+    if (!tx || !meta || m.validated === false) return;
+    // A stream message is one transaction in the shape account_tx uses once tx/meta are paired up.
+    // Two fields it can be missing: the close time (only on some builds) and the hash (API v2 moves it
+    // up to the envelope). Both are required downstream — ts to sort by, hash to dedupe on.
+    if (!tx.date) tx.date = Math.floor(now() / 1000) - 946684800;
+    if (!tx.hash) tx.hash = m.hash || '';
+    let parsed = [];
+    try { parsed = Data.parseTxList([{ tx, meta }], { acct: this._acct, code: this._code }); } catch (e) { return; }
+    let hit = null;
+    parsed.forEach(t => { if (this._push(t)) hit = t; });
+    if (hit) { this._paint(); this._alert(hit); }
+  },
+  _push(t, quiet) {
+    if (!t || !t.hash || !t.ts) return false;
+    if (!(t.amountXRP > 0) && !(t.amountTok > 0)) return false;
+    if (this._seen.has(t.hash)) return false;
+    this._seen.add(t.hash);
+    if (!quiet) t._new = 1;
+    // Trades in the same ledger share a close time to the second, so ts alone is not an order — the
+    // arrival counter breaks the tie and keeps the newest fill at the top where you are looking.
+    t._seq = ++this._seq;
+    this.rows.push(t);
+    this.rows.sort((a, b) => (b.ts - a.ts) || (b._seq - a._seq));
+    if (this.rows.length > this.MAX) this.rows.length = this.MAX;
+    if (this._seen.size > 400) { this._seen = new Set(this.rows.map(r => r.hash)); }
+    return true;
+  },
+  // A size worth interrupting for. Off by default — you opt in with the 🔔 chip, and then it fires
+  // once per transaction, never twice for the same hash.
+  _alert(tr) {
+    const thr = this.alertXrp(); if (!thr || !(tr.amountXRP >= thr)) return;
+    if (this._alerted.has(tr.hash)) return;
+    this._alerted.add(tr.hash);
+    const buy = tr.side === 'buy';
+    toast('🐋 ' + (buy ? '🟢 ' + t('BUY') : '🔴 ' + t('SELL')) + ' ' + Cockpit.cnum(tr.amountXRP, 2) + ' XRP · '
+      + Cockpit.cnum(tr.amountTok, 2) + ' ' + TKSYM(), buy ? 'ok' : 'err', 6000);
+  },
+
+  // ── controls ────────────────────────────────────────────────────────────────────────────────────
+  toggle() { lsSet('tapeOpen', !this.isOpen()); this.render(); },
+  cycleSize() {
+    const cur = this.minXrp(), i = this.SIZES.indexOf(cur);
+    lsSet('tapeMin', this.SIZES[(i < 0 ? 0 : i + 1) % this.SIZES.length]);
+    this.render();
+  },
+  cycleAlert() {
+    const cur = this.alertXrp(), i = this.ALERTS.indexOf(cur);
+    const next = this.ALERTS[(i < 0 ? 0 : i + 1) % this.ALERTS.length];
+    lsSet('tapeAlert', next);
+    toast(next ? t('Whale alerts at {n} XRP').replace('{n}', fmt(next, 0)) : t('Whale alerts off'), 'ok', 2200);
+    this.render();
+  },
+  openTx(hash) { if (hash) window.open(CONFIG.explorerBase + '/transactions/' + hash, '_blank'); },
+
+  // ── render ──────────────────────────────────────────────────────────────────────────────────────
+  // Coalesced: a busy token can land several fills in one ledger, and each one calling _paint would
+  // rebuild the list that many times in the same frame.
+  _paint() {
+    if (this._paintT) return;
+    this._paintT = setTimeout(() => { this._paintT = null; try { this.render(); } catch (e) {} }, 90);
+  },
+  _age(ts) { const s = (now() - ts) / 1000; if (s < 60) return Math.max(0, Math.floor(s)) + 's'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; return Math.floor(s / 86400) + 'd'; },
+  render() {
+    const wrap = $('tapePanel'); if (!wrap) return;
+    const open = this.isOpen();
+    wrap.classList.toggle('collapsed', !open);
+    const dot = $('tapeLive'); if (dot) { dot.classList.toggle('on', this._live); dot.title = this._live ? t('Live') : t('Reconnecting…'); }
+    const min = this.minXrp(), thr = this.alertXrp();
+    const sz = $('tapeSize'); if (sz) { sz.textContent = min ? '≥' + Cockpit.cnum(min, 0) : t('All'); sz.classList.toggle('on', !!min); }
+    const al = $('tapeAlertBtn'); if (al) { al.classList.toggle('on', !!thr); al.title = thr ? t('Whale alerts at {n} XRP').replace('{n}', fmt(thr, 0)) : t('Whale alerts off'); }
+    const tg = $('tapeToggle'); if (tg) tg.textContent = open ? '▾' : '▸';
+    if (!open) return;
+    const host = $('tapeRows'); if (!host) return;
+    const list = this.rows.filter(r => (r.amountXRP || 0) >= min);
+    const cnt = $('tapeCount'); if (cnt) cnt.textContent = list.length ? String(list.length) : '';
+    if (!list.length) {
+      host.innerHTML = '<div class="tape-empty">' + this._e(this.rows.length ? t('No trades this size yet — tap the size chip to widen it.') : t('Watching for the next trade…')) + '</div>';
+      return;
+    }
+    let max = 0; for (const r of list) max = Math.max(max, r.amountXRP || 0);
+    const keep = host.scrollTop;
+    host.innerHTML = list.map(r => this._row(r, max, thr)).join('');
+    host.scrollTop = keep;
+    list.forEach(r => { delete r._new; });
+  },
+  _row(r, max, thr) {
+    const buy = r.side === 'buy', xrp = r.amountXRP || 0;
+    const w = max > 0 ? Math.max(2.5, Math.min(100, xrp / max * 100)) : 0;
+    const whale = thr > 0 && xrp >= thr;
+    const px = r.priceXRP ? Chart._fmtP(r.priceXRP) : '—';
+    // The side arrow always stays: on a whale row the 🐋 goes beside the token amount instead of
+    // replacing the arrow, so colour and glyph never stop agreeing about which way the trade went.
+    return '<div class="tape-row ' + (buy ? 'buy' : 'sell') + (whale ? ' whale' : '') + (r._new ? ' fresh' : '') + '"'
+      + ' title="' + this._e((buy ? t('BUY') : t('SELL')) + ' · ' + px + ' XRP · ' + short(r.maker)) + '"'
+      + ' onclick="Tape.openTx(\'' + this._e(r.hash) + '\')">'
+      + '<span class="tape-bar" style="width:' + w.toFixed(1) + '%"></span>'
+      + '<span class="tape-sd">' + (buy ? '▲' : '▼') + '</span>'
+      + '<span class="tape-sz">' + Cockpit.cnum(xrp, xrp >= 1 ? 2 : 4) + '<i>XRP</i></span>'
+      + '<span class="tape-tok">' + (whale ? '🐋 ' : '') + Cockpit.cnum(r.amountTok || 0, 2) + '</span>'
+      + '<span class="tape-px">' + px + '</span>'
+      + '<span class="tape-who" onclick="event.stopPropagation();WalletScan.open(\'' + this._e(r.maker) + '\')">' + this._e(short(r.maker)) + ' 🕵️</span>'
+      + '<span class="tape-age">' + this._age(r.ts) + '</span>'
+      + '</div>';
+  }
+};
+
+// ── HOLDERS ───────────────────────────────────────────────────────────────────────────────────────
+// The whole trustline set for the token on screen, biggest first, with each holder's share of the
+// circulating supply — opened by tapping the Trustlines stat under the chart, which is where the
+// question ("who holds this?") actually occurs to you. Read straight off the ledger via account_lines
+// on the issuer, paginated to the end rather than stopping at the first page like the Orders tab did.
+const HoldersUI = {
+  PAGES: 60, PAGE: 400, SHOW: 250, TTL: 60000,
+  _rows: [], _key: null, _ts: 0, _busy: false, _q: '', _sup: 0, _shown: 0, _err: null, _capped: false,
+  _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  _key0() { try { return TK().issuer + '|' + curCode(TK().currency); } catch { return null; } },
+
+  open() {
+    const sym = TKSYM();
+    $('overlayRoot').innerHTML = '<div class="overlay"><div class="sheet">'
+      + '<button class="closex" onclick="Confirm.close()">✕</button>'
+      + '<h2>' + this._e(t('HOLDERS') + ' · ' + sym) + '</h2>'
+      + '<input id="hldQ" class="hld-q" placeholder="' + this._e(t('Search address…')) + '" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="HoldersUI.search(this.value)">'
+      + '<div id="hldHead" class="hld-head"></div>'
+      + '<div id="hldBody"><div class="spinner"></div><p class="note" style="text-align:center">' + this._e(t('Reading the ledger…')) + '</p></div>'
+      + '</div></div>';
+    this.load();
+  },
+  search(v) { this._q = (v || '').trim().toLowerCase(); this._shown = this.SHOW; this.render(); },
+  more() { this._shown += this.SHOW; this.render(); },
+
+  async load(force) {
+    const key = this._key0(); if (!key) return;
+    this._q = ''; this._shown = this.SHOW; this._err = null;
+    if (!force && this._key === key && this._rows.length && now() - this._ts < this.TTL) { this.render(); return; }
+    if (this._busy) return;
+    this._busy = true; this._key = key; this._rows = []; this._sup = 0; this._capped = false;
+    const iss = TK().issuer, code = curCode(TK().currency);
+    try {
+      let marker, page = 0, out = [];
+      do {
+        const q = { command: 'account_lines', account: iss, ledger_index: 'validated', limit: this.PAGE };
+        if (marker) q.marker = marker;
+        const r = await XRPL.req(q);
+        if (this._key0() !== key) { this._busy = false; return; }   // token switched mid-scan
+        ((r && r.result && r.result.lines) || []).forEach(l => {
+          if (l.currency !== code) return;
+          // account_lines is written from the ISSUER's side, so a holder's balance is the negative of it.
+          const bal = -Number(l.balance);
+          if (!(bal > 0)) return;
+          out.push({ addr: l.account, bal });
+        });
+        marker = r && r.result && r.result.marker;
+        page++;
+        const b = $('hldBody');
+        if (b && page % 3 === 0) { const p = b.querySelector('.note'); if (p) p.textContent = t('Reading the ledger… {n} holders').replace('{n}', fmt(out.length, 0)); }
+      } while (marker && page < this.PAGES);
+      out.sort((a, b) => b.bal - a.bal);
+      this._rows = out; this._sup = out.reduce((s, x) => s + x.bal, 0); this._ts = now();
+      this._capped = !!marker;
+      DBG.info('holders: ' + out.length + ' of ' + TKSYM() + ' across ' + page + ' page(s)' + (marker ? ' (capped)' : ''));
+    } catch (e) {
+      this._err = (e && e.message) || String(e);
+      DBG.warn('holders: read failed — ' + this._err);
+    }
+    this._busy = false; this.render();
+  },
+
+  render() {
+    const body = $('hldBody'); if (!body) return;
+    const head = $('hldHead');
+    if (this._err && !this._rows.length) {
+      if (head) head.innerHTML = '';
+      body.innerHTML = '<p class="note">' + this._e(t('Could not read the holder list.') + ' ' + this._err) + '</p>';
+      return;
+    }
+    const sym = TKSYM(), me = (typeof Wallet !== 'undefined' && Wallet.addr) || '';
+    const all = this._rows, q = this._q;
+    const list = q ? all.filter(h => h.addr.toLowerCase().includes(q)) : all;
+    if (head) {
+      head.innerHTML = '<span>' + fmt(all.length, 0) + ' ' + this._e(t('holders'))
+        + (this._capped ? ' <b title="' + this._e(t('This token has more trustlines than one read can return — the shares below are of what was read.')) + '">' + this._e(t('(partial)')) + '</b>' : '') + '</span>'
+        + '<span>' + this._e(t('Circulating')) + ' <b>' + Cockpit.cnum(this._sup, 2) + ' ' + this._e(sym) + '</b></span>';
+    }
+    if (!list.length) {
+      body.innerHTML = '<p class="note">' + this._e(all.length ? t('No holder matches that address.') : t('No holders found.')) + '</p>';
+      return;
+    }
+    const cut = list.slice(0, this._shown);
+    const sup = this._sup || 0;
+    body.innerHTML = cut.map((h, i) => {
+      const pct = sup > 0 ? (h.bal / sup * 100) : 0;
+      const rank = q ? (all.indexOf(h) + 1) : (i + 1);
+      const mine = h.addr === me;
+      return '<div class="hld-row' + (mine ? ' me' : '') + '" onclick="WalletScan.open(\'' + this._e(h.addr) + '\')">'
+        + '<span class="hld-bar" style="width:' + Math.max(1.5, Math.min(100, pct)).toFixed(2) + '%"></span>'
+        + '<span class="hld-rk">#' + rank + '</span>'
+        + '<span class="hld-ad">' + this._e(short(h.addr)) + (mine ? ' <b>' + this._e(t('you')) + '</b>' : '') + ' 🕵️</span>'
+        + '<span class="hld-bl">' + Cockpit.cnum(h.bal, 2) + '</span>'
+        + '<span class="hld-pc">' + (pct >= 0.01 ? fmt(pct, 2) : '<0.01') + '%</span>'
+        + '</div>';
+    }).join('')
+      + (list.length > cut.length ? '<button class="btn btn-ghost" style="margin-top:10px" onclick="HoldersUI.more()">' + this._e(t('Show more')) + ' (' + fmt(list.length - cut.length, 0) + ')</button>' : '')
+      + '<button class="btn btn-ghost" style="margin-top:8px" onclick="HoldersUI.load(true)">' + this._e(t('↻ Refresh')) + '</button>';
+  }
 };
 
 const Registry = {
@@ -11981,12 +12380,12 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', center: true, title: '🧩 Everything is in one build again', body: 'Development had split in two and each half was missing the other\u2019s work. This release puts them back together: the market order that spends your <b>full</b> YOU PAY amount, the volume attribution, <b>and</b> verified wallet saves, live balances, NFT burn/buy/offer, and the send fix below \u2014 all in one app, all three terminals matching.' },
-    { tab: 'wallet', sel: '#inboxCard', title: '📤 An Outbox, under the Inbox', body: 'A Check you send is yours to take back until it is cashed. Unclaimed Checks you sent now show under <b>Outbox — sent by you</b> with a <b>Cancel</b>, and they count towards the badge. Before, the card could say \u201cNothing waiting right now\u201d while holding a Check you could have cancelled.' },
-    { tab: 'wallet', center: true, title: '🖼️ Token icons are back', body: 'Every icon in the app used to fall back to a single image host. When that host stopped answering, all of them went blank at once. Icons now try several sources in turn and remember the one that works, so no single provider can empty the app again.' },
-    { tab: 'wallet', center: true, title: '💸 Sending a token no longer blames slippage', body: 'Sending an issued token to a wallet with no trustline for it failed with a message about <b>slippage</b>, which had nothing to do with it. It now checks before you sign and says plainly that the other wallet has to add the token\u2019s trustline first \u2014 so you find out before paying a fee.' },
-    { tab: 'nfts', sel: '#nftFind', title: '🔥 NFTs: burn, buy, offer, sell', body: 'Paste any NFT ID \u2014 or tap one in a <b>Wallet Scan</b> \u2014 to see who owns it and what it is listed for, then <b>Buy now</b> or <b>Make an offer</b>. Offers on your own NFTs show when you open them, ready to accept. And <b>🔥 Burn</b> destroys one for good, typing BURN to confirm.' },
-    { tab: 'wallet', center: true, title: 'That\u2019s the reunion', body: 'One version across CORN, XRPMan and V4X, with months of work that had been sitting on the wrong branch. Replay this anytime from <b>☰</b>.' }
+    { tab: 'wallet', center: true, title: '📡 The tape is on the chart now', body: 'Watching a chart used to tell you the price moved but not who moved it, so you went to another app to find out. This release puts the trades themselves under the chart \u2014 live, as they land \u2014 along with the full holder list. Everything below is on the <b>Chart</b> tab.' },
+    { tab: 'trades', sel: '#tapePanel', title: '📡 Every trade, as it happens', body: 'The new <b>TAPE</b> panel: each trade in the token on screen, newest at the top, with the <b>XRP size</b> as the biggest number on the row. Green <b>▲</b> is a buy, red <b>▼</b> a sell, and the shaded bar behind each row is that trade against the largest one on screen \u2014 so a big order is obvious without reading a single number.' },
+    { tab: 'trades', sel: '#tapeSize', title: '🔎 Hide the dust, or catch the whales', body: 'The size chip sets a minimum \u2014 <b>1 / 10 / 100 / 1K XRP</b> \u2014 so a busy token stops burying the trades you care about. Next to it, <b>🔔</b> pops a toast the moment anything lands above a size you pick. Tap <b>TAPE</b> itself to fold the panel away when you want the whole chart back.' },
+    { tab: 'trades', sel: '#st_trust', title: '👥 Who actually holds this', body: 'The <b>Trustlines</b> box is now a button. Tap it for every wallet holding the token, biggest first, with each one\u2019s balance and share of the circulating supply \u2014 your own outlined if you are in there. Search any address, or tap a row to run a <b>Wallet Scan</b> on it.' },
+    { tab: 'trades', sel: '#tapeRows', title: '🕵️ Tap anything', body: 'A row opens that transaction on the explorer. The address on it opens a <b>Wallet Scan</b> of the trader. The feed is a live subscription to the ledger rather than a refresh loop \u2014 the dot beside <b>TAPE</b> is green while it is connected, and it reconnects itself if the node changes.' },
+    { tab: 'wallet', center: true, title: 'That\u2019s the update', body: 'One fewer app to keep open. Replay this anytime from <b>☰</b>.' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
@@ -12037,6 +12436,7 @@ const Coach = {
     { tab: 'discover', sel: '#discoverSeg', title: '3 · Discover tokens', body: 'Two ways to find tokens: <b>Search</b> a ticker / name / r-address, or <b>Browse</b> the whole XRPL by volume, new, market cap, gainers and more. $XRPMAN is always featured.' },
     { tab: 'trades', sel: '#ckptSide', title: '4 · The trading cockpit', body: 'The Chart tab is mission control — live candles plus this <b>Buy / Sell</b> panel. Enter an amount, review impact & slippage, then sign. New tokens get their trustline set for you.' },
     { tab: 'trades', sel: '#tfSeg', title: 'Chart functions', body: 'Timeframes <b>1m→7d</b>, <b>Candle/Line</b>, <b>🧠 AI scan</b>, <b>⚙</b> indicators, <b>⤢</b> reset, <b>⛶</b> pop-out window, and <b>▾</b> for XRP/USD, Price/Mcap & Log scale. Tap <b>❔</b> on the chart anytime for the full Chart Guide.' },
+    { tab: 'trades', sel: '#tapePanel', title: 'The tape — who is buying, and how big', body: 'Every trade in this token as it lands, newest first, with the <b>XRP size</b> as the biggest number on the row. Green <b>▲</b> buys, red <b>▼</b> sells, and the bar behind each row shows its size against the largest on screen. Tap an address to <b>Wallet Scan</b> whoever made it, the <b>All</b> chip to hide dust, <b>🔔</b> to get a toast when something big goes through, and <b>👥</b> for the full holder list.' },
     { tab: 'trades', sel: '#ckptOrderType', title: 'Market or Limit + the GRID bot', body: 'Switch to <b>Limit</b> to open the order popup: set a resting price, stack a <b>ladder</b>, or let the <b>⊞ GRID bot</b> build one around market and split your total across the rungs. Seed wallets place the whole grid in one tap; Xaman signs one at a time.' },
     { tab: 'trades', sel: '#slipChips', title: 'Max slippage + ⚡ Degen', body: '<b>Max slippage</b> is a hard ceiling anchored to the quote you saw. For market trades, the full <b>YOU PAY</b> amount must execute inside that cap or the attempt fails / retries — no quiet partial spend. <b>⚡ DEGEN</b> removes the app\'s confirmation sheet; Xaman approvals still appear and the slippage guardrail stays on.' },
     { tab: 'trades', sel: '.ind-chip.scan', title: 'AI Scan', body: 'Tap <b>🧠</b> to run an AI scan of the chart — it pins key events and levels so you catch the story behind the price.' },
@@ -13542,6 +13942,9 @@ const UI = {
 
         <h4 id="og8">8 · Reading the chart</h4>
         <p>The <b>Chart</b> tab is mission control: a live price chart on top, your buy/sell panel below. The chart now <b>updates in real time</b> — the latest candle ticks up and down with the live price, fastest on the <b>1-minute</b> timeframe. You can switch <b>timeframes</b> (1m up to 7d), toggle <b>Candle/Line</b>, add <b>indicators</b> with the gear, tap <b>🧠</b> to run an AI scan that pins key moments on the chart, pop the chart into a movable window, and switch the price between XRP, USD and market-cap views. The <b>7-day</b> timeframe now digs through a token’s <b>full on-ledger history</b> — up to a year or more for established tokens — instead of just the last few weeks. For a full breakdown of every chart control, open the <b>📈 Chart Guide</b> from this menu or the <b>❔</b> button on the chart.</p>
+
+        <p><b>The tape.</b> Under the meters is <b>TAPE</b> — every trade in this token as it lands, newest at the top, with the <b>XRP size</b> as the biggest number on the row. A green <b>▲</b> is a buy, a red <b>▼</b> a sell, and the shaded bar behind each row is that trade’s size against the largest one on screen, so a big order is obvious at a glance. Tap a row to open it on the explorer, or the address to run a <b>Wallet Scan</b> on whoever made it. The <b>All</b> chip sets a minimum size (1 / 10 / 100 / 1K XRP) to cut the dust, <b>🔔</b> toasts you when a trade lands above a size you choose, and the title collapses the panel if you want the chart back. The feed is a live subscription to the ledger, not a refresh loop — the dot goes green when it is connected.</p>
+        <p><b>Holders.</b> Tap the <b>Trustlines</b> box under the chart (or <b>👥</b> on the tape) for every wallet holding this token, biggest first, each with its balance and share of the circulating supply. Your own wallet is outlined if it is in there, the search box narrows to one address, and tapping any row opens a <b>Wallet Scan</b> of it. It reads the whole trustline set off the ledger, so it is the real list, not the first page of one.</p>
 
         <h4 id="og9">9 · Buying a token (market order)</h4>
         <p>A <b>market order</b> buys right now at the current price. On the Chart tab:</p>
