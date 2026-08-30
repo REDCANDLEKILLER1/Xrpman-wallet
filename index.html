@@ -1859,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.82-scan-art';
+const APP_VERSION = 'v2.6.83-ipfs-hash';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -10359,7 +10359,25 @@ const NFT = {
   LIST_KEY: 'xrpman_nft_list_v1', LIST_TTL: 6048e5, LIST_KEEP: 3,
   _cache: null, _items: [], _scanned: null, _scanning: false, _refreshing: false,
   filter: 'all', group: 'coll', sort: 'new', q: '', page: 0, PAGE: 100, openColl: null, _st: null,
-  loadCache() { if (this._cache) return this._cache; try { const e = JSON.parse(localStorage.getItem(this.CACHE_KEY) || '{}'), t = Date.now(), n = {}; for (const k in e) e[k] && t - (e[k].t || 0) < this.TTL && (n[k] = e[k]); this._cache = n; } catch { this._cache = {}; } return this._cache; },
+  loadCache() {
+    if (this._cache) return this._cache;
+    try {
+      const e = JSON.parse(localStorage.getItem(this.CACHE_KEY) || '{}'), t = Date.now(), n = {};
+      let cut = 0;
+      for (const k in e) {
+        if (!e[k] || t - (e[k].t || 0) >= this.TTL) continue;
+        // Anything cached before IPFS paths were encoded points at a URL whose '#' truncates the file
+        // name — a permanent 404 that the cache would keep serving for the rest of its week. Drop just
+        // those and let them resolve again; everything else that is still fresh stays.
+        if (this._cutShort(e[k].thumb) || this._cutShort(e[k].media)) { cut++; continue; }
+        n[k] = e[k];
+      }
+      if (cut) { try { DBG.info('NFT cache: dropped ' + cut + ' entr' + (cut === 1 ? 'y' : 'ies') + ' whose IPFS path was cut short by an unencoded #'); } catch (x) {} }
+      this._cache = n;
+    } catch { this._cache = {}; }
+    return this._cache;
+  },
+  _cutShort(u) { const s = String(u || ''), i = s.indexOf('/ipfs/'); return i >= 0 && s.indexOf('#', i) > 0; },
   saveCache() { try { localStorage.setItem(this.CACHE_KEY, JSON.stringify(this._cache || {})); } catch {} },
   // Per-address list cache. It keeps exactly the fields scan() maps out of a ledger entry, so a warm
   // list is indistinguishable from a fresh one; only the newest LIST_KEEP wallets are retained.
@@ -10397,15 +10415,17 @@ const NFT = {
   // Resolve ipfs:// AND bare CIDs (Qm…/bafy…) through a gateway — the suite's gallery resolver.
   _resolve(u) {
     if (!u) return '';
-    if (u.startsWith('ipfs://')) return this.GATEWAYS[0] + u.slice(7);
-    if (/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{52,})/.test(u)) return this.GATEWAYS[0] + u;
+    if (u.startsWith('ipfs://')) return this.GATEWAYS[0] + this._ipfsEnc(u.slice(7));
+    if (/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{52,})/.test(u)) return this.GATEWAYS[0] + this._ipfsEnc(u);
+    const m = u.indexOf('/ipfs/');
+    if (m >= 0) return u.slice(0, m + 6) + this._ipfsEnc(u.slice(m + 6));   // already a gateway URL — its file name can still carry a '#'
     return u;
   },
   _detectType(uri) {
     const l = (uri || '').toLowerCase();
-    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif)(\?|#|$)/.test(l)) return 'image';
-    if (/\.(mp4|webm|mov|avi|mkv|m4v)(\?|#|$)/.test(l)) return 'video';
-    if (/\.(mp3|wav|ogg|flac|aac|m4a)(\?|#|$)/.test(l)) return 'audio';
+    if (/\.(png|jpg|jpeg|gif|webp|svg|bmp|avif)(\?|#|%|$)/.test(l)) return 'image';
+    if (/\.(mp4|webm|mov|avi|mkv|m4v)(\?|#|%|$)/.test(l)) return 'video';
+    if (/\.(mp3|wav|ogg|flac|aac|m4a)(\?|#|%|$)/.test(l)) return 'audio';
     return 'data';
   },
   _typeFromMime(mime) { if (!mime) return null; mime = String(mime).toLowerCase(); if (mime.startsWith('audio/')) return 'audio'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('image/')) return 'image'; return null; },
@@ -10691,11 +10711,18 @@ const NFT = {
   // Extract the IPFS path (CID + subpath) from an ipfs:// URL, a gateway URL, or a bare CID — else null.
   _ipfsPath(u) {
     if (!u) return null;
-    if (u.startsWith('ipfs://')) return u.slice(7);
-    const m = u.indexOf('/ipfs/'); if (m >= 0) return u.slice(m + 6);
-    if (/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{52,})/.test(u)) return u;
+    if (u.startsWith('ipfs://')) return this._ipfsEnc(u.slice(7));
+    const m = u.indexOf('/ipfs/'); if (m >= 0) return this._ipfsEnc(u.slice(m + 6));
+    if (/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{52,})/.test(u)) return this._ipfsEnc(u);
     return null;
   },
+  // A file inside an IPFS directory can legitimately be named with characters that are STRUCTURAL in a
+  // URL. 'Trufi#02.json' is a real file, but pasted after a gateway prefix the '#' opens a fragment, so
+  // every gateway is politely asked for 'Trufi' and every one of them answers 404 — which looks exactly
+  // like art that has been unpinned. Encode only the delimiters: the path may already carry valid
+  // percent-escapes, and encodeURIComponent would double-encode those and eat the slashes as well.
+  // Idempotent by construction — '%23' contains no '#', so re-encoding an encoded path is a no-op.
+  _ipfsEnc(s) { return String(s == null ? '' : s).replace(/#/g, '%23').replace(/\?/g, '%3F').replace(/ /g, '%20'); },
   // Render a thumbnail that falls back to the NEXT gateway on error (fixes iOS Safari, where the
   // single default gateway often fails to load) before showing a placeholder.
   _thumbImg(url, type, cls) {
@@ -10749,12 +10776,17 @@ const NFT = {
       el.replaceWith(d);
     } catch (e) {}
   },
+  // The media block for one NFT. Shared, so an NFT you do not own shows the same picture (and the same
+  // player) as one you do instead of a wall of ID text where the art should be.
+  _mediaBlock(x) {
+    if (x.type === 'audio') return this._thumbImg(x.thumb || '', 'audio', 'nft-detail-art')
+      + `<audio class="nft-detail-media" style="margin-top:10px" controls autoplay onerror="NFT._mediaFail(this)">${this._mediaSources(x.media)}</audio>`;
+    if (x.type === 'video') return `<video class="nft-detail-media" controls autoplay playsinline onerror="NFT._mediaFail(this)">${this._mediaSources(x.media)}</video>`;
+    return this._thumbImg(x.media || x.thumb || '', 'image', 'nft-detail-art');
+  },
   detail(id) {
     const x = this._items.find(i => i.id === id); if (!x) return;
-    let media;
-    if (x.type === 'audio') media = this._thumbImg(x.thumb || '', 'audio', 'nft-detail-art') + `<audio class="nft-detail-media" style="margin-top:10px" controls autoplay onerror="NFT._mediaFail(this)">${this._mediaSources(x.media)}</audio>`;
-    else if (x.type === 'video') media = `<video class="nft-detail-media" controls autoplay playsinline onerror="NFT._mediaFail(this)">${this._mediaSources(x.media)}</video>`;
-    else media = this._thumbImg(x.media, 'image', 'nft-detail-art');
+    const media = this._mediaBlock(x);
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2 style="font-size:1em">${this._e(x.name || 'NFT')}</h2>
@@ -10852,14 +10884,16 @@ const NFT = {
     const owner = info.owner || '', mine = owner === Wallet.addr;
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
-      <h2 style="font-size:1em">NFT</h2>
+      <h2 style="font-size:1em" id="nftForeignName">NFT</h2>
       <p class="note" style="margin-top:0">${mine ? 'You own this one.' : 'Owned by ' + this._e(short(owner))}</p>
-      <div class="row"><span class="k">NFT ID</span><span class="v">${short(id)}</span></div>
+      <div id="nftForeignArt">${this._thumbImg('', 'image', 'nft-detail-art')}</div>
+      <div class="row" style="margin-top:10px"><span class="k">NFT ID</span><span class="v">${short(id)}</span></div>
       <div class="row"><span class="k">Issuer</span><span class="v">${short(info.issuer || '')}</span></div>
       ${Number(info.transfer_fee) ? `<div class="row"><span class="k">Creator royalty</span><span class="v">${(Number(info.transfer_fee) / 1000).toFixed(3)}%</span></div>` : ''}
       <div id="nftOfferBox"><p class="note" style="text-align:center">Checking the ledger for offers…</p></div>
       <button class="btn btn-ghost" style="margin-top:10px" onclick="window.open('${CONFIG.explorerBase}/nft/${id}','_blank')">Explorer ↗</button>
     </div></div>`;
+    this._foreignArt(id, info);                          // resolves alongside the offer lookup, not after it
     const o = await this.offers(id);
     const box = $('nftOfferBox'); if (!box) return;      // sheet was closed while we were asking
     const best = this._bestSell(o.sell), mineBid = this._myOffer(o.buy);
@@ -10874,6 +10908,17 @@ const NFT = {
     if (mineBid) h += `<div class="row" style="margin-top:8px"><span class="k">Your offer</span><span class="v">${this._xrp(mineBid.amount)}</span></div>`
       + `<button class="btn btn-ghost" style="margin-top:8px" onclick="NFT.withdrawOffer('${mineBid.nft_offer_index}','${id}')">↩ Withdraw my offer</button>`;
     box.innerHTML = h;
+  },
+  // nft_info carries the URI, so someone else's NFT can be resolved through the same cache and gateway
+  // chain as your own — no reason to show a picture only for the ones you happen to hold.
+  async _foreignArt(id, info) {
+    const it = { id, uri: this._hex((info && info.uri) || ''), serial: (info && info.nft_serial) || 0, taxon: info && info.nft_taxon };
+    if (!it.uri) return;
+    try { this.loadCache(); await this._meta(it); this.saveCache(); } catch (e) { return; }
+    const box = $('nftForeignArt'); if (!box) return;    // the sheet was closed while we were resolving
+    if (!it.media && !it.thumb) return;                  // nothing found — keep the placeholder
+    box.innerHTML = this._mediaBlock(it);
+    const h = $('nftForeignName'); if (h && it.name) h.textContent = it.name;
   },
   // Bids on an NFT you already hold. The Inbox only ever finds offers ADDRESSED to you (it scans
   // account_tx for a Destination), so an open bid from someone who simply wants the NFT was invisible.
