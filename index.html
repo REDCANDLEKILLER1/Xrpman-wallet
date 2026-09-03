@@ -1439,7 +1439,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       <button class="btn btn-neon" style="width:auto;padding:7px 16px" onclick="Inbox.open()" data-i18n="Open ›">Open ›</button>
     </div>
     <p class="note" id="inboxSummary" style="margin-top:6px">—</p>
-    <p class="note" style="margin-top:2px;opacity:.75" data-i18n-html="Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and cancel <b>Checks you sent</b> that nobody has claimed. Nothing moves without your approval.">Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and cancel <b>Checks you sent</b> that nobody has claimed. Nothing moves without your approval.</p>
+    <p class="note" style="margin-top:2px;opacity:.75" data-i18n-html="Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and take back <b>NFTs and Checks you sent</b> that nobody has claimed. Nothing moves without your approval.">Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and take back <b>NFTs and Checks you sent</b> that nobody has claimed. Nothing moves without your approval.</p>
   </div>
 
   <!-- Bulk distribution. Hidden unless a seed wallet is loaded: it signs hundreds of transactions
@@ -1859,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.85-ticket-sweep';
+const APP_VERSION = 'v2.6.86-nft-outbox';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -2963,6 +2963,15 @@ Object.assign(I18N.dict.ja, {"<b>Kept live.</b> Your balances refresh on their o
 Object.assign(I18N.dict.fr, {"Find":"Chercher","Paste an NFT ID — view, buy or offer…":"Collez un identifiant de NFT — voir, acheter ou proposer…","Connect a signing wallet to burn":"Connectez un portefeuille signataire pour brûler","Connect a signing wallet to buy":"Connectez un portefeuille signataire pour acheter","Connect a signing wallet to sell":"Connectez un portefeuille signataire pour vendre","Connect a signing wallet to make an offer":"Connectez un portefeuille signataire pour faire une offre","Type BURN to confirm":"Tapez BURN pour confirmer","NFT burned 🔥 — reserve returned":"NFT brûlé 🔥 — réserve restituée","Bought ✔ — it will appear in your NFT vault":"Acheté ✔ — il apparaîtra dans votre coffre NFT","Sold ✔ — the XRP is on its way":"Vendu ✔ — les XRP sont en route","Offer sent ✔ — you can withdraw it any time from this NFT":"Offre envoyée ✔ — vous pouvez la retirer à tout moment depuis ce NFT","Offer withdrawn ✔ — reserve returned":"Offre retirée ✔ — réserve restituée","That is not an NFT ID — paste the full 64-character NFTokenID":"Ce n’est pas un identifiant de NFT — collez le NFTokenID complet de 64 caractères","Could not find that NFT on the ledger":"Impossible de trouver ce NFT sur le registre","That NFT has been burned — it no longer exists":"Ce NFT a été brûlé — il n’existe plus","Looking up NFT…":"Recherche du NFT…","Enter an amount in XRP":"Saisissez un montant en XRP","That one is already yours":"Celui-ci est déjà à vous","<b>Your cap is remembered.</b> A new install starts at the tightest preset, <b>0.009%</b>, and from then on the app keeps whatever you last chose — a preset, Auto, or a typed value. Before this it was never saved, so every launch quietly snapped back to 0.25% and a cap you thought you had set had stopped applying.":"<b>Votre plafond est mémorisé.</b> Une nouvelle installation démarre au préréglage le plus serré, <b>0,009 %</b>, puis l’app conserve votre dernier choix — un préréglage, Auto, ou une valeur saisie. Auparavant rien n’était enregistré : chaque lancement revenait discrètement à 0,25 %, et un plafond que vous pensiez avoir réglé ne s’appliquait plus.","<b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.":"<b>Brûler un NFT.</b> Ouvrez un NFT que vous possédez et touchez <b>🔥 Burn this NFT</b>. Cela le détruit définitivement sur le registre — personne ne peut le récupérer ni le re-minter, vous compris — vous devez donc taper le mot BURN pour confirmer. La réserve d’environ 0,2 XRP qu’il immobilisait vous revient. Si un NFT est marqué comme destructible par son émetteur, la fiche vous le dit : cela signifie qu’il peut le détruire, que vous le fassiez ou non.","<b>Buying, and offering.</b> Paste any NFT ID into the box under the search bar, or tap an NFT in a <b>Wallet Scan</b> result, to open someone else’s NFT. If it is listed you see the asking price and a <b>🛒 Buy now</b> button; listed or not, you can <b>💰 Make an offer</b> in XRP. An offer does not move your money — the owner accepts it whenever they like — but it does hold about <b>0.2 XRP of reserve</b> until it is accepted or you withdraw it, and you withdraw it from the same screen. Listings made on any XRPL marketplace are ordinary on-ledger offers, so they all appear here.":"<b>Acheter et proposer.</b> Collez n’importe quel identifiant de NFT dans le champ sous la barre de recherche, ou touchez un NFT dans un résultat de <b>Wallet Scan</b>, pour ouvrir le NFT de quelqu’un d’autre. S’il est en vente, vous voyez le prix demandé et un bouton <b>🛒 Buy now</b> ; en vente ou non, vous pouvez <b>💰 Make an offer</b> en XRP. Une offre ne déplace pas votre argent — le propriétaire l’accepte quand il le souhaite — mais elle immobilise environ <b>0,2 XRP de réserve</b> jusqu’à son acceptation ou son retrait, et vous la retirez depuis le même écran. Les annonces publiées sur n’importe quelle place de marché XRPL sont de simples offres inscrites au registre : elles apparaissent donc toutes ici.","<b>Selling.</b> Open one of your own NFTs and any open offers on it appear at the bottom, best first, with a one-tap <b>Sell</b>. That is wider than the Inbox, which only ever sees offers addressed specifically to you.":"<b>Vendre.</b> Ouvrez l’un de vos propres NFT : les offres en cours apparaissent en bas, la meilleure en premier, avec un bouton <b>Sell</b> en un geste. C’est plus large que la boîte de réception, qui ne voit que les offres qui vous sont expressément adressées."});
 Object.assign(I18N.dict.es, {"Find":"Buscar","Paste an NFT ID — view, buy or offer…":"Pega un ID de NFT — ver, comprar u ofertar…","Connect a signing wallet to burn":"Conecta una cartera con firma para quemar","Connect a signing wallet to buy":"Conecta una cartera con firma para comprar","Connect a signing wallet to sell":"Conecta una cartera con firma para vender","Connect a signing wallet to make an offer":"Conecta una cartera con firma para hacer una oferta","Type BURN to confirm":"Escribe BURN para confirmar","NFT burned 🔥 — reserve returned":"NFT quemado 🔥 — reserva devuelta","Bought ✔ — it will appear in your NFT vault":"Comprado ✔ — aparecerá en tu bóveda de NFT","Sold ✔ — the XRP is on its way":"Vendido ✔ — los XRP van en camino","Offer sent ✔ — you can withdraw it any time from this NFT":"Oferta enviada ✔ — puedes retirarla en cualquier momento desde este NFT","Offer withdrawn ✔ — reserve returned":"Oferta retirada ✔ — reserva devuelta","That is not an NFT ID — paste the full 64-character NFTokenID":"Eso no es un ID de NFT — pega el NFTokenID completo de 64 caracteres","Could not find that NFT on the ledger":"No se encontró ese NFT en el ledger","That NFT has been burned — it no longer exists":"Ese NFT fue quemado — ya no existe","Looking up NFT…":"Buscando el NFT…","Enter an amount in XRP":"Introduce un importe en XRP","That one is already yours":"Ese ya es tuyo","<b>Your cap is remembered.</b> A new install starts at the tightest preset, <b>0.009%</b>, and from then on the app keeps whatever you last chose — a preset, Auto, or a typed value. Before this it was never saved, so every launch quietly snapped back to 0.25% and a cap you thought you had set had stopped applying.":"<b>Tu techo se recuerda.</b> Una instalación nueva empieza en el preajuste más estrecho, <b>0,009 %</b>, y a partir de ahí la app conserva lo último que elegiste — un preajuste, Auto o un valor escrito. Antes no se guardaba nada: cada arranque volvía en silencio a 0,25 %, y un techo que creías haber fijado ya no se aplicaba.","<b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.":"<b>Quemar un NFT.</b> Abre un NFT que poseas y toca <b>🔥 Burn this NFT</b>. Eso lo destruye en el ledger de forma permanente — nadie puede recuperarlo ni volver a acuñarlo, tú incluido — por eso hay que escribir la palabra BURN para confirmar. La reserva de ~0,2 XRP que retenía vuelve a ti. Si un NFT está marcado como quemable por su emisor, la ficha te lo indica, porque significa que él también puede destruirlo.","<b>Buying, and offering.</b> Paste any NFT ID into the box under the search bar, or tap an NFT in a <b>Wallet Scan</b> result, to open someone else’s NFT. If it is listed you see the asking price and a <b>🛒 Buy now</b> button; listed or not, you can <b>💰 Make an offer</b> in XRP. An offer does not move your money — the owner accepts it whenever they like — but it does hold about <b>0.2 XRP of reserve</b> until it is accepted or you withdraw it, and you withdraw it from the same screen. Listings made on any XRPL marketplace are ordinary on-ledger offers, so they all appear here.":"<b>Comprar y ofertar.</b> Pega cualquier ID de NFT en el campo bajo la barra de búsqueda, o toca un NFT en un resultado de <b>Wallet Scan</b>, para abrir el NFT de otra persona. Si está a la venta verás el precio pedido y un botón <b>🛒 Buy now</b>; esté a la venta o no, puedes <b>💰 Make an offer</b> en XRP. Una oferta no mueve tu dinero — el dueño la acepta cuando quiera — pero sí retiene unos <b>0,2 XRP de reserva</b> hasta que se acepte o la retires, y la retiras desde la misma pantalla. Los anuncios publicados en cualquier mercado del XRPL son ofertas normales del ledger, así que todos aparecen aquí.","<b>Selling.</b> Open one of your own NFTs and any open offers on it appear at the bottom, best first, with a one-tap <b>Sell</b>. That is wider than the Inbox, which only ever sees offers addressed specifically to you.":"<b>Vender.</b> Abre uno de tus propios NFT y las ofertas abiertas aparecen abajo, la mejor primero, con un <b>Sell</b> de un toque. Es más amplio que la bandeja de entrada, que solo ve las ofertas dirigidas expresamente a ti."});
 Object.assign(I18N.dict.ja, {"Find":"検索","Paste an NFT ID — view, buy or offer…":"NFT IDを貼り付け — 表示・購入・オファー…","Connect a signing wallet to burn":"焼却するには署名できるウォレットを接続してください","Connect a signing wallet to buy":"購入するには署名できるウォレットを接続してください","Connect a signing wallet to sell":"売却するには署名できるウォレットを接続してください","Connect a signing wallet to make an offer":"オファーするには署名できるウォレットを接続してください","Type BURN to confirm":"確認のため BURN と入力","NFT burned 🔥 — reserve returned":"NFTを焼却しました 🔥 — リザーブが返還されました","Bought ✔ — it will appear in your NFT vault":"購入しました ✔ — NFTボールトに表示されます","Sold ✔ — the XRP is on its way":"売却しました ✔ — XRPが送金されます","Offer sent ✔ — you can withdraw it any time from this NFT":"オファーを送信しました ✔ — このNFTからいつでも取り下げられます","Offer withdrawn ✔ — reserve returned":"オファーを取り下げました ✔ — リザーブが返還されました","That is not an NFT ID — paste the full 64-character NFTokenID":"NFT IDではありません — 64文字のNFTokenID全体を貼り付けてください","Could not find that NFT on the ledger":"そのNFTはレジャー上で見つかりませんでした","That NFT has been burned — it no longer exists":"そのNFTは焼却済みです — もう存在しません","Looking up NFT…":"NFTを検索中…","Enter an amount in XRP":"XRPの金額を入力してください","That one is already yours":"それはすでにあなたのものです","<b>Your cap is remembered.</b> A new install starts at the tightest preset, <b>0.009%</b>, and from then on the app keeps whatever you last chose — a preset, Auto, or a typed value. Before this it was never saved, so every launch quietly snapped back to 0.25% and a cap you thought you had set had stopped applying.":"<b>上限は記憶されます。</b> 新規インストールは最も狭いプリセット <b>0.009%</b> から始まり、以降は最後に選んだ設定（プリセット・Auto・手入力のいずれか）を保持します。これまでは保存されていなかったため、起動のたびに静かに0.25%へ戻り、設定したはずの上限が効かなくなっていました。","<b>Burning one.</b> Open an NFT you own and tap <b>🔥 Burn this NFT</b>. That destroys it on the ledger permanently — nobody can recover or re-mint it, including you — so you have to type the word BURN to confirm. The ~0.2 XRP reserve it was holding comes back to you. If an NFT is marked burnable by its issuer, the sheet says so, because it means they can destroy it whether or not you do.":"<b>NFTを焼却する。</b> 所有しているNFTを開き、<b>🔥 Burn this NFT</b> をタップします。レジャー上から完全に消滅し、あなたを含め誰も復元も再ミントもできません。そのため確認として BURN と入力する必要があります。保持していた約0.2 XRPのリザーブは返還されます。発行者による焼却が許可されているNFTの場合はその旨が表示されます — あなたが焼却しなくても発行者が破棄できるという意味だからです。","<b>Buying, and offering.</b> Paste any NFT ID into the box under the search bar, or tap an NFT in a <b>Wallet Scan</b> result, to open someone else’s NFT. If it is listed you see the asking price and a <b>🛒 Buy now</b> button; listed or not, you can <b>💰 Make an offer</b> in XRP. An offer does not move your money — the owner accepts it whenever they like — but it does hold about <b>0.2 XRP of reserve</b> until it is accepted or you withdraw it, and you withdraw it from the same screen. Listings made on any XRPL marketplace are ordinary on-ledger offers, so they all appear here.":"<b>購入とオファー。</b> 検索バーの下の欄にNFT IDを貼り付けるか、<b>Wallet Scan</b> の結果でNFTをタップすると、他人のNFTを開けます。出品中なら提示価格と <b>🛒 Buy now</b> ボタンが表示されます。出品の有無にかかわらず、XRPで <b>💰 Make an offer</b> ができます。オファーを出しても資金は動きません — 所有者はいつでも承諾できます — ただし承諾または取り下げまで約 <b>0.2 XRP のリザーブ</b> を保持します。取り下げは同じ画面から行えます。XRPLのどのマーケットプレイスの出品も通常のオンレジャーのオファーなので、すべてここに表示されます。","<b>Selling.</b> Open one of your own NFTs and any open offers on it appear at the bottom, best first, with a one-tap <b>Sell</b>. That is wider than the Inbox, which only ever sees offers addressed specifically to you.":"<b>売却する。</b> 自分のNFTを開くと、届いているオファーが下部に高い順で表示され、ワンタップの <b>Sell</b> が使えます。受信箱は自分宛に指定されたオファーしか見えないため、こちらのほうが広く拾えます。"});
+Object.assign(I18N.dict.fr, {"NFT offered to anyone, free":"NFT offert à qui le prend, gratuit"});
+Object.assign(I18N.dict.es, {"NFT offered to anyone, free":"NFT ofrecido a cualquiera, gratis"});
+Object.assign(I18N.dict.ja, {"NFT offered to anyone, free":"誰でも受け取れる無料のNFT"});
+Object.assign(I18N.dict.fr, {"<b>NFTs you sent.</b> Handing an NFT to someone creates an offer they have to accept, and until they do it sits on the ledger holding about <b>0.2 XRP of your reserve</b>. Those now appear in the Outbox beside unclaimed Checks, each with <b>Take back</b>. Before this the only way to reach one was to already know which of your NFTs it was on — so a gift nobody accepted was invisible, and its reserve stayed locked indefinitely. Listings and bids you placed appear below under <b>On the market</b>, uncounted because they are working as intended, with the reserve they hold stated; anything past its expiry date is flagged, because that reserve is doing nothing at all.":"<b>Les NFT que vous avez envoyés.</b> Offrir un NFT crée une offre que le destinataire doit accepter, et jusque-là elle reste sur le registre en immobilisant environ <b>0,2 XRP de votre réserve</b>. Ces offres apparaissent désormais dans la boîte d’envoi à côté des chèques non réclamés, chacune avec <b>Reprendre</b>. Auparavant, le seul moyen d’y accéder était de savoir déjà sur lequel de vos NFT elle portait — un cadeau que personne n’acceptait restait donc invisible, sa réserve bloquée indéfiniment. Les mises en vente et les offres que vous avez faites apparaissent en dessous sous <b>Sur le marché</b>, non comptées car elles fonctionnent normalement, avec la réserve qu’elles immobilisent ; tout ce qui a dépassé sa date d’expiration est signalé, car cette réserve ne sert plus à rien."});
+Object.assign(I18N.dict.es, {"<b>NFTs you sent.</b> Handing an NFT to someone creates an offer they have to accept, and until they do it sits on the ledger holding about <b>0.2 XRP of your reserve</b>. Those now appear in the Outbox beside unclaimed Checks, each with <b>Take back</b>. Before this the only way to reach one was to already know which of your NFTs it was on — so a gift nobody accepted was invisible, and its reserve stayed locked indefinitely. Listings and bids you placed appear below under <b>On the market</b>, uncounted because they are working as intended, with the reserve they hold stated; anything past its expiry date is flagged, because that reserve is doing nothing at all.":"<b>Los NFT que enviaste.</b> Regalar un NFT crea una oferta que la otra persona tiene que aceptar, y hasta que lo haga queda en el ledger reteniendo unos <b>0,2 XRP de tu reserva</b>. Ahora aparecen en la bandeja de salida junto a los cheques sin reclamar, cada una con <b>Recuperar</b>. Antes la única forma de llegar a una era saber ya sobre cuál de tus NFT estaba — así que un regalo que nadie aceptaba era invisible y su reserva quedaba bloqueada indefinidamente. Las publicaciones en venta y las ofertas que hiciste aparecen debajo en <b>En el mercado</b>, sin contarse porque funcionan como deben, indicando la reserva que retienen; todo lo que ha pasado su fecha de caducidad se señala, porque esa reserva no está haciendo nada."});
+Object.assign(I18N.dict.ja, {"<b>NFTs you sent.</b> Handing an NFT to someone creates an offer they have to accept, and until they do it sits on the ledger holding about <b>0.2 XRP of your reserve</b>. Those now appear in the Outbox beside unclaimed Checks, each with <b>Take back</b>. Before this the only way to reach one was to already know which of your NFTs it was on — so a gift nobody accepted was invisible, and its reserve stayed locked indefinitely. Listings and bids you placed appear below under <b>On the market</b>, uncounted because they are working as intended, with the reserve they hold stated; anything past its expiry date is flagged, because that reserve is doing nothing at all.":"<b>あなたが送ったNFT。</b> NFTを譲渡すると相手が承諾する必要のあるオファーが作られ、承諾されるまでレジャー上に残り、約 <b>0.2 XRP のリザーブ</b> を保持し続けます。これらが未受取の小切手と並んで送信トレイに表示され、それぞれに <b>取り戻す</b> が付きました。以前は、そのオファーがどのNFTに付いているかを既に知っていなければ辿り着けなかったため、誰も受け取らなかった贈り物は見えないまま、リザーブが無期限に固定されていました。出品やあなたが出した入札はその下の <b>マーケットに出ているもの</b> に、正常な状態なのでカウントせずに、保持しているリザーブとともに表示されます。期限を過ぎたものは、そのリザーブが完全に無駄になっているため印が付きます。"});
+Object.assign(I18N.dict.fr, {"NFT you sent":"NFT que vous avez envoyé","NFT offered to one wallet":"NFT proposé à un seul portefeuille","NFT listed for sale":"NFT mis en vente","Your bid on an NFT":"Votre offre sur un NFT","not claimed yet":"pas encore réclamé","expired — reserve still held":"expiré — la réserve reste immobilisée","expires":"expire le","Take back":"Reprendre","Withdraw":"Retirer","On the market":"Sur le marché","listed / bid":"en vente / offre","Not claimed yet — you can take any of these back and nothing moves.":"Pas encore réclamé — vous pouvez tout reprendre, rien ne bouge.","Working as intended — listed, or a bid you placed. Each holds ~0.2 XRP of reserve ({x} XRP in total) until it is accepted or withdrawn.":"Fonctionne normalement — en vente, ou une offre que vous avez faite. Chacune immobilise ~0,2 XRP de réserve ({x} XRP au total) jusqu’à son acceptation ou son retrait.","Withdrawn ✔ — the NFT is fully yours again and ~0.2 XRP reserve is back":"Retiré ✔ — le NFT est de nouveau entièrement à vous et ~0,2 XRP de réserve est restitué","Bid withdrawn ✔ — ~0.2 XRP reserve is back":"Offre retirée ✔ — ~0,2 XRP de réserve est restitué","Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b> — and, below them, what <b>you</b> sent that nobody has claimed. Read-only until you approve each one. Tap 🕵️ next to an address to see who they are.":"Ce qui a été envoyé à votre portefeuille et attend une confirmation — <b>transferts de NFT</b> et <b>chèques</b> — et, en dessous, ce que <b>vous</b> avez envoyé et que personne n’a réclamé. Lecture seule jusqu’à votre approbation. Touchez 🕵️ à côté d’une adresse pour savoir qui c’est.","NFT transfers and Checks people send you show up here — and so does anything you sent that is still waiting to be claimed.":"Les transferts de NFT et les chèques qu’on vous envoie apparaissent ici — ainsi que tout ce que vous avez envoyé et qui attend encore d’être réclamé.","Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and take back <b>NFTs and Checks you sent</b> that nobody has claimed. Nothing moves without your approval.":"Réclamez les <b>transferts de NFT</b> et <b>chèques</b> qu’on envoie à votre portefeuille, et reprenez les <b>NFT et chèques que vous avez envoyés</b> que personne n’a réclamés. Rien ne bouge sans votre approbation."});
+Object.assign(I18N.dict.es, {"NFT you sent":"NFT que enviaste","NFT offered to one wallet":"NFT ofrecido a una sola cartera","NFT listed for sale":"NFT puesto en venta","Your bid on an NFT":"Tu oferta por un NFT","not claimed yet":"aún sin reclamar","expired — reserve still held":"caducado — la reserva sigue retenida","expires":"caduca el","Take back":"Recuperar","Withdraw":"Retirar","On the market":"En el mercado","listed / bid":"en venta / oferta","Not claimed yet — you can take any of these back and nothing moves.":"Aún sin reclamar — puedes recuperar cualquiera y nada se mueve.","Working as intended — listed, or a bid you placed. Each holds ~0.2 XRP of reserve ({x} XRP in total) until it is accepted or withdrawn.":"Funciona como debe — en venta, o una oferta que hiciste. Cada una retiene ~0,2 XRP de reserva ({x} XRP en total) hasta que se acepte o se retire.","Withdrawn ✔ — the NFT is fully yours again and ~0.2 XRP reserve is back":"Retirado ✔ — el NFT vuelve a ser totalmente tuyo y ~0,2 XRP de reserva está de vuelta","Bid withdrawn ✔ — ~0.2 XRP reserve is back":"Oferta retirada ✔ — ~0,2 XRP de reserva está de vuelta","Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b> — and, below them, what <b>you</b> sent that nobody has claimed. Read-only until you approve each one. Tap 🕵️ next to an address to see who they are.":"Lo que te han enviado y necesita un toque para aceptarse — <b>transferencias de NFT</b> y <b>cheques</b> — y, debajo, lo que <b>tú</b> enviaste y nadie ha reclamado. Solo lectura hasta que apruebes cada uno. Toca 🕵️ junto a una dirección para ver quién es.","NFT transfers and Checks people send you show up here — and so does anything you sent that is still waiting to be claimed.":"Las transferencias de NFT y los cheques que te envían aparecen aquí — y también todo lo que enviaste y sigue esperando a ser reclamado.","Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and take back <b>NFTs and Checks you sent</b> that nobody has claimed. Nothing moves without your approval.":"Reclama las <b>transferencias de NFT</b> y <b>cheques</b> que te envían, y recupera los <b>NFT y cheques que enviaste</b> que nadie ha reclamado. Nada se mueve sin tu aprobación."});
+Object.assign(I18N.dict.ja, {"NFT you sent":"送信したNFT","NFT offered to one wallet":"特定のウォレット宛のNFTオファー","NFT listed for sale":"出品中のNFT","Your bid on an NFT":"NFTへのあなたの入札","not claimed yet":"まだ受け取られていません","expired — reserve still held":"期限切れ — リザーブは保持されたまま","expires":"期限","Take back":"取り戻す","Withdraw":"取り下げる","On the market":"マーケットに出ているもの","listed / bid":"出品 / 入札","Not claimed yet — you can take any of these back and nothing moves.":"まだ受け取られていません — いつでも取り戻せます。資産は動きません。","Working as intended — listed, or a bid you placed. Each holds ~0.2 XRP of reserve ({x} XRP in total) until it is accepted or withdrawn.":"正常な状態です — 出品、またはあなたが出した入札です。それぞれ承諾または取り下げまで約0.2 XRP（合計 {x} XRP）のリザーブを保持します。","Withdrawn ✔ — the NFT is fully yours again and ~0.2 XRP reserve is back":"取り下げました ✔ — NFTは完全にあなたのものに戻り、約0.2 XRPのリザーブが返還されました","Bid withdrawn ✔ — ~0.2 XRP reserve is back":"入札を取り下げました ✔ — 約0.2 XRPのリザーブが返還されました","Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b> — and, below them, what <b>you</b> sent that nobody has claimed. Read-only until you approve each one. Tap 🕵️ next to an address to see who they are.":"ウォレットに届き、タップして受け取る必要があるもの（<b>NFTの譲渡</b>と<b>小切手</b>）と、その下に<b>あなたが</b>送って誰も受け取っていないものが表示されます。承認するまでは読み取り専用です。アドレス横の 🕵️ をタップすると相手を確認できます。","NFT transfers and Checks people send you show up here — and so does anything you sent that is still waiting to be claimed.":"受け取ったNFTの譲渡や小切手がここに表示されます。あなたが送って、まだ受け取られていないものも同様です。","Claim <b>NFT transfers</b> &amp; <b>Checks</b> people send to your wallet, and take back <b>NFTs and Checks you sent</b> that nobody has claimed. Nothing moves without your approval.":"ウォレットに届いた<b>NFTの譲渡</b>や<b>小切手</b>を受け取り、<b>あなたが送って誰も受け取っていないNFTや小切手</b>を取り戻せます。承認なしに資産が動くことはありません。"});
 Object.assign(I18N.dict.fr, {"Releasing":"Libération","Waiting for the ledger window to close…":"Attente de la fermeture de la fenêtre du registre…","Released {n} Ticket(s) — ~{x} XRP reserve returned":"{n} Ticket(s) libéré(s) — ~{x} XRP de réserve restitués","{n} Ticket(s) could not be released — try again in a moment":"{n} Ticket(s) n’ont pas pu être libérés — réessayez dans un instant"});
 Object.assign(I18N.dict.es, {"Releasing":"Liberando","Waiting for the ledger window to close…":"Esperando a que se cierre la ventana del ledger…","Released {n} Ticket(s) — ~{x} XRP reserve returned":"{n} Ticket(s) liberado(s) — ~{x} XRP de reserva devueltos","{n} Ticket(s) could not be released — try again in a moment":"No se pudieron liberar {n} Ticket(s) — inténtalo de nuevo en un momento"});
 Object.assign(I18N.dict.ja, {"Releasing":"解放中","Waiting for the ledger window to close…":"レジャーのウィンドウが閉じるのを待っています…","Released {n} Ticket(s) — ~{x} XRP reserve returned":"{n} 件のチケットを解放しました — 約 {x} XRP のリザーブが返還されました","{n} Ticket(s) could not be released — try again in a moment":"{n} 件のチケットを解放できませんでした — 少し時間をおいて再試行してください"});
@@ -9762,7 +9771,15 @@ const Inbox = {
   // account_objects query as incoming ones, and CheckCancel takes them back — but nothing counted them,
   // so the card sat there saying "Nothing waiting right now" while the send sheet had just told you that
   // you could cancel it from your Inbox. Both statements can't be true; this is the one that was wrong.
-  outCount() { return this.items.filter(i => !i.incoming).length; },
+  outCount() { return this.items.filter(i => !i.incoming && this._nudge(i)).length; },
+  // What deserves a badge. An unclaimed Check or an NFT you handed to one specific wallet that never
+  // accepted it is reason enough to open the card — this is the only place either can be taken back.
+  // A listing on the open market or a bid you deliberately placed is NOT: badging those forever would
+  // just be nagging. An EXPIRED offer counts whatever it is, because that is reserve doing nothing.
+  _nudge(i) {
+    if (i.kind !== 'nftout') return true;
+    return !!i.expired || (i.sell && !!i.to);
+  },
   refreshCard() {
     const card = $('inboxCard'); if (!card) return;
     if (!Wallet.addr) { card.style.display = 'none'; this.items = []; return; }
@@ -9771,6 +9788,8 @@ const Inbox = {
     const parts = [];
     if (n > 0) parts.push(`<b style="color:var(--neon)">${n}</b> ${t('waiting to claim')}`);
     if (o > 0) parts.push(`<b>${o}</b> ${t('sent, not claimed yet')}`);
+    const mk = this.items.filter(i => !i.incoming && !this._nudge(i)).length;
+    if (mk > 0) parts.push(`<b>${mk}</b> ${t('listed / bid')}`);
     const sum = $('inboxSummary'); if (sum) sum.innerHTML = parts.length ? parts.join(' · ') : t('Nothing waiting right now');
     // The badge counts BOTH, so an unclaimed check you sent is reason enough to open the card — that is
     // the only place it can be cancelled from.
@@ -9791,7 +9810,7 @@ const Inbox = {
         <button class="closex" title="Close" onclick="Confirm.close()">✕</button>
       </div>
       <div class="ws-page">
-        <p class="note" style="text-align:center;margin-bottom:12px">${t('Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b>. Read-only until you approve each claim. Tap 🕵️ next to a sender to see who they are.')}</p>
+        <p class="note" style="text-align:center;margin-bottom:12px">${t('Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b> — and, below them, what <b>you</b> sent that nobody has claimed. Read-only until you approve each one. Tap 🕵️ next to an address to see who they are.')}</p>
         <div id="inboxBody"><div class="spinner"></div></div>
       </div>
     </div>`;
@@ -9813,6 +9832,40 @@ const Inbox = {
           found.push({ kind: 'check', incoming: c.Destination === addr, id: c.index, from: c.Account, to: c.Destination, sendMax: c.SendMax });
         }
       } catch (e) { DBG.warn('inbox checks: ' + (e && e.message)); }
+      // NFT offers YOU created — the same idea as an unclaimed Check. The ledger hands them straight
+      // back from account_objects, each holds ~0.2 XRP until it is accepted or withdrawn, and until now
+      // the only way to reach one was to already know which of your NFTs it sat on. So an NFT gifted to
+      // someone who never accepted it was invisible, with its reserve locked, forever.
+      try {
+        let objs = [], typed = true;
+        const page = async (marker) => {
+          const q = { command: 'account_objects', account: addr, ledger_index: 'validated', limit: 400 };
+          if (typed) q.type = 'nft_offer';
+          if (marker) q.marker = marker;
+          const r = await XRPL.req(q);
+          const got = ((r.result && r.result.account_objects) || []).filter(o => !typed ? o.LedgerEntryType === 'NFTokenOffer' : true);
+          objs = objs.concat(got);
+          return r.result && r.result.marker;
+        };
+        let marker, guard = 0;
+        try { do { marker = await page(marker); } while (marker && ++guard < 20); }
+        catch (e1) {
+          // Older nodes reject the type filter outright rather than ignoring it, and the rotation can
+          // land on one — ask for everything and pick these out instead of losing the section.
+          typed = false; objs = []; marker = undefined; guard = 0;
+          do { marker = await page(marker); } while (marker && ++guard < 20);
+        }
+        if (marker) DBG.warn('inbox nft offers: page cap reached — showing the first ' + objs.length);
+        for (const o of objs) {
+          if (o.LedgerEntryType && o.LedgerEntryType !== 'NFTokenOffer') continue;
+          if (o.Owner && o.Owner !== addr) continue;                 // only ever ours; belt and braces
+          const sell = !!((Number(o.Flags) || 0) & 1);               // tfSellNFToken — offering to GIVE it
+          const exp = o.Expiration != null ? this._rippleUnix(o.Expiration) : null;
+          found.push({ kind: 'nftout', incoming: false, id: o.index, nft: o.NFTokenID,
+            to: o.Destination || '', amount: o.Amount, sell,
+            expiration: exp, expired: !!(exp && exp <= Date.now()) });
+        }
+      } catch (e) { DBG.warn('inbox nft offers: ' + (e && e.message)); }
       // NFT transfers + Escrows sent to me — one scan of recent activity, each verified still on-ledger.
       try {
         const r = await XRPL.req({ command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false });
@@ -9841,13 +9894,17 @@ const Inbox = {
   async _exists(id) { try { const r = await XRPL.req({ command: 'ledger_entry', index: id, ledger_index: 'validated' }); return !!(r.result && (r.result.node || r.result.index)); } catch { return false; } },
   _rippleUnix(rt) { return (Number(rt) + 946684800) * 1000; },
   async _escrowLive(owner, seq) { try { const r = await XRPL.req({ command: 'ledger_entry', escrow: { owner, seq }, ledger_index: 'validated' }); return !!(r.result && (r.result.node || r.result.index)); } catch { return false; } },
-  _amt(a) { if (a == null) return ''; if (typeof a === 'string') return fmt(Number(a) / 1e6, 6) + ' XRP'; return fmt(Number(a.value), 6) + ' ' + curDisplay(a.currency); },
+  _e(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+  _amt(a) { if (a == null) return ''; if (typeof a === 'string') return fmt(Number(a) / 1e6, 6) + ' XRP'; return fmt(Number(a.value), 6) + ' ' + this._e(curDisplay(a.currency)); },
+  // Free means zero, whether the ledger expressed it as the drops string '0' or as an IOU amount whose
+  // value is zero. Testing only the string read a zero-value token gift as though it had a price.
+  _freeAmt(a) { if (a == null) return true; if (typeof a === 'string') return !(Number(a) > 0); return !(Number(a.value) > 0); },
   // A sender/recipient address, tappable to open the built-in read-only Wallet Scan on them.
   _who(addr, prep) { if (!addr) return ''; return (prep ? t(prep) + ' ' : '') + '<span class="maker" onclick="event.stopPropagation();WalletScan.open(\'' + addr + '\')" title="' + t('Scan this wallet — read-only') + '">' + short(addr) + ' 🕵️</span>'; },
   _scanBtn(mt) { return '<button class="btn btn-neon wbtn" style="margin-top:' + (mt || 14) + 'px" onclick="WalletScan.open()">🕵️ ' + t('Scan any wallet') + '</button>'; },
   render() {
     const el = $('inboxBody'); if (!el) return;
-    if (!this.items.length) { el.innerHTML = '<p class="note" style="text-align:center">📭 ' + t('Nothing to claim right now.') + '<br>' + t('NFT transfers and Checks people send you will show up here.') + '</p><div style="text-align:center">' + this._scanBtn(4) + '</div>'; return; }
+    if (!this.items.length) { el.innerHTML = '<p class="note" style="text-align:center">📭 ' + t('Nothing to claim right now.') + '<br>' + t('NFT transfers and Checks people send you show up here — and so does anything you sent that is still waiting to be claimed.') + '</p><div style="text-align:center">' + this._scanBtn(4) + '</div>'; return; }
     const inc = this.items.filter(i => i.incoming), out = this.items.filter(i => !i.incoming);
     // A conditional escrow only opens with the sender's release secret — you'll rarely have it, and these are
     // almost always spam. Fold them out of the actionable list into a muted, collapsed section (with an
@@ -9857,9 +9914,16 @@ const Inbox = {
     let h = '';
     if (active.length) h += '<div class="disco-h">' + t('To claim') + '</div>' + active.map(i => this._row(i)).join('');
     if (locked.length) h += this._lockedSection(locked);
-    if (out.length) h += '<div class="disco-h" style="margin-top:14px">' + t('📤 Outbox — sent by you') + '</div>'
-      + '<p class="note" style="margin:2px 0 6px">' + t('Not claimed yet — you can cancel any of these and the funds stay put.') + '</p>'
-      + out.map(i => this._row(i)).join('');
+    // Two different things were being sent out. Something nobody has claimed is stuck and belongs in
+    // the Outbox proper. A listing or a bid is not stuck — it is working as intended — so it gets its
+    // own block, uncounted, with the reserve it is holding stated rather than left to be discovered.
+    const stuck = out.filter(i => this._nudge(i)), market = out.filter(i => !this._nudge(i));
+    if (stuck.length) h += '<div class="disco-h" style="margin-top:14px">' + t('📤 Outbox — sent by you') + '</div>'
+      + '<p class="note" style="margin:2px 0 6px">' + t('Not claimed yet — you can take any of these back and nothing moves.') + '</p>'
+      + stuck.map(i => this._row(i)).join('');
+    if (market.length) h += '<div class="disco-h" style="margin-top:14px">' + t('On the market') + '</div>'
+      + '<p class="note" style="margin:2px 0 6px">' + t('Working as intended — listed, or a bid you placed. Each holds ~0.2 XRP of reserve ({x} XRP in total) until it is accepted or withdrawn.').replace('{x}', fmt(market.length * 0.2, 1)) + '</p>'
+      + market.map(i => this._row(i)).join('');
     h += '<div style="text-align:center">' + this._scanBtn(16) + '</div>';
     el.innerHTML = h;
   },
@@ -9878,6 +9942,28 @@ const Inbox = {
       if (i.conditional) return `<div class="tokrow"><div class="nm"><div class="t">⏳ ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('needs the sender’s secret to release')}</div></div><div class="amt"><span class="note" style="font-size:.78em">${t('Locked')}</span></div></div>`;
       if (!i.ready) { const when = i.finishAfter ? new Date(this._rippleUnix(i.finishAfter)).toLocaleString() : ''; return `<div class="tokrow"><div class="nm"><div class="t">⏳ ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('unlocks')} ${when}</div></div><div class="amt"><span class="note" style="font-size:.78em">${t('Not yet')}</span></div></div>`; }
       return `<div class="tokrow"><div class="nm"><div class="t">⏳ ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('ready to claim')}</div></div><div class="amt"><button class="btn btn-buy" style="width:auto;padding:7px 14px" onclick="Inbox.finishEscrow('${i.id}')">${t('Claim')}</button></div></div>`;
+    }
+    if (i.kind === 'nftout') {
+      const free = this._freeAmt(i.amount);
+      // Four real shapes, and each one is a different sentence. Directed + free is a gift; directed with
+      // a price is a private sale you have not "sent" anywhere; open + priced is a listing; open + free
+      // is a giveaway to whoever gets there first, which read as "listed for sale · no price" before.
+      const label = i.sell
+        ? (i.to ? (free ? '🎁 ' + t('NFT you sent') : '🎁 ' + t('NFT offered to one wallet'))
+                : (free ? '🎁 ' + t('NFT offered to anyone, free') : '💰 ' + t('NFT listed for sale')))
+        : '💰 ' + t('Your bid on an NFT');
+      // Recompute rather than trust the flag stamped at scan time — the Inbox can sit open across the
+      // moment an offer expires, and a background rescan does not always repaint.
+      const expired = i.expiration != null ? (i.expiration <= Date.now()) : !!i.expired;
+      const sub = [];
+      if (i.to) sub.push(this._who(i.to, 'to'));
+      sub.push(short(i.nft));
+      if (!free) sub.push(this._amt(i.amount));
+      if (expired) sub.push('<span style="color:var(--yellow)">⌛ ' + t('expired — reserve still held') + '</span>');
+      else if (i.expiration) sub.push(t('expires') + ' ' + new Date(i.expiration).toLocaleDateString());
+      else if (i.sell && i.to) sub.push(t('not claimed yet'));
+      return `<div class="tokrow"><div class="nm"><div class="t">${label}</div><div class="s">${sub.join(' · ')}</div></div>
+        <div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 12px" onclick="Inbox.cancelNftOffer('${i.id}')">${t(i.sell && i.to && free ? 'Take back' : 'Withdraw')}</button></div></div>`;
     }
     if (i.incoming) return `<div class="tokrow"><div class="nm"><div class="t">🧾 ${t('Check')} · ${this._amt(i.sendMax)}</div><div class="s">${this._who(i.from, 'from')}</div></div>
       <div class="amt" style="display:flex;gap:6px"><button class="btn btn-buy" style="width:auto;padding:7px 12px" onclick="Inbox.cashCheck('${i.id}')">${t('Cash')}</button><button class="btn btn-ghost" style="width:auto;padding:7px 10px" onclick="Inbox.cancelCheck('${i.id}')">${t('Decline')}</button></div></div>`;
@@ -9905,6 +9991,30 @@ const Inbox = {
     const tx = { TransactionType: 'CheckCancel', Account: Wallet.addr, CheckID: id };
     Confirm.show(i.incoming ? 'Decline check' : 'Cancel check', [['Action', i.incoming ? 'Decline incoming check' : 'Cancel your check'], ['Amount', this._amt(i.sendMax)]],
       async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cancel check' }); if (r && r.signed) { toast((i.incoming ? t('Check declined ✔') : t('Check cancelled ✔')), 'ok', 3500); this._after(); } });
+  },
+  // Withdrawing is the same NFTokenCancelOffer the NFT sheet already sends. The difference is only that
+  // you can get to it from here without already knowing which NFT the offer sits on.
+  async cancelNftOffer(id) {
+    const i = this._find(id); if (!i) return;
+    const free = this._freeAmt(i.amount), gift = i.sell && !!i.to && free, mine = i.sell && !!i.to;
+    const action = gift ? 'Take back the NFT you sent'
+      : mine ? 'Withdraw the offer you made to one wallet'
+      : i.sell ? 'Remove this listing'
+      : 'Withdraw your bid';
+    const lines = [['Action', action], ['NFT', short(i.nft)]];
+    if (i.to) lines.push(['Sent to', short(i.to)]);
+    if (!free) lines.push(['Price', this._amt(i.amount)]);
+    if (i.expiration != null && i.expiration <= Date.now()) lines.push(['Note', 'This offer has already expired — nobody can accept it']);
+    lines.push(['Returns', '~0.2 XRP reserve']);
+    Confirm.show(gift ? 'Take the NFT back' : 'Withdraw NFT offer', lines, async () => {
+      const tx = { TransactionType: 'NFTokenCancelOffer', Account: Wallet.addr, NFTokenOffers: [i.id] };
+      const r = await Wallet.signAndSubmit(tx, { cid: this._cid('nftcancel'), label: 'Withdraw NFT offer' });
+      if (r && r.signed) {
+        toast(i.sell ? t('Withdrawn ✔ — the NFT is fully yours again and ~0.2 XRP reserve is back')
+                     : t('Bid withdrawn ✔ — ~0.2 XRP reserve is back'), 'ok', 5000);
+        this._after();
+      }
+    });
   },
   async finishEscrow(id) {
     const i = this._find(id); if (!i) return;
@@ -10833,7 +10943,7 @@ const NFT = {
     $('overlayRoot').innerHTML = `<div class="overlay"><div class="sheet">
       <button class="closex" onclick="Confirm.close()">✕</button>
       <h2>📤 TRANSFER NFT</h2>
-      <p class="note" style="text-align:center">Gift this NFT — it creates a 0-XRP offer the recipient accepts from their Inbox.</p>
+      <p class="note" style="text-align:center">Gift this NFT — it creates a 0-XRP offer the recipient accepts from their Inbox. Until they do it stays yours, holding ~0.2 XRP of reserve, and you can take it back from <b>your</b> Inbox.</p>
       <label class="fl">To — recipient r-address <span style="opacity:.6">(or pick a contact)</span></label>
       <input id="nftTo" class="pin-field" list="nftContactsDL" placeholder="rXXXX… or a saved name" autocomplete="off" autocapitalize="off" spellcheck="false" style="text-align:left">
       ${Contacts.datalist('nftContactsDL')}
@@ -11056,7 +11166,13 @@ const NFT = {
     const tx = { TransactionType: 'NFTokenCreateOffer', Account: Wallet.addr, NFTokenID: id, Amount: '0', Destination: to, Flags: 1 };  // tfSellNFToken
     Confirm.show('Transfer NFT', [['NFT', short(id)], ['To', to + (nm ? ' (' + nm + ')' : '')], ['As', '0-XRP gift offer']], async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('nftxfer'), label: 'Transfer NFT' });
-      if (res.signed) { toast(window.t('Transfer sent —') + ' ' + (nm || short(to)) + ' ' + window.t('can accept it from their Inbox'), 'ok', 5000); setTimeout(() => { try { Contacts.promptSave(to); } catch {} }, 700); }
+      if (res.signed) {
+        toast(window.t('Transfer sent —') + ' ' + (nm || short(to)) + ' ' + window.t('can accept it from their Inbox'), 'ok', 5000);
+        // Drop the scan throttle so the offer just created shows in the Outbox now, the same way a sent
+        // Check does — otherwise it is invisible for up to 45 seconds after you make it.
+        try { Inbox._lastScan = 0; Inbox.scanQuiet(); } catch (e) {}
+        setTimeout(() => { try { Contacts.promptSave(to); } catch {} }, 700);
+      }
     });
   }
 };
@@ -13728,6 +13844,7 @@ const Manual = {
         <b>📇 Address Book</b> — save wallets by name and label so you know who you sent to, and pick them when sending. Each contact has a <b>🔎 Risk scan</b> (and you can scan any address): it reads the address's on-ledger history and shows a <b>HUD report</b> — a threat gauge, key stats, and flagged patterns — tap the Txns / Contacts / Tokens tiles to drill in, and 💾 save the report. See section 18.<br>
         <b>📥 Inbox</b> — when someone sends <b>you</b> an NFT, a Check (or an Escrow matures), it appears here to <b>claim</b> in one tap. Nothing moves without your approval.</p>
         <p><b>The Outbox.</b> A Check you send sits on the ledger until the other side cashes it, and until then it is yours to take back. Unclaimed Checks you sent now appear in the Inbox under <b>📤 Outbox — sent by you</b>, each with a <b>Cancel</b>, and they count towards the Inbox badge. Before this they were fetched but never counted, so the card could read “Nothing waiting right now” while holding a Check you could have cancelled.</p>
+        <p><b>NFTs you sent.</b> Handing an NFT to someone creates an offer they have to accept, and until they do it sits on the ledger holding about <b>0.2 XRP of your reserve</b>. Those now appear in the Outbox beside unclaimed Checks, each with <b>Take back</b>. Before this the only way to reach one was to already know which of your NFTs it was on — so a gift nobody accepted was invisible, and its reserve stayed locked indefinitely. Listings and bids you placed appear below under <b>On the market</b>, uncounted because they are working as intended, with the reserve they hold stated; anything past its expiry date is flagged, because that reserve is doing nothing at all.</p>
         <p><b>Volume attribution.</b> Trades placed here carry a small on-ledger memo naming the app, and the transaction hash is reported to the terminal’s own volume endpoint so DEX volume can be credited to it. The hash is public ledger data and nothing about your wallet, keys or balances is sent — but it is a request to a server, so it is written down here rather than left for you to find in the code.</p>`,
     og6: `<p><b>What it is.</b> A trustline is a one-time switch that lets your wallet hold a specific token. No trustline = the token literally cannot land in your wallet. Each open trustline locks ~0.2 XRP of reserve (see section 5); you get it back if you remove the line.</p>
         <p><b>You usually never think about it.</b> The first time you buy a token, the app sets its trustline as part of the purchase. With a seed wallet this happens in one smooth step. With Xaman it is two approvals — first the trustline, then the buy opens by itself.</p>
@@ -14016,6 +14133,7 @@ const UI = {
         <b>📇 Address Book</b> — save wallets by name and label so you know who you sent to, and pick them when sending. Each contact has a <b>🔎 Risk scan</b> (and you can scan any address): it reads the address's on-ledger history and shows a <b>HUD report</b> — a threat gauge, key stats, and flagged patterns — tap the Txns / Contacts / Tokens tiles to drill in, and 💾 save the report. See section 18.<br>
         <b>📥 Inbox</b> — when someone sends <b>you</b> an NFT, a Check (or an Escrow matures), it appears here to <b>claim</b> in one tap. Nothing moves without your approval.</p>
         <p><b>The Outbox.</b> A Check you send sits on the ledger until the other side cashes it, and until then it is yours to take back. Unclaimed Checks you sent now appear in the Inbox under <b>📤 Outbox — sent by you</b>, each with a <b>Cancel</b>, and they count towards the Inbox badge. Before this they were fetched but never counted, so the card could read “Nothing waiting right now” while holding a Check you could have cancelled.</p>
+        <p><b>NFTs you sent.</b> Handing an NFT to someone creates an offer they have to accept, and until they do it sits on the ledger holding about <b>0.2 XRP of your reserve</b>. Those now appear in the Outbox beside unclaimed Checks, each with <b>Take back</b>. Before this the only way to reach one was to already know which of your NFTs it was on — so a gift nobody accepted was invisible, and its reserve stayed locked indefinitely. Listings and bids you placed appear below under <b>On the market</b>, uncounted because they are working as intended, with the reserve they hold stated; anything past its expiry date is flagged, because that reserve is doing nothing at all.</p>
         <p><b>Volume attribution.</b> Trades placed here carry a small on-ledger memo naming the app, and the transaction hash is reported to the terminal’s own volume endpoint so DEX volume can be credited to it. The hash is public ledger data and nothing about your wallet, keys or balances is sent — but it is a request to a server, so it is written down here rather than left for you to find in the code.</p>
 
         <h4 id="og6">6 · Trustlines (and how to fix one)</h4>
