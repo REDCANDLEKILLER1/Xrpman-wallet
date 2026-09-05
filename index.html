@@ -1859,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.87-chart-dates';
+const APP_VERSION = 'v2.6.88-chart-front';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3923,6 +3923,35 @@ const Data = {
     return fresh.sort((a, b) => a.ts - b.ts);
   },
 
+  // Throttled wrapper around catchUpFront that merges, persists and hands back the caught-up series.
+  // It lives on its own because ammTrades() is NOT the only way the cached history is read: the chart's
+  // candle builder reads ammhist_<pool> straight out of storage and only falls back to ammTrades() when
+  // that cache is EMPTY. Hooking the catch-up into ammTrades alone therefore fixed nothing on the path
+  // that actually draws the candles — the log showed the front still frozen with the catch-up never once
+  // running. Both callers go through here now.
+  async freshenFront(acct, have, ctx) {
+    if (!acct || !have || !have.length) return have || [];
+    const fk = '_front_' + acct;
+    if (this['_scan_' + acct]) return have;                       // a deep scan owns this key right now
+    if (this[fk] && now() - this[fk] < 60000) return have;        // already checked a moment ago
+    this[fk] = now();
+    try {
+      const fresh = await this.catchUpFront(acct, have, ctx);
+      if (!fresh.length) return have;
+      const seen = new Set(have.map(t => t.hash).filter(Boolean));
+      const merged = have.concat(fresh.filter(t => t.hash && !seen.has(t.hash))).sort((a, b) => a.ts - b.ts);
+      this['_ammtr_' + acct] = { data: merged, ts: now() };
+      try { const ls = lsGet('ammhist_' + acct, null) || {}; lsSet('ammhist_' + acct, Object.assign({}, ls, { data: merged, ts: now() })); } catch (e) {}
+      // Candle sets already built off the stale series would mask the new bars — drop this token's.
+      try {
+        const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
+        if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf)) delete Chart._cc[k];
+        if (typeof Chart !== 'undefined') Chart._preloadTok = null;
+      } catch (e) {}
+      return merged;
+    } catch (e) { DBG.warn('front catch-up failed: ' + ((e && e.message) || e)); return have; }
+  },
+
   async ammTrades() {
     let pool = null;
     try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
@@ -3935,25 +3964,9 @@ const Data = {
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
     // yet (a first scan already starts from the newest).
-    const fk = '_front_' + acct;
-    if (!this[sk] && ls && ls.data && ls.data.length && (!this[fk] || now() - this[fk] > 60000)) {
-      this[fk] = now();
-      try {
-        const fresh = await this.catchUpFront(acct, ls.data, { acct, code: scanCode, iss: scanIss });
-        if (fresh.length) {
-          const seen = new Set(ls.data.map(t => t.hash).filter(Boolean));
-          const merged = ls.data.concat(fresh.filter(t => !seen.has(t.hash))).sort((a, b) => a.ts - b.ts);
-          ls = Object.assign({}, ls, { data: merged, ts: now() });
-          try { lsSet(lsk, ls); } catch (e) {}
-          this[ck] = { data: merged, ts: now() };
-          // The candle caches were built from the stale series — drop this token's so the new bars draw.
-          try {
-            const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
-            if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf)) delete Chart._cc[k];
-            Chart._preloadTok = null;
-          } catch (e) {}
-        }
-      } catch (e) { DBG.warn('front catch-up failed: ' + ((e && e.message) || e)); }
+    if (ls && ls.data && ls.data.length) {
+      const merged = await this.freshenFront(acct, ls.data, { acct, code: scanCode, iss: scanIss });
+      if (merged !== ls.data) ls = Object.assign({}, ls, { data: merged, ts: now() });
     }
     const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
     const lsInterrupted = !!(ls && ls.state === 'interrupted');
@@ -5376,6 +5389,14 @@ const Adapters = {
     if (opts.account) {
       const mem = Data['_ammtr_' + opts.account];
       trades = (mem && mem.data) || ((lsGet('ammhist_' + opts.account, null) || {}).data) || [];
+      // This reads the cache DIRECTLY and only falls through to ammTrades() when it is empty, so this is
+      // the line that decides how old the newest candle is. Catch the front up here or a page-capped
+      // history serves the same frozen newest bar to every timeframe, forever. Throttled inside.
+      if (trades.length) {
+        const tIss = (opts.token && opts.token.issuer) || TK().issuer;
+        const tCur = (opts.token && opts.token.currency) || TK().currency;
+        try { trades = await Data.freshenFront(opts.account, trades, { acct: opts.account, code: curCode(tCur), iss: tIss }); } catch (e) {}
+      }
       if (!trades.length) { try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); } }   // nothing cached for this exact account yet → let the scanner populate it
     } else {
       try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
