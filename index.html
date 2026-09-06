@@ -1859,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.88-chart-front';
+const APP_VERSION = 'v2.6.89-live-bar';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4884,9 +4884,14 @@ const Chart = {
         if (this.type === 'candle') this.series.update({ time: lastRow.time, open: o, high: hi, low: lo, close: p });
         else this.series.update({ time: lastRow.time, value: p });
       } else {
-        // a new interval has opened → start a fresh bar carrying the prior close forward
-        const prev = lastRow.close != null ? lastRow.close : (lastRow.value != null ? lastRow.value : p);
-        const bar = { time: bt, open: prev, high: Math.max(prev, p), low: Math.min(prev, p), close: p, value: p, volume: 0 };
+        // A new interval has opened. It starts FLAT at the current mark — open, high, low and close all
+        // equal — so a body only forms from movement that happens inside this interval. Opening it at the
+        // PREVIOUS bar's close instead drew the whole gap since the last trade as one candle: on a token
+        // that trades a few times an hour, the first tick after the chart opened turned forty minutes of
+        // quote drift into a full-bodied red candle with zero volume, sitting right beside real bars.
+        // Nothing traded in it yet, so there is nothing yet to draw. A real trade replaces this on the
+        // next full render.
+        const bar = { time: bt, open: p, high: p, low: p, close: p, value: p, volume: 0 };
         rows.push(bar);
         if (this.type === 'candle') this.series.update({ time: bt, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
         else this.series.update({ time: bt, value: p });
