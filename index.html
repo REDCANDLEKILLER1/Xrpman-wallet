@@ -1859,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.90-live-trades';
+const APP_VERSION = 'v2.6.91-chart-source';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3942,10 +3942,13 @@ const Data = {
       const merged = have.concat(fresh.filter(t => t.hash && !seen.has(t.hash))).sort((a, b) => a.ts - b.ts);
       this['_ammtr_' + acct] = { data: merged, ts: now() };
       try { const ls = lsGet('ammhist_' + acct, null) || {}; lsSet('ammhist_' + acct, Object.assign({}, ls, { data: merged, ts: now() })); } catch (e) {}
-      // Candle sets already built off the stale series would mask the new bars — drop this token's.
+      // Candle sets built off the stale series have to be recomputed, but they are marked STALE, NOT
+      // deleted: _computeCandles' no-downgrade rule weighs a new render against this entry, and deleting
+      // it left nothing to weigh against — which is what let a sparse on-ledger recompute replace a rich
+      // aggregator series that had already been committed, seconds after the chart opened.
       try {
         const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
-        if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf)) delete Chart._cc[k];
+        if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0;
         if (typeof Chart !== 'undefined') Chart._preloadTok = null;
       } catch (e) {}
       return merged;
@@ -4095,7 +4098,8 @@ const Data = {
     // tabs rebuild. Safe: _computeCandles never downgrades (a deeper rebuild replaces, a shallow one is ignored).
     try {
       const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
-      if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf)) delete Chart._cc[k];
+      // Stale, not deleted — see the note in freshenFront: the no-downgrade rule needs this entry.
+      if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0;
       Chart._preloadTok = null;
     } catch (e) {}
     redraw();
@@ -4917,7 +4921,10 @@ const Chart = {
           else this.series.update({ time: bt, value: c });
         }
       }
-      try { if (this.lastLine) this.lastLine.applyOptions({ price: p }); } catch {}
+      // The Last line marks the last TRADED price, so it agrees with the candles drawn under it.
+      // Pointing it at the quote put it a tick away from the series' own last-value label — two price
+      // labels on one chart, disagreeing. The live quote still drives the header, where it belongs.
+      try { if (this.lastLine) { const lr = rows[rows.length - 1], lc = lr && (lr.close != null ? lr.close : lr.value); if (lc > 0) this.lastLine.applyOptions({ price: lc }); } } catch {}
       // Keep the live price ON SCREEN: the axis was fitted then unlocked (autoScale off) so you can drag it,
       // but a live tick can drift the price out of that frozen window and get clipped (the "price stuck at the
       // bottom edge" bug). If the latest price leaves the visible pane, briefly re-fit, then unlock again so
