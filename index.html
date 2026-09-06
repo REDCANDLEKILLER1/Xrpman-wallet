@@ -1859,7 +1859,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.89-live-bar';
+const APP_VERSION = 'v2.6.90-live-trades';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4875,26 +4875,47 @@ const Chart = {
       { const cl = rows.slice(-12).map(r => (r.close != null ? r.close : r.value)).filter(v => v > 0).sort((x, y) => x - y);
         const med = cl.length ? cl[cl.length >> 1] : p;
         if (med > 0 && (p > med * 1.15 || p < med * 0.85)) { DBG.warn('Chart: ignored outlier live tick ' + p + ' (~' + med + ')'); return; } }
-      if (bt <= lastRow.time) {
-        // same forming bar → open holds, high/low extend, close = live price
-        const o = lastRow.open != null ? lastRow.open : (lastRow.value != null ? lastRow.value : p);
-        const hi = Math.max(lastRow.high != null ? lastRow.high : o, p);
-        const lo = Math.min(lastRow.low != null ? lastRow.low : o, p);
-        lastRow.open = o; lastRow.high = hi; lastRow.low = lo; lastRow.close = p; lastRow.value = p;
-        if (this.type === 'candle') this.series.update({ time: lastRow.time, open: o, high: hi, low: lo, close: p });
-        else this.series.update({ time: lastRow.time, value: p });
-      } else {
-        // A new interval has opened. It starts FLAT at the current mark — open, high, low and close all
-        // equal — so a body only forms from movement that happens inside this interval. Opening it at the
-        // PREVIOUS bar's close instead drew the whole gap since the last trade as one candle: on a token
-        // that trades a few times an hour, the first tick after the chart opened turned forty minutes of
-        // quote drift into a full-bodied red candle with zero volume, sitting right beside real bars.
-        // Nothing traded in it yet, so there is nothing yet to draw. A real trade replaces this on the
-        // next full render.
-        const bar = { time: bt, open: p, high: p, low: p, close: p, value: p, volume: 0 };
-        rows.push(bar);
-        if (this.type === 'candle') this.series.update({ time: bt, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
-        else this.series.update({ time: bt, value: p });
+      // ── The forming bar is built from TRADES. The quote only moves the price line. ────────────────
+      // A candle means trades happened in that interval; a moving quote does not. Driving the bar off
+      // the quote produced two separate artefacts on a token that trades a few times an hour: a
+      // full-bodied red candle covering the whole gap since the last trade, and — once that was
+      // flattened — a bar that appeared at one price and immediately corrected to another. The second
+      // one is spotXRP() falling back to the order-book MID whenever the AMM read has not resolved yet,
+      // which on the first tick after the chart opens it usually has not. So the bar arrived at the book
+      // mid and then stepped to the AMM price a couple of seconds later.
+      // The tape is already subscribed to this token's fills, so it is the live trade source here.
+      const proj = v => { let x = v; if (this.pair === 'USD' && this._xrpUsd) x = v * this._xrpUsd; if (this.metric === 'mcap' && this._supply) x = x * this._supply; return x; };
+      const tkKey = TK().issuer + '|' + curCode(TK().currency);
+      const live = (typeof Tape !== 'undefined' && Tape._started && Tape._key === tkKey && Array.isArray(Tape.rows))
+        ? Tape.rows.filter(t => t && t.priceXRP > 0 && t.ts >= bt * 1000).sort((a, b) => a.ts - b.ts) : [];
+      const same = bt <= lastRow.time;
+      if (live.length) {
+        // real fills in this interval → real OHLC and real volume
+        const px = live.map(t => proj(t.priceXRP));
+        const vol = live.reduce((s, t) => s + (t.amountXRP || 0), 0);
+        const bar = same ? lastRow : { time: bt };
+        const o = (same && lastRow.open != null) ? lastRow.open : px[0];
+        let hi = (same && lastRow.high != null) ? lastRow.high : px[0];
+        let lo = (same && lastRow.low != null) ? lastRow.low : px[0];
+        for (const v of px) { if (v > hi) hi = v; if (v < lo) lo = v; }
+        const cl = px[px.length - 1];
+        bar.open = o; bar.high = hi; bar.low = lo; bar.close = cl; bar.value = cl;
+        bar.volume = Math.max(bar.volume || 0, vol);
+        if (!same) rows.push(bar);
+        if (this.type === 'candle') this.series.update({ time: bar.time, open: o, high: hi, low: lo, close: cl });
+        else this.series.update({ time: bar.time, value: cl });
+      } else if (!same) {
+        // Nothing traded in this interval. Carry the last TRADED price forward flat — the same thing the
+        // gap-fill does between real bars — so the chart stays continuous without inventing a price move.
+        // Carrying the QUOTE forward instead is what made each empty minute step to a slightly different
+        // level: a staircase of flat dashes drifting down through minutes with no trades in them at all.
+        const c = lastRow.close != null ? lastRow.close : lastRow.value;
+        if (c > 0) {
+          const bar = { time: bt, open: c, high: c, low: c, close: c, value: c, volume: 0, synthetic: true };
+          rows.push(bar);
+          if (this.type === 'candle') this.series.update({ time: bt, open: c, high: c, low: c, close: c });
+          else this.series.update({ time: bt, value: c });
+        }
       }
       try { if (this.lastLine) this.lastLine.applyOptions({ price: p }); } catch {}
       // Keep the live price ON SCREEN: the axis was fitted then unlocked (autoScale off) so you can drag it,
