@@ -860,9 +860,26 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 @keyframes tapeIn{from{background:rgba(255,255,255,.18)}to{background:transparent}}
 .tape-empty{padding:10px 8px;font-size:.62em;color:var(--text-dim);text-align:center}
 /* a stat chip you can open (Trustlines → the holder list) */
-.ckpt-stat.tap{cursor:pointer}
-.ckpt-stat.tap:active{transform:scale(.97)}
-.ckpt-stat.tap .lbl::after{content:' ›';color:var(--neon)}
+/* ── TAPPABLE READOUTS ─────────────────────────────────────────────────────────────────────────────
+   A gauge that is secretly a button was indistinguishable from the ones beside it that are not: the
+   cues were cursor:pointer (nothing on a phone) and a chevron inheriting a .52em label, so roughly
+   7px. Anything tappable now takes the accent colour and a chevron big enough to see, so you can
+   tell what opens something without pressing every panel to find out.
+   The bare [onclick] rule is the safety net: any readout wired up later is tappable-looking by
+   default rather than by remembering to add a class. */
+[onclick]{cursor:pointer}
+.ckpt-stat.tap{position:relative;border-color:var(--neon-mid);background:linear-gradient(180deg,var(--neon-glow),rgba(0,0,0,0)),var(--bg3);transition:background .12s,border-color .12s}
+.ckpt-stat.tap .lbl{color:var(--neon);opacity:.9}
+.ckpt-stat.tap .lbl::after{content:''}
+.ckpt-stat.tap::after{content:'›';position:absolute;top:1px;right:5px;font-size:.9em;line-height:1;font-weight:700;color:var(--neon);opacity:.9}
+.ckpt-stat.tap:active{transform:scale(.97);background:var(--neon-dim)}
+.ckpt-pair::after{content:' ⌄';color:var(--neon);font-size:.85em;vertical-align:middle}
+.ckpt-pair:active{opacity:.65}
+.tk-caret{color:var(--neon)}
+.wallet-pill[onclick]:active{background:var(--neon-dim)}
+.th-t{text-decoration:underline;text-decoration-color:var(--neon-mid);text-underline-offset:3px}
+.tokrow.tap{position:relative}
+.tokrow.tap .amt .t{color:var(--neon)}
 /* ── holders sheet ── */
 .hld-q{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;font-size:.8em;padding:8px 10px;margin-bottom:8px}
 .hld-q:focus{outline:none;border-color:var(--neon)}
@@ -1912,7 +1929,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.98-pairs';
+const APP_VERSION = 'v2.6.99-affordance';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
