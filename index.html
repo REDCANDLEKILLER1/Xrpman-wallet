@@ -1910,7 +1910,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.95-tiers';
+const APP_VERSION = 'v2.6.96-tiers';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6201,11 +6201,22 @@ const HoldersUI = {
       + '<div id="hldBody"><div class="spinner"></div><p class="note" style="text-align:center">' + this._e(t('Reading the ledger…')) + '</p></div>'
       + '</div></div>';
     this.load();
+    this._ammWarm();
   },
   search(v) { this._q = (v || '').trim().toLowerCase(); this._shown = this.SHOW; this.render(); },
   tier(i) { this._tier = (this._tier === i ? null : i); this._shown = this.SHOW; this.render(); },   // tapping the lit chip clears it
   _tierOf(h) { return h.addr && h.addr === this._amm ? Tier.POOL : Tier.ofHolder(this._sup > 0 ? h.bal / this._sup * 100 : 0); },
   _slot(i) { return i === Tier.POOL ? 6 : i; },
+  // The chart usually has the pool by the time you get here, and then this costs nothing. On a cold
+  // open it does not, and without this the 💧 would just never appear — the worst kind of miss,
+  // because the list still looks complete. Resolves in the background and repaints when it lands.
+  _ammWarm() {
+    const key = this._key0();
+    if (!key || this._ammAcct()) return;
+    Promise.resolve().then(() => Data.getPool())
+      .then(() => { if (this._key0() === key && this._ammAcct()) this.render(); })
+      .catch(() => {});
+  },
   // Read the pool account the chart already resolved rather than asking the ledger again — but only
   // after checking it is the pool for the token ON SCREEN, so a stale pool from the previous token
   // can never put a 💧 on somebody's wallet.
