@@ -735,6 +735,23 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 .degen-chip{margin-left:10px;background:var(--bg3);border:1px solid #ff9d3d;color:#ffc08a;border-radius:20px;padding:3px 10px;font-size:.55em;font-family:'Orbitron',sans-serif;letter-spacing:1px;cursor:pointer;white-space:nowrap;font-weight:700}
 .degen-chip.on{background:linear-gradient(135deg,#ff4d88,#a30033);border-color:#ff4d88;color:#fff;animation:degenpulse 1.2s ease-in-out infinite}
 @keyframes degenpulse{0%,100%{box-shadow:0 0 9px rgba(255,77,136,.5)}50%{box-shadow:0 0 20px rgba(255,77,136,.95)}}
+/* Promo call-out tile on the Wallet card — same slot CORN uses for its newsletter, pulsing yellow so it reads
+   as a link rather than another stat row.
+   The artwork is an OPTIONAL deploy asset. If /icons/xrpman-banner.jpg is missing the <img> deletes itself and
+   flips the tile to .noart, handing the height to the built-in wordmark underneath at the same banner aspect
+   ratio — so a file that has not been uploaded yet degrades to a styled banner instead of putting a broken-image
+   box on every user's Wallet screen. cqw units size the wordmark off the tile itself; the px value before each
+   one is the fallback for engines without container queries. */
+.promo-btn{position:relative;display:block;margin-top:10px;border-radius:12px;overflow:hidden;border:2px solid var(--yellow,#ffcc00);line-height:0;container-type:inline-size;animation:promoPulse 1.5s ease-in-out infinite;transition:transform .12s ease}
+.promo-btn:active{transform:scale(.985)}
+.promo-btn img{width:100%;height:auto;display:block;position:relative;z-index:1}
+@keyframes promoPulse{0%,100%{box-shadow:0 0 7px rgba(255,204,0,.45)}50%{box-shadow:0 0 22px rgba(255,204,0,.95)}}
+.promo-fb{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;gap:2.2cqw;text-align:center;line-height:1.05;font-family:'Orbitron',sans-serif;background:radial-gradient(115% 150% at 50% 8%,#0d3a0d 0%,#061706 55%,#000 100%)}
+.promo-btn.noart .promo-fb{position:static;aspect-ratio:2000/656}
+.promo-fb .pf-1{font-size:26px;font-size:9.4cqw;font-weight:900;letter-spacing:.02em;color:#4dff4d;text-shadow:0 0 10px rgba(0,255,0,.55)}
+.promo-fb .pf-2{font-size:9px;font-size:3.1cqw;font-weight:700;letter-spacing:.34em;color:#ff3b3b;text-shadow:0 0 8px rgba(255,0,0,.45)}
+.promo-fb .pf-3{font-size:7px;font-size:2.5cqw;font-weight:700;letter-spacing:.12em;color:#e8ffe8}
+.promo-fb .pf-4{font-size:10px;font-size:3.6cqw;font-weight:900;letter-spacing:.16em;color:#111;background:var(--yellow,#ffcc00);border-radius:99px;padding:4px 12px;padding:1.4cqw 4cqw;box-shadow:0 0 12px rgba(255,204,0,.6)}
 /* DGN armed indicator — shows only while Degen is on, since there's no confirm sheet to remind you */
 .degen-armed-banner{margin-top:7px;text-align:center;font-family:'Orbitron',sans-serif;font-size:.52em;letter-spacing:1px;font-weight:700;color:#fff;background:linear-gradient(135deg,#ff4d88,#a30033);border:1px solid #ff4d88;border-radius:8px;padding:6px 9px;animation:degenpulse 1.2s ease-in-out infinite}
 .ckpt-exec.degen-armed{box-shadow:0 0 0 2px #ff4d88,0 0 16px rgba(255,77,136,.55);animation:degenpulse 1.2s ease-in-out infinite}
@@ -1440,6 +1457,10 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <button class="btn btn-ghost" id="contactsBtn" style="margin-top:8px" onclick="Contacts.open()"><span data-i18n="📇 Address Book">📇 Address Book</span> <span class="inbox-badge" id="contactsCount" style="background:var(--border-light);color:var(--text)">0</span></button>
     <button class="btn btn-neon" id="walletAddTrust" style="display:none;margin-top:8px" onclick="Wallet.addTrustline()" data-i18n="＋ Add Trustline">＋ Add Trustline</button>
     <button class="btn btn-ghost" id="walletRemoveTrust" style="display:none;margin-top:8px" onclick="Wallet.removeTrustline()">Remove Trustline</button>
+    <a href="https://xrpman.xyz/" target="_blank" rel="noopener" class="promo-btn" id="promoBtn" aria-label="Visit XRPMAN.XYZ">
+      <img src="/icons/xrpman-banner.jpg" alt="XRPMAN.XYZ — the official headquarters of XRPMan" loading="lazy" onerror="this.closest('.promo-btn').classList.add('noart');this.remove()">
+      <span class="promo-fb" aria-hidden="true"><span class="pf-1">XRPMAN.XYZ</span><span class="pf-2">REDCANDLEKILLER</span><span class="pf-3" data-i18n="THE OFFICIAL HEADQUARTERS OF XRPMAN">THE OFFICIAL HEADQUARTERS OF XRPMAN</span><span class="pf-4" data-i18n="&laquo; CLICK HERE &raquo;">&laquo; CLICK HERE &raquo;</span></span>
+    </a>
   </div>
 
   <div class="card lockable" id="inboxCard" style="display:none">
@@ -1868,7 +1889,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.92-tape-fold';
+const APP_VERSION = 'v2.6.93-site-banner';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -14986,6 +15007,9 @@ Object.assign(I18N.dict.ja, {"Returning reserve — waiting for the ledger windo
 Object.assign(I18N.dict.fr, {"Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.": "Impossible de charger ce fichier depuis une passerelle IPFS — il n'est peut-être plus épinglé, ou votre connexion les bloque."});
 Object.assign(I18N.dict.es, {"Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.": "No se pudo cargar este archivo desde ninguna pasarela IPFS — puede que ya no esté fijado, o tu conexión las bloquea."});
 Object.assign(I18N.dict.ja, {"Could not load this file from any IPFS gateway — it may be unpinned, or your connection is blocking them.": "いずれの IPFS ゲートウェイからもこのファイルを読み込めませんでした。ピン留めが外れているか、接続側でゲートウェイが遮断されている可能性があります。"});
+Object.assign(I18N.dict.fr, {"THE OFFICIAL HEADQUARTERS OF XRPMAN": "LE QUARTIER GÉNÉRAL OFFICIEL DE XRPMAN", "« CLICK HERE »": "« CLIQUEZ ICI »"});
+Object.assign(I18N.dict.es, {"THE OFFICIAL HEADQUARTERS OF XRPMAN": "EL CUARTEL GENERAL OFICIAL DE XRPMAN", "« CLICK HERE »": "« HAZ CLIC AQUÍ »"});
+Object.assign(I18N.dict.ja, {"THE OFFICIAL HEADQUARTERS OF XRPMAN": "XRPMAN 公式ヘッドクォーター", "« CLICK HERE »": "« タップして移動 »"});
 Object.assign(I18N.dict.ja, {
   "On-ledger history, Commander. Tap a trader to open Wallet Scan.": "オンレジャー履歴です、Commander。トレーダーをタップするとウォレットスキャンが開きます。",
   "Wallet Scan": "ウォレットスキャン",
