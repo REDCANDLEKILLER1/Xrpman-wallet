@@ -1962,7 +1962,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.101-pairfind';
+const APP_VERSION = 'v2.6.102-newwallet';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3959,16 +3959,20 @@ const Data = {
     const infoError = (infoR && infoR.__err && (infoR.__err.data && infoR.__err.data.error || infoR.__err.message)) || null;
     const linesError = (linesR && linesR.__err && (linesR.__err.data && linesR.__err.data.error || linesR.__err.message)) || null;
     const unfunded = /actNotFound|Account not found/i.test(infoError || '');
+    const linesNotFound = /actNotFound|Account not found/i.test(linesError || '');
     if (infoError) DBG.warn('Data.account(' + short(addr) + ') account_info error:', infoError);
-    if (linesError) DBG.warn('Data.account(' + short(addr) + ') account_lines error:', linesError);
+    if (linesError && !linesNotFound) DBG.warn('Data.account(' + short(addr) + ') account_lines error:', linesError);
     // `partial` = one or both halves failed transiently (not just an unfunded account) → the snapshot
     // is incomplete and worth a retry. This is the fix for "sometimes XRP shows, sometimes the tokens
     // show": the two requests fail independently on flaky public nodes.
     return {
       info: infoR && infoR.result && infoR.result.account_data,
       lines: (linesR && linesR.result && linesR.result.lines) || [],
-      infoError, linesError, error: infoError, unfunded,
-      partial: (!!infoError && !unfunded) || !!linesError
+      infoError, linesError: linesNotFound ? null : linesError, error: infoError, unfunded,
+      // An account that does not exist yet answers actNotFound to BOTH calls. That is an answer, not a
+      // failure: the trustline list really is empty. Reporting it as an error made callers hold the
+      // previous wallet's figures and retry a backoff that could never succeed.
+      partial: (!!infoError && !unfunded) || (!!linesError && !linesNotFound)
     };
   },
 
@@ -7144,6 +7148,7 @@ const Wallet = {
   },
   // ── single atomic switch: makes ONE wallet live and tears down the others (true mutual exclusion) ──
   use(type, addr, persist) {
+    if (addr !== this.addr) this._forgetBalances();   // the figures on screen belong to the wallet we are leaving
     if (type !== 'local') { try { LocalAdapter.clear(); } catch {} }    // tear down the in-memory signer only; the encrypted vault of saved wallets stays so you can switch back
     if (type === 'local' && addr) { try { lsSet('lastWallet', addr); } catch {} }   // remember which saved wallet is active
     this.addr = addr; this.walletType = type;
@@ -7333,6 +7338,7 @@ const Wallet = {
     // NOTE: saved wallets in the encrypted PIN vault are KEPT here on purpose — disconnect only ends the live
     // session. To delete a saved seed from this device, use 🗂 My Wallets → 🗑, or reset the app lock.
     this.addr = null; this.walletType = null; lsSet('addr', null); lsSet('walletType', null);
+    this._forgetBalances();
     this._tokBal = null; this._xrpBal = null; this._hasTrust = false; this._applyTrustlineUI();
     this.applyPill(); this.render(); toast('Disconnected', 'ok');
   },
@@ -7371,12 +7377,12 @@ const Wallet = {
       // On a transient node error we KEEP the last good number rather than wiping it to "—";
       // only show a placeholder if we have never loaded a balance yet.
       if (info) {
-        this._xrpBal = Number(info.Balance) / 1e6;
+        this._xrpBal = Number(info.Balance) / 1e6; this._unfunded = false;
         this._ownerCount = Number(info.OwnerCount) || 0;
         $('bal_xrp').textContent = fmt(this._xrpBal, 6) + ' XRP';
         this._renderReserve();
       } else if (unfunded) {
-        this._xrpBal = 0; this._ownerCount = 0; $('bal_xrp').textContent = '0 XRP (unfunded)';
+        this._xrpBal = 0; this._ownerCount = 0; this._unfunded = true; $('bal_xrp').textContent = '0 XRP (unfunded)';
         this._renderReserve();
         DBG.info('Wallet.refresh: account is unfunded (no XRP reserve yet) —', this.addr);
       } else if (this._xrpBal == null) {
@@ -7561,9 +7567,21 @@ const Wallet = {
   // every trustline it creates, so a line added or fixed here is identical in type to a Xaman one.
   TF_SET_NORIPPLE: 0x00020000,
   RESERVE_BASE: 1, RESERVE_OWNER: 0.2,
-  reserveXRP() { return this.RESERVE_BASE + this.RESERVE_OWNER * (this._ownerCount || 0); },
+  reserveXRP() { return this._unfunded ? 0 : this.RESERVE_BASE + this.RESERVE_OWNER * (this._ownerCount || 0); },   // nothing is reserved on an account the ledger has never seen
   // Actually-movable XRP: balance minus the locked reserve, minus a small cushion for the network fee.
   spendableXRP() { return Math.max(0, (this._xrpBal || 0) - this.reserveXRP() - 0.5); },
+  // Every field below belongs to ONE address. The switch left them in place, so even with the
+  // classification fixed there would be a window where the new wallet wore the old one's numbers
+  // until the first refresh landed. Clear them the moment the address changes.
+  _forgetBalances() {
+    this._xrpBal = null; this._ownerCount = 0; this._unfunded = false;
+    this._tokBal = null; this._tokBalRaw = null; this._hasTrust = false; this._trustNoRipple = null;
+    this._lpBal = null; this._lines = null;
+    ['bal_xrp', 'bal_xrp_spend', 'bal_xrp_resv', 'bal_token', 'bal_lp', 'w_trustline'].forEach(id => { const e = $(id); if (e) e.textContent = '—'; });
+    try { Portfolio.reset(); } catch (e) {}
+    const hl = $('holdingsList'); if (hl) hl.innerHTML = '';
+    try { this._applyTrustlineUI(); } catch (e) {}
+  },
   _renderReserve() {
     const sp = $('bal_xrp_spend'), rv = $('bal_xrp_resv');
     if (sp) sp.textContent = (this._xrpBal == null) ? '—' : fmt(this.spendableXRP(), 6) + ' XRP';
@@ -12709,6 +12727,7 @@ const CreateWallet = {
   async generate() {
     this._stopVanity();
     this._shown = false;
+    if (this._keep) delete this._keep[this._type];   // an explicit Regenerate replaces the parked one
     try {
       if (this._type === 'words') {
         const { w, mn } = await this._newWordsWallet();
@@ -12722,10 +12741,20 @@ const CreateWallet = {
   },
   setType(t) {
     if (t === this._type) return;
+    // Park the wallet for the type being left, and restore the other one if it was already generated.
+    // Before this, looking at the other tab and coming back replaced the wallet — so a secret written
+    // down a moment earlier silently stopped being the one on screen, which is the exact failure this
+    // screen exists to prevent. Regenerate is still the way to ask for a new one.
+    this._keep = this._keep || {};
+    if (this._w) this._keep[this._type] = { w: this._w, mn: this._mn, raw: this._raw, rows: this._rows };
     this._type = t;
     document.getElementById('cwSegSeed') && document.getElementById('cwSegSeed').classList.toggle('active', t === 'seed');
     document.getElementById('cwSegWords') && document.getElementById('cwSegWords').classList.toggle('active', t === 'words');
-    this.generate();
+    const had = this._keep[t];
+    if (!had) { this.generate(); return; }
+    this._w = had.w; this._mn = had.mn; this._raw = had.raw; this._rows = had.rows;
+    this._shown = false;                  // re-hide: coming back to it is not the same as revealing it
+    this._renderBody();
   },
 
   /* ── UI ── */
