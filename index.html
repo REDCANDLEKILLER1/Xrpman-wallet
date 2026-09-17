@@ -868,6 +868,12 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
    The bare [onclick] rule is the safety net: any readout wired up later is tappable-looking by
    default rather than by remembering to add a class. */
 [onclick]{cursor:pointer}
+/* Legal: the inline "not advice" notice, and the placeholder the operator still has to fill in. */
+.legal-chip{display:block;margin:10px 0 0;padding:8px 10px;border:1px solid var(--yellow);
+  border-radius:9px;background:rgba(255,200,0,.06);color:var(--yellow);font-size:.8em;line-height:1.45;
+  cursor:pointer;text-align:center}
+.lg-todo{display:inline-block;background:rgba(255,80,80,.14);border:1px dashed rgba(255,120,120,.65);
+  border-radius:6px;padding:1px 6px;color:#ff9a9a}
 /* Keyboard focus. There was no :focus-visible rule at all, so tabbing through the app relied on the
    browser default ring, which is close to invisible on this palette. :focus-visible rather than
    :focus so a mouse press does not leave a ring behind. */
@@ -1859,6 +1865,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 <div id="pane-ai" class="tabpane">
   <div class="card">
     <div class="ai-head"><div class="bot-face"><img class="bot-face-img" alt="XRPMan"></div><h3>XRPMan AI Assistant</h3></div>
+    <p class="legal-chip" onclick="Legal.card('advice')">⚠️ Informational only — not financial advice. Answers come from a fixed list of topics built into this app; nothing you type here leaves your device.</p>
     <div id="aiLog">
       <div class="ai-bubble bot">Welcome to the $XRPMAN terminal. I'm XRPMan — your guide on the Ledger. Ask me how to buy, add liquidity, vote on fees, or stay safe. I never see your seed. Signing happens inside your selected wallet — Xaman.</div>
     </div>
@@ -1972,7 +1979,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.109-hygiene';
+const APP_VERSION = 'v2.6.110-legal';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -5600,6 +5607,8 @@ const Intel = {
     const w = $('intelWin'), b = $('iwBody'); if (!w || !b) return;
     b.innerHTML = html;
     this._lastText = (b.textContent || '').replace(/\s*✕\s*/g, '').trim();
+    // after _lastText, so the notice never lands in text copied out of the window
+    try { b.insertAdjacentHTML('beforeend', Legal.chip()); } catch (e) {}
     w.classList.remove('hidden');
     if (!this._placed) { this._restore() || this._defaultPlace(); this._placed = true; this._bind(); }
     this._clamp();
@@ -8420,6 +8429,7 @@ const LimitUI = {
   gridPanelHtml() {
     const sym = TKSYM(), g = this.grid;
     return '<details class="lim-grid-panel" id="limGridDetails"><summary>⊞ ' + t('Grid bot — build a whole ladder') + '</summary><div class="lgp-body">'
+      + Legal.chip('risk')
       + '<div class="seg lim-seg2 lgp-layout"><button data-l="steps" class="' + (g.layout === 'steps' ? 'active' : '') + '" onclick="LimitUI.setGridLayout(\'steps\')">' + t('STEPS · %') + '</button><button data-l="range" class="' + (g.layout === 'range' ? 'active' : '') + '" onclick="LimitUI.setGridLayout(\'range\')">' + t('RANGE · LOW/HIGH') + '</button></div>'
       + '<div class="seg lim-seg3 lgp-side"><button data-s="buy" class="' + (g.sideMode === 'buy' ? 'active' : '') + '" onclick="LimitUI.setGridSide(\'buy\')">' + t('BUY') + '</button><button data-s="sell" class="' + (g.sideMode === 'sell' ? 'active' : '') + '" onclick="LimitUI.setGridSide(\'sell\')">' + t('SELL') + '</button><button data-s="both" class="' + (g.sideMode === 'both' ? 'active' : '') + '" onclick="LimitUI.setGridSide(\'both\')">' + t('BOTH') + '</button></div>'
       + '<div class="lgp-row"><span class="lim-qlbl">' + t('Rungs') + '</span><input id="gCount" class="lim-total" type="number" inputmode="numeric" placeholder="2–100" value="' + (g.count || '') + '" oninput="LimitUI.gridPreview()"></div>'
@@ -13244,9 +13254,14 @@ const Onboard = {
   // Called at boot: brand-new users get the guided tour + forced lock; returning users with no lock
   // are still required to set one; everyone else gets the tutorial once per tutorial version.
   maybeFirstRun() {
-    if (!lsGet('onboarded', false)) { this.firstRun(); return; }
-    if (!Lock.state().enabled) { Lock.requireSetup(); return; }
-    this.maybeTutorial();
+    // The legal acknowledgement comes first, before the tour and before the lock setup, because it is
+    // the one thing that has to be seen before any money moves. Legal.gate runs `next` immediately
+    // when it has already been accepted, so this costs returning users nothing.
+    Legal.gate(() => {
+      if (!lsGet('onboarded', false)) { this.firstRun(); return; }
+      if (!Lock.state().enabled) { Lock.requireSetup(); return; }
+      this.maybeTutorial();
+    });
   },
   // Auto-play the interactive tutorial ONCE for already-onboarded users whenever it's new/updated
   // (gated by Coach.VERSION → 'tutorialSeen'). Runs only when the app is actually usable.
@@ -14664,7 +14679,7 @@ const Manual = {
   open() { this.home(); },
   home() {
     const grid = this.cards.map(c => `<button class="man-tile" onclick="Manual.card('${c.id}')"><span class="man-ic">${c.ic}</span><span class="man-tx"><span class="man-t">${t(c.t)}</span><span class="man-sub">${t(c.sub)}</span></span><span class="man-go">›</span></button>`).join('');
-    const foot = `<button class="btn btn-neon" style="margin-top:18px" onclick="UI.chartHelp()">${t('📈 Open the Chart Guide')}</button><button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close();Onboard.tour()">${t('🧭 Replay the interactive tutorial')}</button><button class="btn btn-ghost" style="margin-top:8px" onclick="UI.contactSupport()">${t('✉️ Contact Support')}</button>`;
+    const foot = `<button class="btn btn-neon" style="margin-top:18px" onclick="UI.chartHelp()">${t('📈 Open the Chart Guide')}</button><button class="btn btn-ghost" style="margin-top:8px" onclick="Confirm.close();Onboard.tour()">${t('🧭 Replay the interactive tutorial')}</button><button class="btn btn-ghost" style="margin-top:8px" onclick="Legal.home()">${t('⚖️ Terms, Privacy &amp; Risk')}</button><button class="btn btn-ghost" style="margin-top:8px" onclick="UI.contactSupport()">${t('✉️ Contact Support')}</button>`;
     $('overlayRoot').innerHTML = `<div class="ws-overlay"><div class="ws-topbar"><div class="ws-tb-l"></div><h2>📖 ${t("Owner's Manual")}</h2><button class="closex" onclick="Confirm.close()">✕</button></div><div class="ws-page"><div class="man-hero">${this._hero}</div><p class="note" style="text-align:center;margin-bottom:14px">${t('Tap a topic to learn about it — in your language.')}</p><div class="man-grid">${grid}</div>${foot}</div></div>`;
   },
   card(id) {
@@ -14674,6 +14689,291 @@ const Manual = {
     const hero = `<div class="man-card-hero">${this._art[c.id] || ''}<span class="mch-emoji">${c.ic}</span></div>`;
     $('overlayRoot').innerHTML = `<div class="ws-overlay"><div class="ws-topbar"><div class="ws-tb-l"><button class="ws-tb-btn" title="All topics" onclick="Manual.home()">‹</button></div><h2>${c.ic} ${t(c.t)}</h2><button class="closex" onclick="Confirm.close()">✕</button></div><div class="ws-page">${hero}<div class="guide">${body}</div><button class="btn btn-ghost" style="margin-top:16px" onclick="Manual.home()">${t('‹ All topics')}</button></div></div>`;
     try { I18N.translateTree(document.getElementById('overlayRoot')); } catch (e) {}
+  }
+};
+
+// ══════════════════ LEGAL — terms, privacy, risk, and the standing "not advice" notice ═══════════
+// Built on the same .ws-overlay shell as the Owner's Manual, so it inherits that screen's scrolling,
+// close button, Escape handling and styling rather than inventing a second kind of document viewer.
+//
+// ACK is the acknowledgement version. Bumping it re-asks every user to accept, so bump it ONLY when
+// the documents change materially — not for a typo. The gate runs before the first-run tour.
+const Legal = {
+  ACK: 'legal-2026-09-17',
+  cards: [
+    { id:'terms', ic:'📜', t:'Terms of Use', sub:'Non-custodial, as-is, and your keys are yours' },
+    { id:'privacy', ic:'🔐', t:'Privacy Policy', sub:'What stays on your device, and everyone who sees anything' },
+    { id:'risk', ic:'⚠️', t:'Risk Disclosure', sub:'Every way this can cost you money, stated plainly' },
+    { id:'advice', ic:'🚫', t:'Not Financial Advice', sub:'Nothing here is a recommendation' }
+  ],
+  _sec: {
+    terms: `<p><b>Last updated:</b> 17 September 2026. Please read this before using XRPMan Terminal.</p>
+
+<p><b>1. What this is.</b> XRPMan Terminal is a self-custody interface to the XRP Ledger, a public blockchain
+operated by no one in particular and certainly not by us. It runs in your browser or as an installed
+web app. It is a piece of software you point at a public network — nothing more.</p>
+
+<p><b>2. What this is not.</b> We are not a broker, dealer, exchange, custodian, money transmitter,
+money services business, bank, investment adviser or financial institution. We do not hold, control,
+custody or have any access to your funds, your keys or your accounts. We cannot move your assets,
+freeze them, recover them, reverse a transaction or intervene in any trade. There is no account to
+open with us, and no relationship between us of a fiduciary, advisory, brokerage or agency nature.</p>
+
+<p><b>3. Your keys are yours alone.</b> Private keys, seeds and recovery phrases are generated and
+held on your device. We never receive them and could not produce them if compelled. If you lose your
+seed or recovery phrase, your funds are gone permanently — there is no reset, no support ticket and
+no recovery procedure that anyone, including us, can perform. Backing them up is entirely your
+responsibility, and so is keeping them secret.</p>
+
+<p><b>4. You sign; the ledger decides.</b> Every transaction is signed on your device and submitted
+to the XRP Ledger. Once the network validates it, it is <b>final and irreversible</b>. It cannot be
+cancelled, charged back, refunded or undone by us, by you, or by anyone. Check every detail —
+especially the destination address, the destination tag and the amount — before you approve. We are
+not responsible for transactions you authorise, including ones you did not intend to authorise.</p>
+
+<p><b>5. Provided as is.</b> The software is provided <b>"as is" and "as available"</b>, without
+warranty of any kind, express or implied, including any warranty of merchantability, fitness for a
+particular purpose, title, or non-infringement. We do not warrant that it will be available,
+uninterrupted, timely, secure or error-free, that prices, balances, charts or any other figure shown
+are accurate or current, or that defects will be corrected. Much of the data shown comes from
+third-party sources and public network nodes we do not control; it may be delayed, incomplete, wrong,
+or missing entirely.</p>
+
+<p><b>6. Third-party content and tokens.</b> Anyone can create a token on the XRP Ledger and anyone
+can open a liquidity pool for it. Ticker symbols are not unique and are not verified by anyone. A
+token appearing in this app — including any token featured by default — is not an endorsement,
+recommendation or assurance of anything. We do not vet issuers, tokens, pools or counterparties. You
+are responsible for verifying the issuer address of anything you trade.</p>
+
+<p><b>7. Limitation of liability.</b> To the maximum extent permitted by law, we will not be liable
+for any loss of funds, profits, data, or opportunity, or for any indirect, incidental, special,
+consequential, exemplary or punitive damages, arising out of or in connection with your use of this
+software — including losses caused by market movements, failed or partial fills, slippage, network
+congestion, node or gateway failure, third-party data being wrong, a bug in this software, your own
+mistakes, or the loss or compromise of your keys. Where liability cannot be excluded by law, it is
+limited to the greatest extent that law permits.</p>
+
+<p><b>8. Acceptable use.</b> You may not use this software where doing so would breach the law that
+applies to you, nor to facilitate unlawful activity, evade sanctions, launder money, or interfere
+with, attack or overload the app, the public nodes it uses or any third-party service it calls. You
+are solely responsible for determining what taxes you owe, reporting them, and complying with every
+law and regulation that applies to you in your jurisdiction.</p>
+
+<p><b>9. No advice.</b> Nothing in this software is financial, investment, legal, accounting or tax
+advice. See the <b>Not Financial Advice</b> notice, which forms part of these terms.</p>
+
+<p><b>10. Changes.</b> We may update this software and these terms. Material changes to the terms
+will ask you to acknowledge them again when you next open the app. Continuing to use the app after a
+change means you accept the revised terms. If you do not accept them, stop using the app — since
+there is no account and no data held about you, that is all it takes.</p>
+
+<p><b>11. Governing law.</b> <span class="lg-todo">[GOVERNING LAW AND JURISDICTION TO BE COMPLETED BY
+THE OPERATOR — name the country or state whose law applies and where disputes are heard.]</span></p>
+
+<p><b>12. Contact.</b> Use <b>Contact Support</b> in the ☰ menu.</p>`,
+    privacy: `<p><b>Last updated:</b> 17 September 2026. This describes exactly what leaves your
+device, and what does not. It was written from the app's source code rather than from a template.</p>
+
+<p><b>1. We have no accounts and no server of your data.</b> There is no sign-up, no login, no
+profile and no database of users. We do not set cookies. There is no analytics package, no tracking
+pixel, no advertising identifier and no third-party telemetry of any kind in this app.</p>
+
+<p><b>2. Your keys never leave your device.</b> Wallets you create are generated in your browser.
+Seeds, recovery phrases and secret numbers are never transmitted to us or to anyone else. If you set
+a PIN, saved seeds are encrypted in your browser's local storage with AES-GCM under a key derived
+from your PIN using PBKDF2 (120,000 iterations). If you enable Face ID or fingerprint unlock, your
+PIN is stored encrypted under a biometric key held by your device's secure hardware. We cannot read
+any of it, and neither can anyone who does not have both your device and your PIN.</p>
+
+<p><b>3. What is stored on your device only.</b> Your encrypted wallet vault; your PIN settings; your
+chosen language; your address book; any watch-only wallets you track; any reports you save; price,
+pool and NFT caches; and interface preferences. None of this is sent anywhere. You can erase all of
+it by clearing this site's data in your browser, or by deleting the installed app.</p>
+
+<p><b>4. What leaves your device, and who receives it.</b> Using a public blockchain means talking to
+other people's computers. Each of the following receives your IP address, because every request on
+the internet does, plus what is listed:</p>
+
+<p>• <b>Public XRP Ledger nodes</b> (xrplcluster.com, honeycluster.io, s1.ripple.com, s2.ripple.com)
+— the addresses you look up, including your own wallet address, and the signed transactions you
+submit. This is how any wallet works; there is no way to use a blockchain without telling a node what
+you want to know.<br>
+• <b>Market-data providers</b> (xrpl.to, OnTheDEX, GeckoTerminal, DexScreener, CoinGecko) — which
+tokens and pools you are viewing. Requests to xrpl.to carry a shared API key that ships inside the
+app and is the same for every user; it identifies the app, not you. You can supply your own key
+instead from ☰ → xrpl.to API Key.<br>
+• <b>A volume endpoint we operate</b> (volume-for-dex.vercel.app) — after a trade you make in this
+app, and only then, it receives the app's name and the <b>transaction hash</b>. Nothing else: not
+your address, not the amount, not the token. The hash is already public and permanent on the ledger;
+sending it lets the trade be counted toward this app's volume. It is the one piece of your activity
+this app reports anywhere, and we would rather you read it here than find it yourself.<br>
+• <b>A Xaman sign-request proxy</b> (a Replit-hosted service we operate, currently
+setup-new--redcandlekiller.replit.app) — <b>only if you connect
+with Xaman</b>, and only then: your wallet address and the unsigned transaction, so that a signing
+request can be created for Xaman. It never receives a key or a signature. If you use a seed wallet or
+watch-only mode, this service is never contacted.<br>
+• <b>An avatar host</b> (xaman.app / xumm.app) — the <b>issuer</b> address of tokens whose icons are
+displayed. Your own wallet address is never sent to it.<br>
+• <b>IPFS gateways</b> (ipfs.filebase.io, dweb.link, ipfs.io, gateway.pinata.cloud, nftstorage.link)
+— the content identifiers of NFT images and metadata being displayed, when you open the NFT vault.<br>
+• <b>Content delivery networks</b> (unpkg.com, cdn.jsdelivr.net, esm.sh) and <b>Google Fonts</b> —
+they serve code and fonts to your browser, and see your IP address and browser user-agent.<br>
+• <b>Our web host</b> (Vercel) — standard web-server request logs when the page is loaded.</p>
+
+<p><b>Links out of the app.</b> Some buttons open a different site in a new tab — our own site,
+our social accounts, and in some builds a newsletter sign-up hosted by <b>Beehiiv</b>
+(cornxrpls-newsletter.beehiiv.com). Nothing is sent to those sites unless you tap through, and
+anything you type once you are there — an email address for a newsletter, for example — goes to them
+under their privacy policy, not to us. We never receive it.</p>
+
+<p><b>5. The assistant and the chart scan run on your device.</b> The in-app assistant and the 🧠 AI
+Scan are not connected to any external model or service. The assistant answers from a fixed list of
+topics built into the app, and the chart scan analyses candles and trades that have already been
+fetched. Nothing you type into either is sent anywhere.</p>
+
+<p><b>6. The ledger itself is public and permanent.</b> This is the most important thing on this
+page. Every XRP Ledger address, balance and transaction is visible to anyone, forever, and cannot be
+deleted. Anyone who learns your address can see your entire history. No app — not this one, not any
+other — can make on-ledger activity private after the fact. Treat your address as public information.</p>
+
+<p><b>7. Children.</b> This app is not intended for anyone under 18, and we do not knowingly collect
+information from children.</p>
+
+<p><b>8. Your rights.</b> Because we hold no personal data about you, there is nothing for us to
+export, correct or delete on request. Everything the app knows about you is on your device and under
+your control. The third parties listed above have their own privacy policies and their own logs; we
+do not control them.</p>
+
+<p><b>9. Changes and contact.</b> If this policy changes materially you will be asked to acknowledge
+it again. For questions, use <b>Contact Support</b> in the ☰ menu.</p>`,
+    risk: `<p><b>Trading tokens on a public ledger can cost you everything you put in. Do not commit
+funds you cannot afford to lose entirely.</b> This is not a formality — read the list.</p>
+
+<p><b>Transactions are irreversible.</b> Once the network validates a transaction it is final. A
+wrong address, a missing destination tag, a mistyped amount or a trade you regret cannot be undone by
+anyone. There is no chargeback and no support desk that can reverse it.</p>
+
+<p><b>Losing your seed means losing your funds.</b> Permanently. There is no recovery, no reset and
+no backup held by anyone else. Equally, anyone who obtains your seed or recovery phrase owns your
+funds and can move them instantly. Never type it into another site, never photograph it, and never
+send it to anyone — including anyone claiming to be support for this app. We will never ask for it.</p>
+
+<p><b>Anyone can create a token, and anyone can open a pool for it.</b> There is no listing process
+and no vetting. Ticker symbols are not unique — several different tokens can share a name, and one of
+them may be an imitation of another. Always verify the <b>issuer address</b>, not the ticker. The
+presence of a token in this app means only that it exists on the ledger.</p>
+
+<p><b>Prices can move to zero.</b> Small-cap and meme tokens are extremely volatile and often
+illiquid. The order book you see may be thin enough that your own trade moves the price significantly,
+and there may be no buyer at all when you want to sell.</p>
+
+<p><b>Issuers can act against you.</b> Depending on how a token was configured, an issuer may be able
+to freeze balances, clawback funds or mint more supply. "Issuer blackholed" and "LP burnt" indicators
+are read from the ledger and are useful signals, but they are not guarantees and they do not make a
+token safe.</p>
+
+<p><b>Orders can fail, fill partially, or fill later.</b> Market orders execute against live
+liquidity and may be rejected if the price moves past your slippage ceiling. Limit orders rest on the
+ledger and may fill at any time — including much later, in conditions you did not anticipate — or
+never. Each resting order consumes part of your XRP reserve. The grid bot places many real orders at
+once; it is a convenience for placing them, not a strategy and not a prediction.</p>
+
+<p><b>Degen mode removes your last check.</b> With it on, orders are submitted with no confirmation
+screen. A mistyped amount goes straight to the ledger.</p>
+
+<p><b>Trustlines and reserves lock up XRP.</b> The network holds a base reserve plus an additional
+amount for every trustline, offer and other object your account owns. That XRP is not spendable while
+those objects exist, and an account that falls below its reserve cannot transact normally.</p>
+
+<p><b>Liquidity pools carry their own risks.</b> Providing liquidity exposes you to <b>impermanent
+loss</b> — you can withdraw less value than you deposited even when nothing was stolen, simply because
+the price moved. One-sided deposits shift the pool ratio and cost more. Pools can be drained by other
+participants until they hold almost nothing, and a pool's stated returns are never guaranteed.</p>
+
+<p><b>The data here may be wrong.</b> Prices, holder counts, supply figures, pool sizes and chart
+history come from third-party sources and public nodes that can be delayed, rate-limited, incomplete
+or simply incorrect. Do not treat any number in this app as authoritative.</p>
+
+<p><b>The software may fail.</b> It is provided as is. Bugs, a dead node, a failed gateway or a
+browser quirk can cause an order to fail, a balance to display wrongly, or a screen not to load.</p>
+
+<p><b>Regulation and tax are your responsibility.</b> The legal treatment of crypto-assets varies by
+country and changes. You are responsible for determining whether you may lawfully use this app, and
+for reporting and paying whatever tax you owe.</p>`,
+    advice: `<p><b>Nothing in this app is financial, investment, legal, accounting or tax advice, and
+nothing in it is a recommendation to buy, sell or hold anything.</b></p>
+
+<p>That applies to every part of it, including the ones that look most like advice:</p>
+
+<p>• the <b>in-app assistant</b>, which answers from a fixed list of topics and does not know your
+circumstances;<br>
+• the <b>🧠 AI Scan</b> and any levels, events, highs, lows or patterns it marks on a chart;<br>
+• <b>chart indicators</b>, timeframes, and anything drawn on the chart;<br>
+• <b>size tiers</b> (🐋 🦈 🐬 🐟 🦐 🦠) and holder statistics, which describe what is on the ledger
+and imply nothing about what will happen next;<br>
+• <b>Auto slippage</b>, which is a calculated ceiling and not a view on price;<br>
+• the <b>grid bot</b>, which places the orders you configure and forms no opinion about them;<br>
+• <b>Degen mode</b>, which is a speed setting;<br>
+• any <b>featured token</b>, including the app's own — being shown first is branding, not a
+recommendation;<br>
+• and every number, label, badge and colour anywhere in the interface.</p>
+
+<p>These are informational tools operating on public, sometimes unreliable data. They can be wrong,
+delayed or misleading, and none of them has any information about your finances, your obligations or
+your goals.</p>
+
+<p>No one involved in this app is registered or licensed as an investment adviser, broker or dealer
+in any jurisdiction, and using it creates no advisory relationship of any kind.</p>
+
+<p><b>Do your own research, and consider talking to a qualified professional in your own country
+before committing money you would mind losing. Every decision you make here is yours alone.</b></p>`
+  },
+  open() { this.home(); },
+  home() {
+    const grid = this.cards.map(c => `<button class="man-tile" onclick="Legal.card('${c.id}')"><span class="man-ic">${c.ic}</span><span class="man-tx"><span class="man-t">${t(c.t)}</span><span class="man-sub">${t(c.sub)}</span></span><span class="man-go">›</span></button>`).join('');
+    $('overlayRoot').innerHTML = `<div class="ws-overlay"><div class="ws-topbar"><div class="ws-tb-l"></div><h2>⚖️ ${t('Legal')}</h2><button class="closex" onclick="Confirm.close()">✕</button></div><div class="ws-page"><p class="note" style="text-align:center;margin-bottom:14px">${t('Please read these before you trade. They are short, and they are not boilerplate.')}</p><div class="man-grid">${grid}</div><p class="note" style="margin-top:16px;opacity:.75;font-size:.84em;text-align:center">${t('These documents are currently available in English only.')}</p></div></div>`;
+  },
+  card(id) {
+    const c = this.cards.find(x => x.id === id); if (!c) return this.home();
+    $('overlayRoot').innerHTML = `<div class="ws-overlay"><div class="ws-topbar"><div class="ws-tb-l"><button class="ws-tb-btn" title="All documents" onclick="Legal.home()">‹</button></div><h2>${c.ic} ${t(c.t)}</h2><button class="closex" onclick="Confirm.close()">✕</button></div><div class="ws-page"><div class="guide">${this._sec[id] || ''}</div><button class="btn btn-ghost" style="margin-top:16px" onclick="Legal.home()">${t('‹ All documents')}</button></div></div>`;
+  },
+  // A short inline notice for the places that produce advice-shaped output. One definition, so the
+  // wording cannot drift between the assistant, the chart scan and the talk-bot.
+  chip(kind) {
+    const doc = kind === 'risk' ? 'risk' : 'advice';
+    const txt = kind === 'risk'
+      ? t('Placing real orders on a public ledger. Read the Risk Disclosure.')
+      : t('Informational only — not financial advice.');
+    return `<p class="legal-chip" onclick="Legal.card('${doc}')" title="${t('Open the document')}">⚠️ ${txt}</p>`;
+  },
+  // ── first-run acknowledgement ───────────────────────────────────────────────────────────────────
+  // Deliberately has no ✕: it is a forced choice, and the global Escape handler only closes sheets
+  // that HAVE a ✕, so Escape cannot skip it. One tap, recorded locally, never asked again unless ACK
+  // moves. It fails OPEN — if anything is wrong with the DOM the app still boots.
+  accepted() { try { return lsGet('legalAck', '') === this.ACK; } catch (e) { return true; } },
+  gate(next) {
+    const go = () => { try { next && next(); } catch (e) {} };
+    if (this.accepted()) return go();
+    const root = $('overlayRoot'); if (!root) return go();
+    this._next = next || null;
+    root.innerHTML = `<div class="overlay"><div class="sheet">
+      <h2>⚖️ ${t('Before you start')}</h2>
+      <p class="note">${t('This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.')}</p>
+      <div class="man-grid" style="margin-top:12px">
+        <button class="man-tile" onclick="Legal.card('terms')"><span class="man-ic">📜</span><span class="man-tx"><span class="man-t">${t('Terms of Use')}</span></span><span class="man-go">›</span></button>
+        <button class="man-tile" onclick="Legal.card('privacy')"><span class="man-ic">🔐</span><span class="man-tx"><span class="man-t">${t('Privacy Policy')}</span></span><span class="man-go">›</span></button>
+        <button class="man-tile" onclick="Legal.card('risk')"><span class="man-ic">⚠️</span><span class="man-tx"><span class="man-t">${t('Risk Disclosure')}</span></span><span class="man-go">›</span></button>
+        <button class="man-tile" onclick="Legal.card('advice')"><span class="man-ic">🚫</span><span class="man-tx"><span class="man-t">${t('Not Financial Advice')}</span></span><span class="man-go">›</span></button>
+      </div>
+      <button class="btn btn-neon" style="margin-top:16px;width:100%" onclick="Legal.accept()">${t('I have read and accept these')}</button>
+      <p class="note" style="margin-top:8px;opacity:.7;font-size:.82em;text-align:center">${t('You can reopen these anytime from ☰ → Legal.')}</p>
+    </div></div>`;
+  },
+  accept() {
+    try { lsSet('legalAck', this.ACK); } catch (e) {}
+    try { Confirm.close(); } catch (e) {}
+    const n = this._next; this._next = null;
+    setTimeout(() => { try { n && n(); } catch (e) {} }, 60);
   }
 };
 
@@ -14742,6 +15042,9 @@ const UI = {
       <div class="menu-sec">${t('Help')}</div>
       ${item('UI.apiKey()', '🔑', 'xrpl.to API Key', xrpltoKey() ? 'Key set · richer chart data' : 'Optional — lift the data rate limit')}
       ${item('UI.contactSupport()', '✉️', 'Contact Support', 'Email redcandlekiller@gmail.com')}
+
+      <div class="menu-sec">${t('Legal')}</div>
+      ${item('Legal.home()', '⚖️', 'Terms, Privacy &amp; Risk', 'Non-custodial, as-is — and how you can lose money')}
 
       <div class="menu-foot">
         <span class="menu-ver">${CONFIG.header} · ${APP_VERSION}</span>
@@ -15378,6 +15681,8 @@ Object.assign(I18N.dict.fr, {"Scan the owner": "Scanner le détenteur", "Scan th
 Object.assign(I18N.dict.fr, {"A fresh random address — an ed25519 seed (sEd…) by default, or a secp256k1 family seed with secret numbers, or a 24-word phrase.": "Une nouvelle adresse aléatoire — un seed ed25519 (sEd…) par défaut, ou un family seed secp256k1 avec chiffres secrets, ou une phrase de 24 mots."});
 Object.assign(I18N.dict.fr, {"Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.": "Impossible de joindre un nœud pour l’instant — plutôt que d’afficher une information fausse, rien n’est affiché. Réessayez dans un moment."});
 Object.assign(I18N.dict.fr, {"<b>D) Create a brand-new wallet.</b> Tap <b>🌱 Create</b> to generate a fresh XRPL address on this device — nothing is sent anywhere. You choose the backup you keep: an <b>ed25519 seed</b> (31 characters, starts with <b>sEd</b> — the default, and the form Xaman shows), a <b>secp256k1 family seed</b> (29 characters, starts with <b>s</b>, which can also be written as the 8 rows of secret numbers), or a <b>24-word phrase</b>. Write it down before you fund it — it is the only copy, and nobody can recover it for you. A new address stays <b>unfunded</b>, and reads as empty, until someone sends it at least the reserve. The <b>Forge</b> will also grind for a vanity address containing letters you pick.": "<b>D) Créer un portefeuille tout neuf.</b> Touchez <b>🌱 Créer</b> pour générer une nouvelle adresse XRPL sur cet appareil — rien n'est envoyé nulle part. Vous choisissez la sauvegarde que vous conservez : un <b>seed ed25519</b> (31 caractères, commence par <b>sEd</b> — le choix par défaut, et la forme affichée par Xaman), un <b>family seed secp256k1</b> (29 caractères, commence par <b>s</b>, qui peut aussi s'écrire sous forme des 8 lignes de chiffres secrets), ou une <b>phrase de 24 mots</b>. Notez-la avant d'alimenter le compte : c'est l'unique copie, et personne ne peut la récupérer pour vous. Une nouvelle adresse reste <b>non financée</b>, et apparaît vide, tant que personne ne lui envoie au moins la réserve. La <b>Forge</b> peut aussi chercher une adresse personnalisée contenant les lettres de votre choix."});
+Object.assign(I18N.dict.fr, {"Legal": "Mentions légales", "Terms, Privacy &amp; Risk": "Conditions, confidentialité et risques", "Non-custodial, as-is — and how you can lose money": "Non dépositaire, en l’état — et comment vous pouvez perdre de l’argent", "Terms of Use": "Conditions d'utilisation", "Privacy Policy": "Politique de confidentialité", "Risk Disclosure": "Avertissement sur les risques", "Not Financial Advice": "Ceci n’est pas un conseil financier", "Non-custodial, as-is, and your keys are yours": "Non dépositaire, en l’état, et vos clés sont les vôtres", "What stays on your device, and everyone who sees anything": "Ce qui reste sur votre appareil, et tous ceux qui voient quelque chose", "Every way this can cost you money, stated plainly": "Toutes les façons dont cela peut vous coûter de l’argent, dites clairement", "Nothing here is a recommendation": "Rien ici n’est une recommandation", "Please read these before you trade. They are short, and they are not boilerplate.": "Lisez-les avant de trader. Ils sont courts et ce ne sont pas des formules toutes faites.", "These documents are currently available in English only.": "Ces documents ne sont disponibles qu’en anglais pour le moment.", "‹ All documents": "‹ Tous les documents", "Open the document": "Ouvrir le document", "Informational only — not financial advice.": "À titre informatif uniquement — ceci n’est pas un conseil financier.", "Placing real orders on a public ledger. Read the Risk Disclosure.": "Place de vrais ordres sur un registre public. Lisez l’avertissement sur les risques.", "Before you start": "Avant de commencer", "This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.": "Cette application est non dépositaire : vos clés restent sur votre appareil et personne — nous compris — ne peut déplacer, geler ou récupérer vos fonds. Les transactions sur le XRP Ledger sont définitives et irréversibles. Rien dans cette application ne constitue un conseil financier.", "I have read and accept these": "J’ai lu et j’accepte", "You can reopen these anytime from ☰ → Legal.": "Vous pouvez les rouvrir à tout moment depuis ☰ → Mentions légales."});
+Object.assign(I18N.dict.fr, {"⚖️ Terms, Privacy &amp; Risk": "⚖️ Conditions, confidentialité et risques"});
 Object.assign(I18N.dict.fr, {"LIQUIDITY POOL": "POOL DE LIQUIDITÉ", "the AMM everyone trades against — not someone holding the token": "l'AMM contre lequel tout le monde négocie — ce n'est pas quelqu'un qui détient le token"});
 Object.assign(I18N.dict.fr, {"{a} and up": "{a} et plus", "under {b}": "moins de {b}", "holds {r} of the circulating supply": "détient {r} de l'offre en circulation", "a single trade of {r}": "une transaction unique de {r}", "Showing {t} and up — {n} XRP minimum": "Affiche {t} et plus — minimum {n} XRP", "Minimum trade size to show": "Taille minimale des transactions affichées", "KINGPIN": "PARRAIN", "ENFORCER": "EXÉCUTEUR", "SIDEKICK": "ACOLYTE", "CITIZEN": "CITOYEN", "ROOKIE": "RECRUE", "BYSTANDER": "BADAUD"});
 Object.assign(I18N.dict.es, {"AMM pool: {a} / {b} · {f}% fee": "Pool AMM: {a} / {b} · comisión {f}%"});
@@ -15391,6 +15696,8 @@ Object.assign(I18N.dict.es, {"Scan the owner": "Escanear al poseedor", "Scan the
 Object.assign(I18N.dict.es, {"A fresh random address — an ed25519 seed (sEd…) by default, or a secp256k1 family seed with secret numbers, or a 24-word phrase.": "Una dirección aleatoria nueva — un seed ed25519 (sEd…) por defecto, o un family seed secp256k1 con números secretos, o una frase de 24 palabras."});
 Object.assign(I18N.dict.es, {"Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.": "No se pudo contactar con un nodo ahora mismo — en lugar de mostrar algo incorrecto, no se muestra nada. Inténtalo de nuevo en un momento."});
 Object.assign(I18N.dict.es, {"<b>D) Create a brand-new wallet.</b> Tap <b>🌱 Create</b> to generate a fresh XRPL address on this device — nothing is sent anywhere. You choose the backup you keep: an <b>ed25519 seed</b> (31 characters, starts with <b>sEd</b> — the default, and the form Xaman shows), a <b>secp256k1 family seed</b> (29 characters, starts with <b>s</b>, which can also be written as the 8 rows of secret numbers), or a <b>24-word phrase</b>. Write it down before you fund it — it is the only copy, and nobody can recover it for you. A new address stays <b>unfunded</b>, and reads as empty, until someone sends it at least the reserve. The <b>Forge</b> will also grind for a vanity address containing letters you pick.": "<b>D) Crear una cartera nueva.</b> Toca <b>🌱 Crear</b> para generar una dirección XRPL nueva en este dispositivo — no se envía nada a ninguna parte. Tú eliges la copia de seguridad que guardas: un <b>seed ed25519</b> (31 caracteres, empieza por <b>sEd</b> — la opción por defecto, y la forma que muestra Xaman), un <b>family seed secp256k1</b> (29 caracteres, empieza por <b>s</b>, que también puede escribirse como las 8 filas de números secretos), o una <b>frase de 24 palabras</b>. Anótala antes de fondear la cuenta: es la única copia y nadie puede recuperarla por ti. Una dirección nueva sigue <b>sin fondos</b>, y se ve vacía, hasta que alguien le envíe al menos la reserva. La <b>Forja</b> también puede buscar una dirección personalizada con las letras que elijas."});
+Object.assign(I18N.dict.es, {"Legal": "Aviso legal", "Terms, Privacy &amp; Risk": "Términos, privacidad y riesgos", "Non-custodial, as-is — and how you can lose money": "Sin custodia, tal cual — y cómo puedes perder dinero", "Terms of Use": "Términos de uso", "Privacy Policy": "Política de privacidad", "Risk Disclosure": "Advertencia de riesgos", "Not Financial Advice": "Esto no es asesoramiento financiero", "Non-custodial, as-is, and your keys are yours": "Sin custodia, tal cual, y tus claves son tuyas", "What stays on your device, and everyone who sees anything": "Qué se queda en tu dispositivo y quién ve algo", "Every way this can cost you money, stated plainly": "Todas las formas en que esto puede costarte dinero, dichas claramente", "Nothing here is a recommendation": "Nada de esto es una recomendación", "Please read these before you trade. They are short, and they are not boilerplate.": "Léelos antes de operar. Son breves y no son texto de relleno.", "These documents are currently available in English only.": "Por ahora estos documentos solo están disponibles en inglés.", "‹ All documents": "‹ Todos los documentos", "Open the document": "Abrir el documento", "Informational only — not financial advice.": "Solo informativo — no es asesoramiento financiero.", "Placing real orders on a public ledger. Read the Risk Disclosure.": "Coloca órdenes reales en un registro público. Lee la advertencia de riesgos.", "Before you start": "Antes de empezar", "This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.": "Esta aplicación es sin custodia: tus claves permanecen en tu dispositivo y nadie —tampoco nosotros— puede mover, congelar ni recuperar tus fondos. Las transacciones en el XRP Ledger son definitivas y no se pueden revertir. Nada en esta aplicación es asesoramiento financiero.", "I have read and accept these": "He leído y acepto", "You can reopen these anytime from ☰ → Legal.": "Puedes volver a abrirlos cuando quieras desde ☰ → Aviso legal."});
+Object.assign(I18N.dict.es, {"⚖️ Terms, Privacy &amp; Risk": "⚖️ Términos, privacidad y riesgos"});
 Object.assign(I18N.dict.es, {"LIQUIDITY POOL": "POOL DE LIQUIDEZ", "the AMM everyone trades against — not someone holding the token": "el AMM contra el que todos operan — no es alguien que tenga el token"});
 Object.assign(I18N.dict.es, {"{a} and up": "{a} o más", "under {b}": "menos de {b}", "holds {r} of the circulating supply": "posee {r} del suministro circulante", "a single trade of {r}": "una sola operación de {r}", "Showing {t} and up — {n} XRP minimum": "Mostrando {t} y más — mínimo {n} XRP", "Minimum trade size to show": "Tamaño mínimo de operación a mostrar", "KINGPIN": "CAPO", "ENFORCER": "EJECUTOR", "SIDEKICK": "ESCUDERO", "CITIZEN": "CIUDADANO", "ROOKIE": "NOVATO", "BYSTANDER": "ESPECTADOR"});
 Object.assign(I18N.dict.ja, {"AMM pool: {a} / {b} · {f}% fee": "AMM プール: {a} / {b} · 手数料 {f}%"});
@@ -15404,6 +15711,8 @@ Object.assign(I18N.dict.ja, {"Scan the owner": "保有者をスキャン", "Scan
 Object.assign(I18N.dict.ja, {"A fresh random address — an ed25519 seed (sEd…) by default, or a secp256k1 family seed with secret numbers, or a 24-word phrase.": "新しいランダムなアドレスです。既定は ed25519 シード（sEd…）で、secp256k1 のファミリーシード＋シークレットナンバー、または 24 単語のフレーズも選べます。"});
 Object.assign(I18N.dict.ja, {"Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.": "いまノードに接続できませんでした。誤った内容を表示するより何も表示しません。少し待ってからもう一度お試しください。"});
 Object.assign(I18N.dict.ja, {"<b>D) Create a brand-new wallet.</b> Tap <b>🌱 Create</b> to generate a fresh XRPL address on this device — nothing is sent anywhere. You choose the backup you keep: an <b>ed25519 seed</b> (31 characters, starts with <b>sEd</b> — the default, and the form Xaman shows), a <b>secp256k1 family seed</b> (29 characters, starts with <b>s</b>, which can also be written as the 8 rows of secret numbers), or a <b>24-word phrase</b>. Write it down before you fund it — it is the only copy, and nobody can recover it for you. A new address stays <b>unfunded</b>, and reads as empty, until someone sends it at least the reserve. The <b>Forge</b> will also grind for a vanity address containing letters you pick.": "<b>D) 新しいウォレットを作成する。</b><b>🌱 作成</b>をタップすると、この端末上で新しい XRPL アドレスを生成します（どこにも送信されません）。保管するバックアップは選べます。<b>ed25519 シード</b>（31 文字、<b>sEd</b> で始まる既定の形式で、Xaman が表示するもの）、<b>secp256k1 のファミリーシード</b>（29 文字、<b>s</b> で始まり、8 行のシークレットナンバーとしても書けます）、または <b>24 単語のフレーズ</b>です。入金する前に書き留めてください。控えはこれ一つだけで、誰もあなたの代わりに復元することはできません。新しいアドレスは誰かが最低準備金を送るまで<b>未資金</b>のままで、残高は空に見えます。<b>フォージ</b>では、好きな文字を含むバニティアドレスを探すこともできます。"});
+Object.assign(I18N.dict.ja, {"Legal": "法的事項", "Terms, Privacy &amp; Risk": "利用規約・プライバシー・リスク", "Non-custodial, as-is — and how you can lose money": "非カストディアル・現状有姿 — そして損をしうるしくみ", "Terms of Use": "利用規約", "Privacy Policy": "プライバシーポリシー", "Risk Disclosure": "リスク開示", "Not Financial Advice": "金融アドバイスではありません", "Non-custodial, as-is, and your keys are yours": "非カストディアル・現状有姿。鍵はあなたのものです", "What stays on your device, and everyone who sees anything": "端末に残るもの、そして何かを見る相手のすべて", "Every way this can cost you money, stated plainly": "損失につながりうる経路を率直に説明します", "Nothing here is a recommendation": "ここにあるものは推奨ではありません", "Please read these before you trade. They are short, and they are not boilerplate.": "取引の前にお読みください。短く、形式的な文章ではありません。", "These documents are currently available in English only.": "これらの文書は現在、英語のみでご利用いただけます。", "‹ All documents": "‹ すべての文書", "Open the document": "文書を開く", "Informational only — not financial advice.": "情報提供のみ — 金融アドバイスではありません。", "Placing real orders on a public ledger. Read the Risk Disclosure.": "公開レジャーに実際の注文を出します。リスク開示をお読みください。", "Before you start": "はじめる前に", "This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.": "このアプリは非カストディアルです。鍵は端末内に留まり、当方を含め誰もあなたの資金を移動・凍結・復元できません。XRP Ledger の取引は最終的で取り消せません。このアプリ内のいかなる内容も金融アドバイスではありません。", "I have read and accept these": "読んで同意します", "You can reopen these anytime from ☰ → Legal.": "☰ →「法的事項」からいつでも再度開けます。"});
+Object.assign(I18N.dict.ja, {"⚖️ Terms, Privacy &amp; Risk": "⚖️ 利用規約・プライバシー・リスク"});
 Object.assign(I18N.dict.ja, {"LIQUIDITY POOL": "流動性プール", "the AMM everyone trades against — not someone holding the token": "みんなが取引する相手の AMM であり、トークンを保有している人ではありません"});
 Object.assign(I18N.dict.ja, {"{a} and up": "{a} 以上", "under {b}": "{b} 未満", "holds {r} of the circulating supply": "循環供給量の {r} を保有", "a single trade of {r}": "1 回の取引で {r}", "Showing {t} and up — {n} XRP minimum": "{t} 以上を表示 — 最小 {n} XRP", "Minimum trade size to show": "表示する最小取引サイズ", "KINGPIN": "ボス", "ENFORCER": "用心棒", "SIDEKICK": "相棒", "CITIZEN": "市民", "ROOKIE": "新人", "BYSTANDER": "傍観者"});
 Object.assign(I18N.dict.fr, {"THE OFFICIAL HEADQUARTERS OF XRPMAN": "LE QUARTIER GÉNÉRAL OFFICIEL DE XRPMAN", "« CLICK HERE »": "« CLIQUEZ ICI »"});
