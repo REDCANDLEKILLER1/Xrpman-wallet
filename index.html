@@ -868,6 +868,12 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
    The bare [onclick] rule is the safety net: any readout wired up later is tappable-looking by
    default rather than by remembering to add a class. */
 [onclick]{cursor:pointer}
+/* Keyboard focus. There was no :focus-visible rule at all, so tabbing through the app relied on the
+   browser default ring, which is close to invisible on this palette. :focus-visible rather than
+   :focus so a mouse press does not leave a ring behind. */
+:focus-visible{outline:2px solid var(--neon);outline-offset:2px;border-radius:4px}
+/* .sn-in strips its outline but its row shows focus via .sn-row:focus-within; .slip-cust had neither. */
+.slip-cust:focus-within{border-color:var(--neon)}
 .ckpt-stat.tap{position:relative;border-color:var(--neon-mid);background:linear-gradient(180deg,var(--neon-glow),rgba(0,0,0,0)),var(--bg3);transition:background .12s,border-color .12s}
 .ckpt-stat.tap .lbl{color:var(--neon);opacity:.9}
 .ckpt-stat.tap .lbl::after{content:''}
@@ -938,11 +944,12 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   body{max-width:min(1400px,100%)}
   .bottomnav{max-width:980px;margin:0 auto}
   /* non-cockpit tabs stay readable (don't stretch across the whole width) */
-  #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai,#pane-discover,#pane-nfts{max-width:760px;margin:0 auto}
+  #pane-info,#pane-tx,#pane-wallet,#pane-amm,#pane-ai,#pane-discover,#pane-nfts,#pane-portfolio{max-width:760px;margin:0 auto}
   /* cockpit becomes two columns: big chart + analytics (left), trade controls (right) */
   body.cockpit #pane-trades.active{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:100%;gap:12px;padding:8px 12px 12px;overflow:hidden}
   body.cockpit .ck-main,body.cockpit .ck-side{display:flex;flex-direction:column;min-height:0;min-width:0}
-  body.cockpit .ck-main{overflow:hidden}
+  body.cockpit .ck-main{overflow-y:auto}
+  .ckpt-row{flex-wrap:wrap;overflow-x:visible}
   body.cockpit .ck-side{overflow-y:auto;-webkit-overflow-scrolling:touch;gap:2px}
   body.cockpit #chart{min-height:240px}
   body.cockpit .ck-main .tape-body{max-height:220px}
@@ -1962,7 +1969,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 
 <script>
 
-const APP_VERSION = 'v2.6.107-noexplorer';
+const APP_VERSION = 'v2.6.108-desktop';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -7742,6 +7749,21 @@ const Busy = {
     finally { clearTimeout(safety); finish(); }
   }
 };
+
+// Escape, and a click on the dark backdrop, do exactly what the ✕ does — and only when there IS a ✕.
+// A sheet that deliberately has no dismiss button (a forced choice, a signing step) is left alone, so
+// this can never dismiss something the user was meant to answer.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const x = document.querySelector('#overlayRoot .overlay .closex');
+  if (x) { e.preventDefault(); x.click(); }
+});
+document.addEventListener('click', (e) => {
+  const ov = e.target && e.target.classList && e.target.classList.contains('overlay') ? e.target : null;
+  if (!ov) return;                       // the backdrop itself only — never a click inside the sheet
+  const x = ov.querySelector('.closex');
+  if (x) x.click();
+});
 
 const Confirm = {
   walletLabel() {
