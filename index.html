@@ -322,6 +322,10 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 .nft-selbar{display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:9px 10px;
   border:1px solid var(--neon);border-radius:11px;background:var(--neon-dim)}
 .nft-selbar.on{display:flex}
+/* Inbox rows in selection mode: the whole row is the tick target. */
+.tokrow.ibpick{cursor:pointer}
+.tokrow.ibpick .nft-check{border-color:rgba(255,255,255,.5);color:transparent}
+.tokrow.ibpick.on .nft-check{background:var(--neon);border-color:var(--neon);color:#000}
 .nft-selbar .sc{color:var(--neon);font-family:'Orbitron',sans-serif;font-size:.78em;margin-right:auto}
 .nft-selbar button{background:var(--bg3);border:1px solid var(--border-light);color:var(--text);
   border-radius:8px;padding:6px 10px;font-family:'Share Tech Mono',monospace;font-size:.76em;cursor:pointer}
@@ -718,6 +722,10 @@ body.cockpit #chart{position:relative;flex:1 1 auto;min-height:140px;height:auto
 @keyframes inflash{0%,100%{border-color:var(--border);box-shadow:none}50%{border-color:var(--neon);box-shadow:0 0 12px var(--neon)}}
 .ckpt-io .fmini input.flash{animation:inflash .5s ease-in-out 2}
 .ckpt-io .getval{background:var(--bg3);border:1px solid var(--neon);border-radius:8px;padding:8px 10px;color:var(--neon);font-size:1.45em;min-height:1em;font-family:'Share Tech Mono',monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 0 8px rgba(0,255,0,.4)}
+/* YOU GET is an input now, not a read-only box. It is the same control as YOU PAY, so it inherits
+   the same reset rather than looking like a different kind of field. */
+.ckpt-io input.getval{width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none}
+.ckpt-io input.getval:focus{outline:none;border-color:var(--neon);box-shadow:0 0 0 2px var(--neon-dim) inset}
 .ckpt-formrow{display:flex;align-items:center;gap:8px;margin-top:3px}
 .ckpt-formrow .chips{margin:0}
 .impact-mini{font-size:.52em;color:var(--text-dim);margin-left:auto;white-space:nowrap}
@@ -1305,7 +1313,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div class="ckpt-form">
     <div class="ckpt-io">
       <label class="fmini"><span class="fcap"><span data-i18n="YOU PAY">YOU PAY</span> (<span id="payCur">XRP</span>)</span><input id="amtInput" type="number" inputmode="decimal" placeholder="0.0" oninput="Swap.estimate()"></label>
-      <label class="fmini"><span class="fcap" data-i18n="YOU GET">YOU GET</span><div class="getval" id="estOut">—</div></label>
+      <label class="fmini"><span class="fcap"><span data-i18n="YOU GET">YOU GET</span> (<span id="getCur">—</span>)</span><input class="getval" id="estOut" type="text" inputmode="decimal" placeholder="—" oninput="Swap.onGetInput()" onblur="Swap.onGetBlur()"></label>
       <button class="ckpt-exec buy" id="ckptExecBtn" onclick="Cockpit.execute()" data-i18n="TRADE">TRADE</button>
     </div>
     <div class="ckpt-impact" id="ckptImpactRow" style="display:none"><span data-i18n="Price impact">Price impact</span> <b id="estImpact" class="up">—</b></div>
@@ -2005,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.111-nftbatch';
+const APP_VERSION = 'v2.6.112-amounts';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -2029,7 +2037,7 @@ const BOT_FACE_FALLBACK = LOGO_XRPMAN;   // still frame if the file is missing o
 try { document.querySelectorAll('img.bot-face-img').forEach(function (i) { i.onerror = function () { this.onerror = null; this.src = BOT_FACE_FALLBACK; }; i.src = BOT_FACE; }); } catch (e) {}
 // Bumped ONLY for BIG user-facing updates — this is what re-fires the What's New walkthrough. Minor
 // releases bump APP_VERSION (force-updater) but leave this alone, so small fixes never nag users.
-const WHATS_NEW_VER = 'wn-2026-09-18-nftbatch';
+const WHATS_NEW_VER = 'wn-2026-09-19-amounts';
 const VKEY = 'xrpman_terminal';
 
 const CONFIG = {
@@ -3315,7 +3323,7 @@ function selectToken(meta) {
   applyTokenChrome();
   // the swap estimate ("YOU GET") is token-specific — drop the previous token's number and re-price
   // for the new token so a stale figure can't linger when you switch charts/tokens.
-  try { if (typeof Swap !== 'undefined') { Swap._lastEst = null; ['estOut', 'estImpact', 'estMin'].forEach(id => { const e = $(id); if (e) e.textContent = '—'; }); const er = $('estRoute'); if (er) er.textContent = '—'; Swap.estimate(); } } catch {}
+  try { if (typeof Swap !== 'undefined') { Swap._lastEst = null; Swap._setOut(''); ['estImpact', 'estMin'].forEach(id => { const e = $(id); if (e) e.textContent = '—'; }); const er = $('estRoute'); if (er) er.textContent = '—'; Swap.estimate(); } } catch {}
   // Trustline + token balance are PER-TOKEN and belong to the OLD token — clear them and re-check for the
   // NEW token, so a buy correctly prompts to set its trustline (and the Add/Fix buttons show, not hide).
   try { if (typeof Wallet !== 'undefined' && Wallet.addr) { Wallet._hasTrust = false; Wallet._tokBal = null; Wallet._trustNoRipple = null; Wallet._applyTrustlineUI(); Wallet.refreshTrustline(); } } catch {}
@@ -5985,7 +5993,12 @@ const Cockpit = {
   },
   toggleInd(k) { const ind = Chart._indState(); ind[k] = !ind[k]; lsSet('chartInd', ind); if (k === 'markers' && !ind[k]) Chart.markers = null; this.renderChips(); Chart.render(); },
   toggleSecondary() { const e = $('ckptSecondaryCtl'); if (e) e.classList.toggle('hidden'); },
-  _payCur() { const e = $('payCur'); if (e) e.textContent = Swap.mode === 'sell' ? TKSYM() : 'XRP'; },
+  // Both captions, together — YOU GET is the mirror of YOU PAY and they must never disagree about
+  // which side is which, or someone types a token figure into a box that means XRP.
+  _payCur() {
+    const e = $('payCur'); if (e) e.textContent = Swap.mode === 'sell' ? TKSYM() : 'XRP';
+    const g = $('getCur'); if (g) g.textContent = Swap.mode === 'sell' ? 'XRP' : TKSYM();
+  },
   // BUY/SELL are a compact toggle that only picks the side; the separate TRADE button fires the order.
   setSide(mode) { try { Swap.setMode(mode); } catch {} this._syncActions(mode); this._payCur(); },
   execute() { const a = $('amtInput'); const v = Number((a || {}).value); if (v > 0) Swap.confirm(); else { toast('Enter an amount first', 'work'); this._flashAmt(); } },
@@ -9186,17 +9199,102 @@ const Swap = {
     $('swapBal').textContent = bal == null ? '—' : fmt(bal, this.mode === 'buy' ? 4 : 2) + (this.mode === 'buy' ? ' XRP' : ' ' + TKSYM());
   },
 
+  // ══════════════ TYPE THE AMOUNT YOU WANT OUT ══════════════
+  // YOU GET is an input. Type 1000 tokens and this works out the XRP and puts it in YOU PAY, which
+  // stays the authoritative, XRP-denominated field that the order is actually built from.
+  _setOut(v) {
+    const e = $('estOut'); if (!e) return;
+    if (this._typingOut) return;                 // never fight the digits someone is mid-way through
+    if ('value' in e) e.value = (v === '' ? '' : String(v)); else e.textContent = (v === '' ? '—' : String(v));
+  },
+  _getOut() { const e = $('estOut'); return e ? String(('value' in e) ? e.value : e.textContent) : ''; },
+  // fmt() puts group separators in, so anything read back out has to survive "1,000"
+  _num(s) { const n = Number(String(s == null ? '' : s).replace(/[, ]/g, '')); return isFinite(n) ? n : 0; },
+
+  // Closed-form AMM inverse: how much must go IN to get `want` out. Used only as the opening guess —
+  // the correction passes below are what make the final figure agree with the real router.
+  _seedForOut(want, pool) {
+    if (!pool || !(want > 0)) return 0;
+    const f = 1 - (pool.fee / 100000), X = pool.xrp, Y = pool.tok;
+    if (!(f > 0)) return 0;
+    if (this.mode === 'buy') { if (want >= Y) return 0; return (want * X) / (Y - want) / f; }
+    if (want >= X) return 0;
+    return (want * Y) / (X - want) / f;
+  },
+  onGetInput() {
+    this._typingOut = true;
+    clearTimeout(this._getT);
+    this._getT = setTimeout(() => { this._solveFromOut(); }, 220);
+  },
+  onGetBlur() {
+    clearTimeout(this._getT);
+    this._typingOut = false;
+    // re-render from the real quote, so what is on screen is what the order will actually get
+    this.estimate();
+  },
+  async _solveFromOut() {
+    const want = this._num(this._getOut());
+    const ai = $('amtInput'); if (!ai) return;
+    if (!(want > 0)) { ai.value = ''; this._lastEst = null; return; }
+
+    // Limit orders are linear in the price you set — no pool, no curve, no iteration.
+    if (this.otype === 'limit') {
+      const px = this._num(($('limitPrice') || {}).value);
+      if (!(px > 0)) return;
+      ai.value = this._fixAmt(this.mode === 'buy' ? want * px : want / px);
+      this._afterSolve();
+      return;
+    }
+
+    let pool = null; try { pool = await Data.getPool(); } catch (e) {}
+    let amt = this._seedForOut(want, pool);
+    // Only fall back to a straight-line guess when there is NO pool to solve against (an
+    // order-book-only token). When a pool DOES exist and the closed form returned nothing, the ask is
+    // simply bigger than the pool holds — extrapolating there would quietly invent an XRP figure for
+    // an amount the pool can never deliver.
+    if (!(amt > 0) && !pool && this._lastEst && this._lastEst.out > 0 && this._lastEst.amt > 0) {
+      amt = want * (this._lastEst.amt / this._lastEst.out);
+    }
+    if (!(amt > 0)) { toast(I18N.t('Not enough liquidity for that many — try a smaller amount'), 'work', 4000); return; }
+
+    // Two correction passes against the REAL estimate(). Bisecting would need ~20 order-book round
+    // trips; the function is near-linear over a small neighbourhood, so scaling by the observed miss
+    // converges in one or two. Whatever it lands on, estimate() has already shown the honest number.
+    for (let i = 0; i < 2; i++) {
+      ai.value = this._fixAmt(amt);
+      await this.estimate();
+      const got = this._lastEst && this._lastEst.out;
+      if (!(got > 0)) break;
+      if (Math.abs(got - want) / want < 0.005) break;     // within half a percent — done
+      const next = amt * (want / got);
+      if (!(next > 0) || !isFinite(next)) break;
+      amt = next;
+    }
+    ai.value = this._fixAmt(amt);
+    this._afterSolve();
+  },
+  // XRP is floored to 6dp exactly as the transaction will floor it, so the figure on screen is the
+  // figure that gets signed. A token amount keeps tokPrec's precision instead.
+  _fixAmt(v) {
+    if (!(v > 0)) return '';
+    return this.mode === 'buy' ? String(Math.floor(v * 1e6) / 1e6) : tokPrec(v);
+  },
+  _afterSolve() {
+    this._typingOut = false;
+    this.estimate();
+  },
+
   async estimate() {
     const amt = Number($('amtInput').value);
-    const clear = () => { ['estOut', 'estImpact', 'estMin'].forEach(id => $(id).textContent = '—'); const _r = $('ckptImpactRow'); if (_r) _r.style.display = 'none'; };
+    const clear = () => { this._setOut(''); ['estImpact', 'estMin'].forEach(id => $(id).textContent = '—'); const _r = $('ckptImpactRow'); if (_r) _r.style.display = 'none'; };
     if (!amt || amt <= 0) { clear(); $('estRoute').textContent = '—'; this._lastEst = null; return; }
     // limit order: deterministic from the price you set (no pool/impact)
     if (this.otype === 'limit') {
       const px = Number($('limitPrice') && $('limitPrice').value);
       if (!px || px <= 0) { clear(); $('estRoute').textContent = 'Set a limit price'; this._lastEst = null; return; }
       const out = this.mode === 'buy' ? amt / px : amt * px;
-      $('estOut').textContent = this.mode === 'buy' ? fmt(out, 4) + ' ' + TKSYM() : fmt(out, 6) + ' XRP';
-      $('estMin').textContent = $('estOut').textContent;
+      this._setOut(this.mode === 'buy' ? fmt(out, 4) : fmt(out, 6));
+      $('estMin').textContent = this.mode === 'buy' ? fmt(out, 4) + ' ' + TKSYM() : fmt(out, 6) + ' XRP';
       { const _r = $('ckptImpactRow'); if (_r) _r.style.display = 'none'; }
       $('estRoute').textContent = 'Limit @ ' + fmt(px, 8) + ' XRP';
       this._lastEst = { amt, out, impact: 0, fee: 0, route: 'Limit order', px };
@@ -9233,10 +9331,10 @@ const Swap = {
     this._lastImpact = impact;            // feeds Auto slippage
     const slipF = this.effSlip() / 100;
     if (this.mode === 'buy') {
-      $('estOut').textContent = fmt(out, 4) + ' ' + TKSYM();
+      this._setOut(fmt(out, 4));
       $('estMin').textContent = fmt(out * (1 - slipF), 4) + ' ' + TKSYM();
     } else {
-      $('estOut').textContent = fmt(out, 6) + ' XRP';
+      this._setOut(fmt(out, 6));
       $('estMin').textContent = fmt(out * (1 - slipF), 6) + ' XRP';
     }
     $('estImpact').textContent = '−' + fmt(Math.abs(impact), 2) + '%';
@@ -10475,11 +10573,18 @@ const Inbox = {
     $('overlayRoot').innerHTML = `<div class="ws-overlay">
       <div class="ws-topbar">
         <div class="ws-tb-l"><button class="ws-tb-btn" title="Refresh" onclick="Inbox.scan()">⟳</button><button class="ws-tb-btn" title="${t('Scan any wallet — read-only')}" onclick="WalletScan.open()">🕵️</button></div>
+        <button class="ws-tb-btn" id="ibSelBtn" title="${t('Select several')}" onclick="Inbox.toggleSelMode()">☑︎</button>
         <h2>📥 INBOX</h2>
         <button class="closex" title="Close" onclick="Confirm.close()">✕</button>
       </div>
       <div class="ws-page">
         <p class="note" style="text-align:center;margin-bottom:12px">${t('Things sent to your wallet that need a tap to accept — <b>NFT transfers</b> and <b>Checks</b> — and, below them, what <b>you</b> sent that nobody has claimed. Read-only until you approve each one. Tap 🕵️ next to an address to see who they are.')}</p>
+        <div class="nft-selbar" id="ibSelBar">
+          <span class="sc" id="ibSelCount">0 selected</span>
+          <button onclick="Inbox.selectAll()" data-i18n="Select all">Select all</button>
+          <button onclick="Inbox.clearSel()" data-i18n="Clear">Clear</button>
+          <button class="go" id="ibSelGo" onclick="Inbox.takeBackSelected()" disabled data-i18n="↩ Take back">↩ Take back</button>
+        </div>
         <div id="inboxBody"><div class="spinner"></div></div>
       </div>
     </div>`;
@@ -10631,6 +10736,13 @@ const Inbox = {
       if (expired) sub.push('<span style="color:var(--yellow)">⌛ ' + t('expired — reserve still held') + '</span>');
       else if (i.expiration) sub.push(t('expires') + ' ' + new Date(i.expiration).toLocaleDateString());
       else if (i.sell && i.to) sub.push(t('not claimed yet'));
+      // In selection mode the row IS the control and its own button steps aside, so there is exactly
+      // one way to act on it rather than two that do different things.
+      if (this.selMode) {
+        const on = !!this.sel()[i.id];
+        return `<div class="tokrow ibpick${on ? ' on' : ''}" onclick="Inbox.toggleSel('${i.id}')"><div class="nm"><div class="t">${label}</div><div class="s">${sub.join(' · ')}</div></div>
+          <div class="amt"><span class="nft-check" style="position:static;display:flex">✓</span></div></div>`;
+      }
       return `<div class="tokrow"><div class="nm"><div class="t">${label}</div><div class="s">${sub.join(' · ')}</div></div>
         <div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 12px" onclick="Inbox.cancelNftOffer('${i.id}')">${t(i.sell && i.to && free ? 'Take back' : 'Withdraw')}</button></div></div>`;
     }
@@ -10663,6 +10775,71 @@ const Inbox = {
   },
   // Withdrawing is the same NFTokenCancelOffer the NFT sheet already sends. The difference is only that
   // you can get to it from here without already knowing which NFT the offer sits on.
+  // ══════════════ TAKE SEVERAL BACK AT ONCE ══════════════
+  // NFTokenCancelOffer takes a LIST, so however many are ticked this is ONE transaction, one fee and
+  // one signature — and because it is atomic there is no partial failure to design around.
+  // Checks are not selectable: CheckCancel's CheckID is singular, so they cannot join this.
+  selMode: false,
+  _sel: null,
+  MAXCANCEL: 200,          // rippled rejects above 500 and the bundled client will not catch it
+  sel() { if (!this._sel) this._sel = {}; return this._sel; },
+  selIds() { return Object.keys(this.sel()); },
+  // Only outgoing NFT offers can be folded into one cancel — both the "Outbox" and "On the market"
+  // blocks, since _nudge only splits them by urgency and both take the same handler.
+  _pickable() { return this.items.filter(i => i.kind === 'nftout'); },
+  toggleSelMode() {
+    this.selMode = !this.selMode;
+    if (!this.selMode) this._sel = {};
+    const bar = $('ibSelBar'); if (bar) bar.classList.toggle('on', this.selMode);
+    const b = $('ibSelBtn'); if (b) { b.textContent = this.selMode ? '✕' : '☑︎'; b.classList.toggle('on', this.selMode); }
+    this.render();
+    this._paintSel();
+  },
+  toggleSel(id) {
+    const s = this.sel();
+    if (s[id]) delete s[id]; else s[id] = 1;
+    this.render();
+    this._paintSel();
+  },
+  selectAll() {
+    const s = this.sel(), all = this._pickable();
+    all.slice(0, this.MAXCANCEL).forEach(i => { s[i.id] = 1; });
+    if (all.length > this.MAXCANCEL) toast(I18N.t('Selected the first {n} — that is the most one take-back can hold').replace('{n}', () => this.MAXCANCEL), 'work', 4200);
+    this.render();
+    this._paintSel();
+  },
+  clearSel() { this._sel = {}; this.render(); this._paintSel(); },
+  _paintSel(msg) {
+    const n = this.selIds().length;
+    const c = $('ibSelCount'); if (c) c.textContent = msg || (n + ' ' + t('selected'));
+    const g = $('ibSelGo'); if (g) g.disabled = !!msg || !n;
+  },
+  async takeBackSelected() {
+    const ids = this.selIds().slice(0, this.MAXCANCEL);
+    if (!ids.length) return;
+    if (!Wallet.addr || Wallet.walletType === 'watch') { toast(I18N.t('Connect a signing wallet'), 'work'); return; }
+    const back = ids.length * 0.2;
+    Confirm.show(t('Take back') + ' ' + ids.length, [
+      [t('Action'), t('Cancel these offers — the NFTs stay yours')],
+      [t('NFTs'), String(ids.length)],
+      [t('Returns'), '~' + fmt(back, 1) + ' XRP ' + t('of reserve')],
+      [t('Sends'), t('one transaction')]
+    ], async () => {
+      this._paintSel(t('Taking back') + ' ' + ids.length + '…');
+      // One transaction for the whole list. Atomic: all of them cancel, or none does.
+      const tx = { TransactionType: 'NFTokenCancelOffer', Account: Wallet.addr, NFTokenOffers: ids };
+      const r = await Wallet.signAndSubmit(tx, { cid: this._cid('nftcancel'), label: 'Take back ' + ids.length + ' NFTs' });
+      if (r && r.signed) {
+        toast(ids.length + ' ' + t('taken back ✔ — ~') + fmt(back, 1) + ' ' + t('XRP of reserve is back'), 'ok', 5000);
+        this._sel = {}; this.selMode = false;
+        const bar = $('ibSelBar'); if (bar) bar.classList.remove('on');
+        const b = $('ibSelBtn'); if (b) { b.textContent = '☑︎'; b.classList.remove('on'); }
+        this._after();
+      }
+      this._paintSel();
+    });
+  },
+
   async cancelNftOffer(id) {
     const i = this._find(id); if (!i) return;
     const free = this._freeAmt(i.amount), gift = i.sell && !!i.to && free, mine = i.sell && !!i.to;
@@ -13483,10 +13660,10 @@ const WHATS_NEW = {
   // Coach.steps: { tab, sel?, center?, title, body }. A step with `sel` highlights that real element on
   // screen ("over here"); a `center` step is a plain message. Keep ~4–6 steps.
   steps: [
-    { tab: 'wallet', center: true, title: '📦 Send NFTs in batches', body: 'Sending five NFTs to the same person used to mean five trips through the transfer screen, re-typing the address every time. Now you tick them and send once.' },
-    { tab: 'nfts', sel: '#nftSelBtn', title: '☑︎ Tap Select, then tick them', body: 'This turns every NFT into a tick box — tap the ones you want, then <b>📤 Send</b> them all to one address or <b>🔥 Burn</b> them. <b>Select all</b> takes everything in the view you are looking at, not just the page on screen, up to 50 at a time. A normal tap still opens an NFT, exactly as before.' },
-    { tab: 'nfts', sel: '#nftBody', title: 'What it costs, before you sign', body: 'Each NFT sent creates its own 0-XRP offer, and each offer holds about <b>0.2 XRP of reserve</b> until the recipient accepts. Ten NFTs is roughly 2 XRP — the exact figure is on screen before you sign, and anything that fails stays ticked so you can retry just those.' },
-    { tab: 'wallet', center: true, title: 'That’s the update', body: 'Tap <b>NFTs → Select</b> to try it. Replay this anytime from <b>☰</b>.' }
+    { tab: 'wallet', center: true, title: '🔢 Say how many you want', body: 'You could only ever type the XRP side, so buying a round number of tokens meant nudging the XRP figure until the token number looked about right. Not any more.' },
+    { tab: 'trades', sel: '#estOut', title: 'YOU GET is a box you can type in', body: 'Want a thousand tokens? Type <b>1000</b> here and the XRP works itself out into <b>YOU PAY</b>. It reads the real pool and order book, so a big order correctly costs more per token than a small one.' },
+    { tab: 'trades', sel: '#amtInput', title: 'YOU PAY is still what gets spent', body: 'The order itself is unchanged: it spends the XRP in this box, so the whole amount still executes inside your slippage cap or the order fails. The token figure is approximate — the price moves between your tap and the fill, exactly as it always has.' },
+    { tab: 'wallet', center: true, title: '↩ And take NFTs back in one go', body: 'In the <b>Inbox</b>, tap <b>☑︎</b> to tick several NFTs you have sent and take them all back at once. That one really is a single transaction — one fee, one signature, and all the held reserve returns together.' }
   ]
 };
 // "What's New" — a highlighted walkthrough (not just words) of THIS release's changes, shown once per
@@ -14773,7 +14950,8 @@ const Manual = {
         <p><b>The tape.</b> Under the trade panel is <b>TAPE</b> — every trade in this token as it lands, newest at the top, with the <b>XRP size</b> as the biggest number on the row. A green <b>▲</b> is a buy, a red <b>▼</b> a sell, and the shaded bar behind each row is that trade’s size against the largest one on screen, so a big order is obvious at a glance. Every row also carries a <b>size tier</b> — 🐋 🦈 🐬 🐟 🦐 🦠, biggest to smallest — which reads the weight of a trade in absolute XRP rather than against whatever else happens to be on screen; tap the badge to see which band it means. Tap any row to run a <b>Wallet Scan</b> on whoever made it. The <b>All</b> chip sets a minimum size — one rung per tier (🦐 1 / 🐟 25 / 🐬 100 / 🦈 500 / 🐋 2,000 XRP) — to cut the dust, <b>🔔</b> toasts you when a trade lands above a size you choose, and the title collapses the panel if you want the chart back. It sits folded to the two newest trades so the chart and the <b>BUY</b> button stay in one glance on a phone; tap <b>TAPE</b> to open the full scrollable list, and again to fold it away. The feed is a live subscription to the ledger, not a refresh loop — the dot goes green when it is connected.</p>
         <p><b>Holders.</b> Tap the <b>Trustlines</b> box under the chart (or <b>👥</b> on the tape) for every wallet holding this token, biggest first, each with its balance and share of the circulating supply. Your own wallet is outlined if it is in there, the search box narrows to one address, and tapping any row opens a <b>Wallet Scan</b> of it. Each holder carries a <b>size tier</b> for their share of the supply, and the chips above the list count the wallets in each one — the fastest read on whether a token is concentrated in a few hands or spread wide. Tap a chip to see only that tier, tap it again to clear. The <b>AMM pool</b> gets 💧 instead of a size tier and is counted on its own — it is usually the single largest line on the ledger, and scoring it as a whale would make every pooled token look concentrated when it is not. A token often has more than one — one against XRP, others against other tokens — and each is recognised from the account itself rather than from the pair, so they all carry 💧 wherever they sit in the list. It reads the whole trustline set off the ledger, so it is the real list, not the first page of one.</p>
 `,
-    og9: `<p>A <b>market order</b> buys right now at the current price. On the Chart tab:</p>
+    og9: `<p><b>Saying how many tokens you want.</b> <b>YOU GET</b> is a box you can type in, not just a readout. Type the number of tokens and the XRP works itself out into <b>YOU PAY</b>; type XRP and the token figure follows, as before. It quotes against the real pool and order book, so a large order correctly costs more per token than a small one. The order still spends the XRP in <b>YOU PAY</b> — so the token figure is approximate, for the same reason it always was: the price moves between your tap and the fill, and your slippage cap applies.</p>
+        <p>A <b>market order</b> buys right now at the current price. On the Chart tab:</p>
         <p><b>1.</b> Make sure the <b>BUY</b> side is selected (toggle above the amount).<br>
         <b>2.</b> Under <b>YOU PAY</b>, type how much XRP to spend — or tap <b>25% / 50% / 75% / Max</b> to use part of your spendable XRP.<br>
         <b>3.</b> <b>YOU GET</b> shows the estimated tokens, and you can see the price <b>Impact</b>.<br>
@@ -14836,7 +15014,8 @@ const Manual = {
         <b>"Chart or prices look stuck."</b> Public network nodes can be briefly busy; give it a moment and it reconnects on its own.<br>
         <b>"Token logos show as coloured circles with letters."</b> That is the fallback, and it means the app could not reach the sites that host token images — some phone networks, VPNs and ad-blockers block them. Nothing is broken and trading is unaffected. Each circle's colours are worked out from the token's own issuer and code, so a token always looks the same and you can still tell them apart at a glance.<br>
         <b>Still stuck?</b> Use Contact Support below to reach a human.</p>`,
-    og20: `<p><b>Address (r-address)</b> — your public account name on the ledger, starts with r.<br>
+    og20: `<p><b>Taking several back at once.</b> In the Inbox topbar, tap <b>☑︎</b> to tick the NFTs you have sent that nobody has claimed, then <b>↩ Take back</b>. That is a single transaction however many you pick — one fee, one signature — and all of the held reserve comes back together. Checks are not included: the ledger cannot cancel several in one go, so each keeps its own Cancel button.</p>
+        <p><b>Address (r-address)</b> — your public account name on the ledger, starts with r.<br>
         <b>Seed / recovery phrase</b> — the secret that controls your wallet. Guard it.<br>
         <b>Self-custody</b> — you hold your own keys; no company can freeze or recover your funds.<br>
         <b>XRP</b> — the ledger's native coin; needed for fees and reserve.<br>
@@ -15881,6 +16060,10 @@ Object.assign(I18N.dict.fr, {"<b>D) Create a brand-new wallet.</b> Tap <b>🌱 C
 Object.assign(I18N.dict.fr, {"Legal": "Mentions légales", "Terms, Privacy &amp; Risk": "Conditions, confidentialité et risques", "Non-custodial, as-is — and how you can lose money": "Non dépositaire, en l’état — et comment vous pouvez perdre de l’argent", "Terms of Use": "Conditions d'utilisation", "Privacy Policy": "Politique de confidentialité", "Risk Disclosure": "Avertissement sur les risques", "Not Financial Advice": "Ceci n’est pas un conseil financier", "Non-custodial, as-is, and your keys are yours": "Non dépositaire, en l’état, et vos clés sont les vôtres", "What stays on your device, and everyone who sees anything": "Ce qui reste sur votre appareil, et tous ceux qui voient quelque chose", "Every way this can cost you money, stated plainly": "Toutes les façons dont cela peut vous coûter de l’argent, dites clairement", "Nothing here is a recommendation": "Rien ici n’est une recommandation", "Please read these before you trade. They are short, and they are not boilerplate.": "Lisez-les avant de trader. Ils sont courts et ce ne sont pas des formules toutes faites.", "These documents are currently available in English only.": "Ces documents ne sont disponibles qu’en anglais pour le moment.", "‹ All documents": "‹ Tous les documents", "Open the document": "Ouvrir le document", "Informational only — not financial advice.": "À titre informatif uniquement — ceci n’est pas un conseil financier.", "Placing real orders on a public ledger. Read the Risk Disclosure.": "Place de vrais ordres sur un registre public. Lisez l’avertissement sur les risques.", "Before you start": "Avant de commencer", "This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.": "Cette application est non dépositaire : vos clés restent sur votre appareil et personne — nous compris — ne peut déplacer, geler ou récupérer vos fonds. Les transactions sur le XRP Ledger sont définitives et irréversibles. Rien dans cette application ne constitue un conseil financier.", "I have read and accept these": "J’ai lu et j’accepte", "You can reopen these anytime from ☰ → Legal.": "Vous pouvez les rouvrir à tout moment depuis ☰ → Mentions légales."});
 Object.assign(I18N.dict.fr, {"⚖️ Terms, Privacy &amp; Risk": "⚖️ Conditions, confidentialité et risques"});
 Object.assign(I18N.dict.fr, {"☑︎ Select": "☑︎ Sélectionner", "✕ Done": "✕ Terminé", "Select all": "Tout sélectionner", "📤 Send": "📤 Envoyer", "🔥 Burn": "🔥 Brûler", "selected": "sélectionné(s)", "Selected the first {n} — that is the most one batch can take": "Les {n} premiers ont été sélectionnés — c'est le maximum par lot", "BURN": "BRÛLER", "Each one becomes a 0-XRP offer the recipient accepts from their Inbox. Until they accept, every NFT stays yours and holds ~0.2 XRP of reserve, and you can take it back from the Outbox.": "Chacun devient une offre à 0 XRP que le destinataire accepte depuis sa boîte de réception. Tant qu'il n'accepte pas, chaque NFT reste à vous et immobilise ~0,2 XRP de réserve, et vous pouvez le reprendre depuis la boîte d'envoi.", "This will lock about": "Cela immobilisera environ", "of reserve until they are accepted.": "de réserve jusqu'à leur acceptation.", "Xaman will ask you to approve each one —": "Xaman vous demandera de valider chacun —", "approvals.": "validations.", "or pick a contact": "ou choisissez un contact", "Review send": "Vérifier l'envoi", "Not enough spendable XRP — {n} NFTs need {x} XRP of reserve. You can send about {c} right now.": "Pas assez de XRP disponibles — {n} NFT nécessitent {x} XRP de réserve. Vous pouvez en envoyer environ {c} pour l'instant.", "until accepted": "jusqu'à acceptation", "0-XRP gift offers": "offres cadeau à 0 XRP", "This destroys them on the ledger. It is permanent — nobody can undo it, and there is no copy anywhere.": "Cela les détruit sur le registre. C'est définitif — personne ne peut l'annuler et il n'existe aucune copie.", "Destroy them — permanent": "Les détruire — définitif", "Sending": "Envoi en cours", "Burning": "Destruction en cours", "sent": "envoyé(s)", "burned": "brûlé(s)", "failed — still selected, tap again to retry": "échec — toujours sélectionné(s), retouchez pour réessayer", "<b>Sending or burning several at once.</b> Tap <b>☑︎ Select</b> at the top of the vault, then tap the NFTs you want — each gets a tick. <b>Select all</b> takes everything in the current view, not just the page on screen, up to 50 in one go. Then <b>📤 Send</b> them all to one address, or <b>🔥 Burn</b> them. Sending creates one 0-XRP offer per NFT, so ten NFTs hold about 2 XRP of reserve until the recipient accepts them — the amount is shown before you sign. If any fail they stay ticked, so tapping the button again retries only those. Tap <b>✕ Done</b> to leave selection mode; a normal tap opens an NFT as usual.": "<b>Envoyer ou brûler plusieurs NFT à la fois.</b> Touchez <b>☑︎ Sélectionner</b> en haut du coffre, puis touchez les NFT voulus — chacun reçoit une coche. <b>Tout sélectionner</b> prend tout ce qui est dans la vue actuelle, pas seulement la page affichée, jusqu'à 50 d'un coup. Ensuite <b>📤 Envoyer</b> le tout à une seule adresse, ou <b>🔥 Brûler</b>. L'envoi crée une offre à 0 XRP par NFT : dix NFT immobilisent donc environ 2 XRP de réserve jusqu'à ce que le destinataire les accepte — le montant est affiché avant la signature. Les échecs restent cochés : retoucher le bouton ne réessaie que ceux-là. Touchez <b>✕ Terminé</b> pour quitter la sélection ; un appui normal ouvre un NFT comme d'habitude."});
+Object.assign(I18N.dict.fr, {"Not enough liquidity for that many — try a smaller amount": "Pas assez de liquidité pour cette quantité — essayez un montant plus petit"});
+Object.assign(I18N.dict.fr, {"Select several": "Sélectionner plusieurs", "↩ Take back": "↩ Reprendre", "Selected the first {n} — that is the most one take-back can hold": "Les {n} premiers ont été sélectionnés — maximum par reprise", "Cancel these offers — the NFTs stay yours": "Annuler ces offres — les NFT restent à vous", "of reserve": "de réserve", "Sends": "Envoie", "one transaction": "une seule transaction", "Taking back": "Reprise en cours", "taken back ✔ — ~": "repris ✔ — ~", "XRP of reserve is back": "XRP de réserve récupérés", "Connect a signing wallet": "Connectez un portefeuille capable de signer"});
+Object.assign(I18N.dict.fr, {"<b>Saying how many tokens you want.</b> <b>YOU GET</b> is a box you can type in, not just a readout. Type the number of tokens and the XRP works itself out into <b>YOU PAY</b>; type XRP and the token figure follows, as before. It quotes against the real pool and order book, so a large order correctly costs more per token than a small one. The order still spends the XRP in <b>YOU PAY</b> — so the token figure is approximate, for the same reason it always was: the price moves between your tap and the fill, and your slippage cap applies.": "<b>Indiquer combien de jetons vous voulez.</b> <b>VOUS RECEVEZ</b> est un champ où l'on peut écrire, pas seulement un affichage. Saisissez le nombre de jetons et le montant en XRP se calcule dans <b>VOUS PAYEZ</b> ; saisissez des XRP et le nombre de jetons suit, comme avant. Le calcul interroge le vrai pool et le carnet d'ordres, donc un gros ordre coûte logiquement plus cher par jeton qu'un petit. L'ordre dépense toujours les XRP indiqués dans <b>VOUS PAYEZ</b> : le nombre de jetons reste donc approximatif, pour la raison habituelle — le prix bouge entre votre appui et l'exécution, et votre plafond de slippage s'applique."});
+Object.assign(I18N.dict.fr, {"<b>Taking several back at once.</b> In the Inbox topbar, tap <b>☑︎</b> to tick the NFTs you have sent that nobody has claimed, then <b>↩ Take back</b>. That is a single transaction however many you pick — one fee, one signature — and all of the held reserve comes back together. Checks are not included: the ledger cannot cancel several in one go, so each keeps its own Cancel button.": "<b>En reprendre plusieurs d'un coup.</b> Dans la barre de l'Inbox, touchez <b>☑︎</b> pour cocher les NFT envoyés que personne n'a réclamés, puis <b>↩ Reprendre</b>. C'est une seule transaction quel que soit le nombre choisi — un seul frais, une seule signature — et toute la réserve immobilisée revient d'un coup. Les chèques n'en font pas partie : le registre ne sait pas en annuler plusieurs à la fois, chacun garde donc son propre bouton Annuler."});
 Object.assign(I18N.dict.fr, {"LIQUIDITY POOL": "POOL DE LIQUIDITÉ", "the AMM everyone trades against — not someone holding the token": "l'AMM contre lequel tout le monde négocie — ce n'est pas quelqu'un qui détient le token"});
 Object.assign(I18N.dict.fr, {"{a} and up": "{a} et plus", "under {b}": "moins de {b}", "holds {r} of the circulating supply": "détient {r} de l'offre en circulation", "a single trade of {r}": "une transaction unique de {r}", "Showing {t} and up — {n} XRP minimum": "Affiche {t} et plus — minimum {n} XRP", "Minimum trade size to show": "Taille minimale des transactions affichées", "KINGPIN": "PARRAIN", "ENFORCER": "EXÉCUTEUR", "SIDEKICK": "ACOLYTE", "CITIZEN": "CITOYEN", "ROOKIE": "RECRUE", "BYSTANDER": "BADAUD"});
 Object.assign(I18N.dict.es, {"AMM pool: {a} / {b} · {f}% fee": "Pool AMM: {a} / {b} · comisión {f}%"});
@@ -15897,6 +16080,10 @@ Object.assign(I18N.dict.es, {"<b>D) Create a brand-new wallet.</b> Tap <b>🌱 C
 Object.assign(I18N.dict.es, {"Legal": "Aviso legal", "Terms, Privacy &amp; Risk": "Términos, privacidad y riesgos", "Non-custodial, as-is — and how you can lose money": "Sin custodia, tal cual — y cómo puedes perder dinero", "Terms of Use": "Términos de uso", "Privacy Policy": "Política de privacidad", "Risk Disclosure": "Advertencia de riesgos", "Not Financial Advice": "Esto no es asesoramiento financiero", "Non-custodial, as-is, and your keys are yours": "Sin custodia, tal cual, y tus claves son tuyas", "What stays on your device, and everyone who sees anything": "Qué se queda en tu dispositivo y quién ve algo", "Every way this can cost you money, stated plainly": "Todas las formas en que esto puede costarte dinero, dichas claramente", "Nothing here is a recommendation": "Nada de esto es una recomendación", "Please read these before you trade. They are short, and they are not boilerplate.": "Léelos antes de operar. Son breves y no son texto de relleno.", "These documents are currently available in English only.": "Por ahora estos documentos solo están disponibles en inglés.", "‹ All documents": "‹ Todos los documentos", "Open the document": "Abrir el documento", "Informational only — not financial advice.": "Solo informativo — no es asesoramiento financiero.", "Placing real orders on a public ledger. Read the Risk Disclosure.": "Coloca órdenes reales en un registro público. Lee la advertencia de riesgos.", "Before you start": "Antes de empezar", "This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.": "Esta aplicación es sin custodia: tus claves permanecen en tu dispositivo y nadie —tampoco nosotros— puede mover, congelar ni recuperar tus fondos. Las transacciones en el XRP Ledger son definitivas y no se pueden revertir. Nada en esta aplicación es asesoramiento financiero.", "I have read and accept these": "He leído y acepto", "You can reopen these anytime from ☰ → Legal.": "Puedes volver a abrirlos cuando quieras desde ☰ → Aviso legal."});
 Object.assign(I18N.dict.es, {"⚖️ Terms, Privacy &amp; Risk": "⚖️ Términos, privacidad y riesgos"});
 Object.assign(I18N.dict.es, {"☑︎ Select": "☑︎ Seleccionar", "✕ Done": "✕ Listo", "Select all": "Seleccionar todo", "📤 Send": "📤 Enviar", "🔥 Burn": "🔥 Quemar", "selected": "seleccionado(s)", "Selected the first {n} — that is the most one batch can take": "Se seleccionaron los primeros {n} — es el máximo por lote", "BURN": "QUEMAR", "Each one becomes a 0-XRP offer the recipient accepts from their Inbox. Until they accept, every NFT stays yours and holds ~0.2 XRP of reserve, and you can take it back from the Outbox.": "Cada uno se convierte en una oferta de 0 XRP que el destinatario acepta desde su bandeja de entrada. Hasta que acepte, cada NFT sigue siendo tuyo y retiene ~0,2 XRP de reserva, y puedes recuperarlo desde la bandeja de salida.", "This will lock about": "Esto retendrá unos", "of reserve until they are accepted.": "de reserva hasta que sean aceptados.", "Xaman will ask you to approve each one —": "Xaman te pedirá aprobar cada uno —", "approvals.": "aprobaciones.", "or pick a contact": "o elige un contacto", "Review send": "Revisar el envío", "Not enough spendable XRP — {n} NFTs need {x} XRP of reserve. You can send about {c} right now.": "No hay suficiente XRP disponible — {n} NFT necesitan {x} XRP de reserva. Ahora mismo puedes enviar unos {c}.", "until accepted": "hasta que se acepten", "0-XRP gift offers": "ofertas de regalo de 0 XRP", "This destroys them on the ledger. It is permanent — nobody can undo it, and there is no copy anywhere.": "Esto los destruye en el registro. Es permanente: nadie puede deshacerlo y no existe ninguna copia.", "Destroy them — permanent": "Destruirlos — permanente", "Sending": "Enviando", "Burning": "Quemando", "sent": "enviado(s)", "burned": "quemado(s)", "failed — still selected, tap again to retry": "fallaron — siguen seleccionados, toca de nuevo para reintentar", "<b>Sending or burning several at once.</b> Tap <b>☑︎ Select</b> at the top of the vault, then tap the NFTs you want — each gets a tick. <b>Select all</b> takes everything in the current view, not just the page on screen, up to 50 in one go. Then <b>📤 Send</b> them all to one address, or <b>🔥 Burn</b> them. Sending creates one 0-XRP offer per NFT, so ten NFTs hold about 2 XRP of reserve until the recipient accepts them — the amount is shown before you sign. If any fail they stay ticked, so tapping the button again retries only those. Tap <b>✕ Done</b> to leave selection mode; a normal tap opens an NFT as usual.": "<b>Enviar o quemar varios a la vez.</b> Toca <b>☑︎ Seleccionar</b> arriba en la bóveda y luego toca los NFT que quieras — cada uno recibe una marca. <b>Seleccionar todo</b> toma todo lo de la vista actual, no solo la página visible, hasta 50 de una vez. Después <b>📤 Enviar</b> todos a una dirección, o <b>🔥 Quemar</b>. Enviar crea una oferta de 0 XRP por NFT, así que diez NFT retienen unos 2 XRP de reserva hasta que el destinatario los acepte — la cantidad se muestra antes de firmar. Los que fallen siguen marcados, así que volver a pulsar reintenta solo esos. Toca <b>✕ Listo</b> para salir de la selección; un toque normal abre un NFT como siempre."});
+Object.assign(I18N.dict.es, {"Not enough liquidity for that many — try a smaller amount": "No hay liquidez suficiente para esa cantidad — prueba con menos"});
+Object.assign(I18N.dict.es, {"Select several": "Seleccionar varios", "↩ Take back": "↩ Recuperar", "Selected the first {n} — that is the most one take-back can hold": "Se seleccionaron los primeros {n} — es el máximo por recuperación", "Cancel these offers — the NFTs stay yours": "Cancelar estas ofertas — los NFT siguen siendo tuyos", "of reserve": "de reserva", "Sends": "Envía", "one transaction": "una sola transacción", "Taking back": "Recuperando", "taken back ✔ — ~": "recuperados ✔ — ~", "XRP of reserve is back": "XRP de reserva recuperados", "Connect a signing wallet": "Conecta una cartera que pueda firmar"});
+Object.assign(I18N.dict.es, {"<b>Saying how many tokens you want.</b> <b>YOU GET</b> is a box you can type in, not just a readout. Type the number of tokens and the XRP works itself out into <b>YOU PAY</b>; type XRP and the token figure follows, as before. It quotes against the real pool and order book, so a large order correctly costs more per token than a small one. The order still spends the XRP in <b>YOU PAY</b> — so the token figure is approximate, for the same reason it always was: the price moves between your tap and the fill, and your slippage cap applies.": "<b>Decir cuántos tokens quieres.</b> <b>RECIBES</b> es un campo en el que puedes escribir, no solo una cifra. Escribe el número de tokens y el importe en XRP se calcula en <b>PAGAS</b>; escribe XRP y la cifra de tokens se ajusta, como antes. Consulta el pool y el libro de órdenes reales, así que una orden grande cuesta más por token que una pequeña, como debe ser. La orden sigue gastando los XRP de <b>PAGAS</b>, por lo que la cifra de tokens es aproximada, por lo de siempre: el precio se mueve entre tu toque y la ejecución, y se aplica tu límite de slippage."});
+Object.assign(I18N.dict.es, {"<b>Taking several back at once.</b> In the Inbox topbar, tap <b>☑︎</b> to tick the NFTs you have sent that nobody has claimed, then <b>↩ Take back</b>. That is a single transaction however many you pick — one fee, one signature — and all of the held reserve comes back together. Checks are not included: the ledger cannot cancel several in one go, so each keeps its own Cancel button.": "<b>Recuperar varios a la vez.</b> En la barra de la bandeja, toca <b>☑︎</b> para marcar los NFT que enviaste y nadie ha reclamado, y luego <b>↩ Recuperar</b>. Es una sola transacción, elijas los que elijas — una comisión, una firma — y toda la reserva retenida vuelve junta. Los cheques no se incluyen: el registro no puede cancelar varios de una vez, así que cada uno conserva su botón Cancelar."});
 Object.assign(I18N.dict.es, {"LIQUIDITY POOL": "POOL DE LIQUIDEZ", "the AMM everyone trades against — not someone holding the token": "el AMM contra el que todos operan — no es alguien que tenga el token"});
 Object.assign(I18N.dict.es, {"{a} and up": "{a} o más", "under {b}": "menos de {b}", "holds {r} of the circulating supply": "posee {r} del suministro circulante", "a single trade of {r}": "una sola operación de {r}", "Showing {t} and up — {n} XRP minimum": "Mostrando {t} y más — mínimo {n} XRP", "Minimum trade size to show": "Tamaño mínimo de operación a mostrar", "KINGPIN": "CAPO", "ENFORCER": "EJECUTOR", "SIDEKICK": "ESCUDERO", "CITIZEN": "CIUDADANO", "ROOKIE": "NOVATO", "BYSTANDER": "ESPECTADOR"});
 Object.assign(I18N.dict.ja, {"AMM pool: {a} / {b} · {f}% fee": "AMM プール: {a} / {b} · 手数料 {f}%"});
@@ -15913,6 +16100,10 @@ Object.assign(I18N.dict.ja, {"<b>D) Create a brand-new wallet.</b> Tap <b>🌱 C
 Object.assign(I18N.dict.ja, {"Legal": "法的事項", "Terms, Privacy &amp; Risk": "利用規約・プライバシー・リスク", "Non-custodial, as-is — and how you can lose money": "非カストディアル・現状有姿 — そして損をしうるしくみ", "Terms of Use": "利用規約", "Privacy Policy": "プライバシーポリシー", "Risk Disclosure": "リスク開示", "Not Financial Advice": "金融アドバイスではありません", "Non-custodial, as-is, and your keys are yours": "非カストディアル・現状有姿。鍵はあなたのものです", "What stays on your device, and everyone who sees anything": "端末に残るもの、そして何かを見る相手のすべて", "Every way this can cost you money, stated plainly": "損失につながりうる経路を率直に説明します", "Nothing here is a recommendation": "ここにあるものは推奨ではありません", "Please read these before you trade. They are short, and they are not boilerplate.": "取引の前にお読みください。短く、形式的な文章ではありません。", "These documents are currently available in English only.": "これらの文書は現在、英語のみでご利用いただけます。", "‹ All documents": "‹ すべての文書", "Open the document": "文書を開く", "Informational only — not financial advice.": "情報提供のみ — 金融アドバイスではありません。", "Placing real orders on a public ledger. Read the Risk Disclosure.": "公開レジャーに実際の注文を出します。リスク開示をお読みください。", "Before you start": "はじめる前に", "This app is non-custodial: your keys stay on your device, and nobody — including us — can move, freeze or recover your funds. Transactions on the XRP Ledger are final and cannot be reversed. Nothing in this app is financial advice.": "このアプリは非カストディアルです。鍵は端末内に留まり、当方を含め誰もあなたの資金を移動・凍結・復元できません。XRP Ledger の取引は最終的で取り消せません。このアプリ内のいかなる内容も金融アドバイスではありません。", "I have read and accept these": "読んで同意します", "You can reopen these anytime from ☰ → Legal.": "☰ →「法的事項」からいつでも再度開けます。"});
 Object.assign(I18N.dict.ja, {"⚖️ Terms, Privacy &amp; Risk": "⚖️ 利用規約・プライバシー・リスク"});
 Object.assign(I18N.dict.ja, {"☑︎ Select": "☑︎ 選択", "✕ Done": "✕ 完了", "Select all": "すべて選択", "📤 Send": "📤 送信", "🔥 Burn": "🔥 焼却", "selected": "件を選択中", "Selected the first {n} — that is the most one batch can take": "先頭の {n} 件を選択しました。1 回の上限です", "BURN": "焼却", "Each one becomes a 0-XRP offer the recipient accepts from their Inbox. Until they accept, every NFT stays yours and holds ~0.2 XRP of reserve, and you can take it back from the Outbox.": "それぞれが 0 XRP のオファーになり、相手は受信トレイから受け取ります。受け取られるまで NFT はあなたのもので、1 件につき約 0.2 XRP の準備金が拘束されます。送信トレイから取り消せます。", "This will lock about": "拘束される準備金は約", "of reserve until they are accepted.": "です（受け取られるまで）。", "Xaman will ask you to approve each one —": "Xaman では 1 件ずつ承認が必要です —", "approvals.": "回の承認。", "or pick a contact": "連絡先から選ぶことも可能", "Review send": "送信内容を確認", "Not enough spendable XRP — {n} NFTs need {x} XRP of reserve. You can send about {c} right now.": "使用可能な XRP が足りません。{n} 件には {x} XRP の準備金が必要です。いまは約 {c} 件まで送れます。", "until accepted": "受け取られるまで", "0-XRP gift offers": "0 XRP のギフトオファー", "This destroys them on the ledger. It is permanent — nobody can undo it, and there is no copy anywhere.": "レジャー上から完全に削除します。取り消しはできず、どこにも複製は残りません。", "Destroy them — permanent": "完全に削除する（取り消し不可）", "Sending": "送信中", "Burning": "焼却中", "sent": "件を送信", "burned": "件を焼却", "failed — still selected, tap again to retry": "件が失敗（選択されたままです。もう一度タップで再試行）", "<b>Sending or burning several at once.</b> Tap <b>☑︎ Select</b> at the top of the vault, then tap the NFTs you want — each gets a tick. <b>Select all</b> takes everything in the current view, not just the page on screen, up to 50 in one go. Then <b>📤 Send</b> them all to one address, or <b>🔥 Burn</b> them. Sending creates one 0-XRP offer per NFT, so ten NFTs hold about 2 XRP of reserve until the recipient accepts them — the amount is shown before you sign. If any fail they stay ticked, so tapping the button again retries only those. Tap <b>✕ Done</b> to leave selection mode; a normal tap opens an NFT as usual.": "<b>まとめて送る・焼却する。</b>金庫の上部の <b>☑︎ 選択</b> をタップし、送りたい NFT をタップするとチェックが付きます。<b>すべて選択</b>は表示中のページだけでなく現在の一覧すべてを対象にし、一度に最大 50 件までです。あとは <b>📤 送信</b>で一つの宛先にまとめて送るか、<b>🔥 焼却</b>します。送信は NFT ごとに 0 XRP のオファーを作るため、10 件なら相手が受け取るまで約 2 XRP の準備金が拘束されます。金額は署名前に表示されます。失敗したものはチェックされたまま残るので、もう一度タップすればそれだけを再試行できます。<b>✕ 完了</b>で選択モードを終了します。通常のタップはこれまでどおり NFT を開きます。"});
+Object.assign(I18N.dict.ja, {"Not enough liquidity for that many — try a smaller amount": "その数量に見合う流動性がありません。数量を減らしてお試しください。"});
+Object.assign(I18N.dict.ja, {"Select several": "まとめて選択", "↩ Take back": "↩ 取り戻す", "Selected the first {n} — that is the most one take-back can hold": "先頭の {n} 件を選択しました。1 回の上限です", "Cancel these offers — the NFTs stay yours": "これらのオファーを取り消します。NFT はあなたのままです", "of reserve": "の準備金", "Sends": "送信", "one transaction": "トランザクション 1 件", "Taking back": "取り戻し中", "taken back ✔ — ~": "件を取り戻しました ✔ — 約", "XRP of reserve is back": "XRP の準備金が戻りました", "Connect a signing wallet": "署名できるウォレットを接続してください"});
+Object.assign(I18N.dict.ja, {"<b>Saying how many tokens you want.</b> <b>YOU GET</b> is a box you can type in, not just a readout. Type the number of tokens and the XRP works itself out into <b>YOU PAY</b>; type XRP and the token figure follows, as before. It quotes against the real pool and order book, so a large order correctly costs more per token than a small one. The order still spends the XRP in <b>YOU PAY</b> — so the token figure is approximate, for the same reason it always was: the price moves between your tap and the fill, and your slippage cap applies.": "<b>欲しいトークン数を指定する。</b><b>受け取り</b>欄は表示専用ではなく入力できる欄になりました。トークン数を入力すれば <b>支払い</b>欄の XRP が自動で計算され、XRP を入力すればこれまでどおりトークン数が追随します。実際のプールと板を参照するため、大口注文は小口より 1 トークンあたりのコストが高くなります。注文自体は <b>支払い</b>欄の XRP を使うため、トークン数はあくまで概算です。タップから約定までの間に価格は動き、スリッページの上限も適用されます。"});
+Object.assign(I18N.dict.ja, {"<b>Taking several back at once.</b> In the Inbox topbar, tap <b>☑︎</b> to tick the NFTs you have sent that nobody has claimed, then <b>↩ Take back</b>. That is a single transaction however many you pick — one fee, one signature — and all of the held reserve comes back together. Checks are not included: the ledger cannot cancel several in one go, so each keeps its own Cancel button.": "<b>まとめて取り戻す。</b>受信トレイの上部で <b>☑︎</b> をタップし、まだ受け取られていない送信済み NFT にチェックを入れて <b>↩ 取り戻す</b> を押します。何件選んでもトランザクションは 1 件だけで、手数料も署名も 1 回、拘束されていた準備金もまとめて戻ります。小切手は対象外です。レジャーが複数をまとめて取り消せないため、小切手にはそれぞれの取消ボタンが残ります。"});
 Object.assign(I18N.dict.ja, {"LIQUIDITY POOL": "流動性プール", "the AMM everyone trades against — not someone holding the token": "みんなが取引する相手の AMM であり、トークンを保有している人ではありません"});
 Object.assign(I18N.dict.ja, {"{a} and up": "{a} 以上", "under {b}": "{b} 未満", "holds {r} of the circulating supply": "循環供給量の {r} を保有", "a single trade of {r}": "1 回の取引で {r}", "Showing {t} and up — {n} XRP minimum": "{t} 以上を表示 — 最小 {n} XRP", "Minimum trade size to show": "表示する最小取引サイズ", "KINGPIN": "ボス", "ENFORCER": "用心棒", "SIDEKICK": "相棒", "CITIZEN": "市民", "ROOKIE": "新人", "BYSTANDER": "傍観者"});
 Object.assign(I18N.dict.fr, {"THE OFFICIAL HEADQUARTERS OF XRPMAN": "LE QUARTIER GÉNÉRAL OFFICIEL DE XRPMAN", "« CLICK HERE »": "« CLIQUEZ ICI »"});
