@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.113-typefix';
+const APP_VERSION = 'v2.6.114-reack';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -12818,8 +12818,16 @@ const Lock = {
   _doUnlock() {
     const s = this.state(); s.locked = false; this.saveState(s); this.locked = false; this.applyLocked(false);
     toast('Unlocked', 'ok');
-    try { Onboard.maybeTutorial(); } catch {}   // locked users see the tutorial after they unlock
-    try { WhatsNew.maybeShow(); } catch {}      // …and the What's New walkthrough once they're in
+    // What happens after an unlock, in order. The legal acknowledgement comes FIRST, and it has to
+    // happen here as well as at boot: the boot call is wrapped in `if (!Lock.locked)`, so anyone with
+    // a PIN — which is everyone who has really used the app — never reached it. Legal.gate calls
+    // straight through once accepted, so on a normal unlock this costs nothing, and if Legal is
+    // somehow unavailable the old behaviour still runs rather than the unlock stalling.
+    const then = () => {
+      try { Onboard.maybeTutorial(); } catch {}   // locked users see the tutorial after they unlock
+      try { WhatsNew.maybeShow(); } catch {}      // …and the What's New walkthrough once they're in
+    };
+    try { Legal.gate(then); } catch (e) { then(); }
   },
   // Offered once after a wallet connects (if no lock is set). Not naggy: a "Not now" is remembered,
   // and the passive pinNudge banner on the Wallet tab still reminds them afterwards.
@@ -15078,7 +15086,7 @@ const Manual = {
 // ACK is the acknowledgement version. Bumping it re-asks every user to accept, so bump it ONLY when
 // the documents change materially — not for a typo. The gate runs before the first-run tour.
 const Legal = {
-  ACK: 'legal-2026-09-17',
+  ACK: 'legal-2026-09-20-all',
   cards: [
     { id:'terms', ic:'📜', t:'Terms of Use', sub:'Non-custodial, as-is, and your keys are yours' },
     { id:'privacy', ic:'🔐', t:'Privacy Policy', sub:'What stays on your device, and everyone who sees anything' },
