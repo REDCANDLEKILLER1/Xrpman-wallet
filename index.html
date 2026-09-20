@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.112-amounts';
+const APP_VERSION = 'v2.6.113-typefix';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -9204,8 +9204,14 @@ const Swap = {
   // stays the authoritative, XRP-denominated field that the order is actually built from.
   _setOut(v) {
     const e = $('estOut'); if (!e) return;
-    if (this._typingOut) return;                 // never fight the digits someone is mid-way through
-    if ('value' in e) e.value = (v === '' ? '' : String(v)); else e.textContent = (v === '' ? '—' : String(v));
+    if (!('value' in e)) { e.textContent = (v === '' ? '—' : String(v)); return; }
+    // NEVER rewrite this box while the cursor is in it. This used to be a boolean the solver set and
+    // cleared, but the clearing happened immediately before a re-quote — and the debounce that
+    // triggers the solve elapses between the keystrokes of any multi-digit number. The formatted
+    // quote, group separators included, therefore landed on top of half-typed digits.
+    // activeElement is the actual condition and cannot fall out of step with itself.
+    if (document.activeElement === e) return;
+    e.value = (v === '' ? '' : String(v));
   },
   _getOut() { const e = $('estOut'); return e ? String(('value' in e) ? e.value : e.textContent) : ''; },
   // fmt() puts group separators in, so anything read back out has to survive "1,000"
@@ -9222,15 +9228,15 @@ const Swap = {
     return (want * Y) / (X - want) / f;
   },
   onGetInput() {
-    this._typingOut = true;
+    // While you type, only YOU PAY moves. This box is yours until you leave it.
     clearTimeout(this._getT);
-    this._getT = setTimeout(() => { this._solveFromOut(); }, 220);
+    this._getT = setTimeout(() => { this._solveFromOut(); }, 400);
   },
+  // Leaving the box is the one moment the figure may legitimately change: it is replaced with what
+  // the XRP in YOU PAY will really buy, which is the number the order is actually built around.
   onGetBlur() {
     clearTimeout(this._getT);
-    this._typingOut = false;
-    // re-render from the real quote, so what is on screen is what the order will actually get
-    this.estimate();
+    this._solveFromOut().then(() => this.estimate()).catch(() => this.estimate());
   },
   async _solveFromOut() {
     const want = this._num(this._getOut());
@@ -9279,10 +9285,7 @@ const Swap = {
     if (!(v > 0)) return '';
     return this.mode === 'buy' ? String(Math.floor(v * 1e6) / 1e6) : tokPrec(v);
   },
-  _afterSolve() {
-    this._typingOut = false;
-    this.estimate();
-  },
+  _afterSolve() { this.estimate(); },
 
   async estimate() {
     const amt = Number($('amtInput').value);
