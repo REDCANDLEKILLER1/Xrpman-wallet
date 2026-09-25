@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.114-reack';
+const APP_VERSION = 'v2.6.115-sign-lease';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3596,7 +3596,48 @@ const Diag = {
 
 const XRPL = {
   client: null, connecting: null, _idx: 0,
-  _drop() { try { this.client && this.client.disconnect(); } catch (e) {} this.client = null; this._activeNode = null; },
+  _signingHolds: 0,
+  _dropAfterSigning: false,
+  _dropNow() {
+    try { this.client && this.client.disconnect(); } catch (e) {}
+    this.client = null;
+    this._activeNode = null;
+  },
+  _drop() {
+    // Read-side failover must never tear down the singleton websocket while a locally-loaded
+    // wallet is autofilling/signing/submitting on it. Remember the failover request and perform
+    // it as soon as the money-moving operation releases its lease.
+    if (this._signingHolds > 0) {
+      this._dropAfterSigning = true;
+      return;
+    }
+    this._dropNow();
+  },
+  _releaseSigningHold() {
+    this._signingHolds = Math.max(0, this._signingHolds - 1);
+    if (!this._signingHolds && this._dropAfterSigning) {
+      this._dropAfterSigning = false;
+      this._dropNow();
+    }
+  },
+  async holdForSigning() {
+    this._signingHolds++;
+    let released = false;
+    try {
+      const client = await this.get();
+      return {
+        client,
+        release: () => {
+          if (released) return;
+          released = true;
+          this._releaseSigningHold();
+        }
+      };
+    } catch (e) {
+      this._releaseSigningHold();
+      throw e;
+    }
+  },
   _down: {},           // node → time until which it's circuit-broken (recently failed to connect/serve)
   _activeNode: null,   // the exact URL of the currently-connected provider (for request-level quarantine)
   COOLDOWN: 30000,     // bounded provider cooldown
@@ -6983,14 +7024,19 @@ const LocalAdapter = {
   async disconnect() { this.clear(); },
   async signAndSubmit(txjson, opts = {}) {
     const quiet = !!opts.noVerify;
-    let _signedTx = null;
+    let _signedTx = null, _xrplLease = null;
     if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
     if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
     const tx = { ...txjson };
     if (!tx.Account) tx.Account = this.addr;
     if (tx.Account !== this.addr) { DBG.error('Local account mismatch — blocked'); toast('Transaction account ≠ loaded wallet — blocked', 'err', 4500); return { signed: false }; }
     try {
-      const client = await XRPL.get();
+      // Hold the shared websocket for the full autofill → sign → submit window. Background
+      // reads may decide this provider is unhealthy, but they must not disconnect the client
+      // out from under a money-moving operation. Any requested failover is applied immediately
+      // after this signing lease is released.
+      _xrplLease = await XRPL.holdForSigning();
+      const client = _xrplLease.client;
       const prepared = await client.autofill(tx);
       const signed = this.wallet.sign(prepared);
       _signedTx = signed;                     // hoisted so the catch can ask the ledger about this hash
@@ -7028,6 +7074,8 @@ const LocalAdapter = {
       }
       if (!quiet) toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (e && e.message)), 'err', 5000);
       return { signed: false };
+    } finally {
+      try { if (_xrplLease) _xrplLease.release(); } catch (_) {}
     }
   },
   // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
