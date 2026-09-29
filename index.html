@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.114-reack';
+const APP_VERSION = 'v2.6.115-xrp-price';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4601,18 +4601,56 @@ const App = {
     if (tab === 'portfolio') Portfolio.render();
     if (tab === 'wallet') { Wallet.render(); try { PWA.refreshUI(); } catch {} }
   },
-  // Live XRP/USD — drives the always-visible header chip AND the chart's USD pair (Chart._xrpUsd).
+  // Live XRP/USD — drives the always-visible header chip, USD chart conversion, portfolio valuation,
+  // and the optional market-cap↔price helper in the limit ladder. It does NOT quote or construct normal
+  // market/limit trades; those continue to use live XRPL AMM/order-book data.
   async refreshXrpUsd() {
-    const set = p => { Chart._xrpUsd = p; const el = $('xrpUsdChip'); if (el) el.innerHTML = '<span class="xc-x">✕</span> $' + (p >= 1 ? p.toFixed(3) : p.toFixed(4)); };
-    // primary: xrpl.to (same origin family as our market data, CORS-OK); fallback: CoinGecko
+    const CACHE_MAX_AGE = 10 * 60 * 1000; // persisted fallback is deliberately short-lived: never trade from an old fiat conversion
+    const paint = (p, source, ts, persist) => {
+      p = Number(p); if (!(p > 0)) return false;
+      const stamp = Number(ts) || Date.now();
+      Chart._xrpUsd = p; Chart._xrpUsdTs = stamp; Chart._xrpUsdSource = source || 'unknown';
+      const el = $('xrpUsdChip');
+      if (el) {
+        el.innerHTML = '<span class="xc-x">✕</span> $' + (p >= 1 ? p.toFixed(3) : p.toFixed(4));
+        el.title = 'XRP price (USD) · ' + Chart._xrpUsdSource;
+      }
+      if (persist) lsSet('xrpUsdLastGood', { price: p, ts: stamp, source: Chart._xrpUsdSource });
+      return true;
+    };
+
+    // Cold-start resilience: show only a RECENT last-good rate while the live requests run.
+    // If the cache is older than 10 minutes we intentionally leave $— rather than feed stale USD into
+    // the market-cap→XRP-price helper used by ladder orders.
     try {
-      const r = await fetch('https://api.xrpl.to/v1/status', { cache: 'no-store', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
-      if (r.ok) { const j = await r.json(); const p = Number(j && (j.exch && (j.exch.USD || j.exch.usd))); if (p > 0) { set(p); return; } }
+      const c = lsGet('xrpUsdLastGood', null);
+      if (!(Chart._xrpUsd > 0) && c && Number(c.price) > 0 && Number(c.ts) > 0 && (Date.now() - Number(c.ts)) <= CACHE_MAX_AGE) {
+        paint(Number(c.price), 'cached ' + (c.source || 'last-good'), Number(c.ts), false);
+      }
     } catch {}
-    try {
-      const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', { cache: 'no-store', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
-      if (r.ok) { const j = await r.json(); const p = Number(j && j.ripple && j.ripple.usd); if (p > 0) { set(p); return; } }
-    } catch (e) { DBG.warn('XRP/USD fetch failed: ' + e.message); }
+
+    const timeout = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined;
+    const sources = [
+      { name: 'Binance.US', url: 'https://api.binance.us/api/v3/ticker/price?symbol=XRPUSDT', read: j => j && j.price },
+      { name: 'xrpl.to', url: 'https://api.xrpl.to/v1/status', read: j => j && j.exch && (j.exch.USD || j.exch.usd) },
+      { name: 'CoinGecko', url: 'https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', read: j => j && j.ripple && j.ripple.usd }
+    ];
+    const failed = [];
+    for (const src of sources) {
+      try {
+        const r = await fetch(src.url, { cache: 'no-store', signal: timeout() });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        const p = Number(src.read(j));
+        if (!(p > 0)) throw new Error('invalid price');
+        paint(p, src.name, Date.now(), true);
+        return p;
+      } catch (e) {
+        failed.push(src.name + ': ' + ((e && e.message) || 'failed'));
+      }
+    }
+    DBG.warn('XRP/USD live fetch failed — ' + failed.join(' | ') + (Chart._xrpUsd > 0 ? ' · keeping recent last-good' : ''));
+    return Chart._xrpUsd || null;
   },
   async refreshHeaderPrice() {
     try {
