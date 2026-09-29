@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.115-xrp-price';
+const APP_VERSION = 'v2.6.116-volume-queue';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3267,22 +3267,88 @@ function _dexVolWithMemo(tx) {
   if (!memos.some(x => x && x.Memo && x.Memo.MemoType === memo.Memo.MemoType && x.Memo.MemoData === memo.Memo.MemoData)) memos.push(memo);
   return { ...tx, Memos: memos };
 }
-function _dexVolReport(txid, attempt = 0) {
+const DEX_VOLUME_PENDING_KEY = 'dexVolumePendingV2:' + DEX_VOLUME_APP;
+const DEX_VOLUME_RETRY_MS = [2500, 5000, 15000, 60000, 300000, 1800000, 7200000];
+let _dexVolPending = (() => {
+  try {
+    const q = JSON.parse(localStorage.getItem(DEX_VOLUME_PENDING_KEY) || '[]');
+    return Array.isArray(q) ? q.filter(x => x && /^[A-F0-9]{64}$/.test(String(x.hash || '').toUpperCase())).slice(-1000) : [];
+  } catch (_) { return []; }
+})();
+let _dexVolFlushTimer = null;
+let _dexVolFlushing = false;
+function _dexVolPersist() {
+  try { localStorage.setItem(DEX_VOLUME_PENDING_KEY, JSON.stringify(_dexVolPending.slice(-1000))); } catch (_) {}
+}
+function _dexVolSchedule(ms = 0) {
+  if (_dexVolFlushTimer) clearTimeout(_dexVolFlushTimer);
+  _dexVolFlushTimer = setTimeout(() => { _dexVolFlushTimer = null; _dexVolFlush(); }, Math.max(0, Number(ms) || 0));
+}
+function _dexVolRetryDelay(attempts) {
+  return DEX_VOLUME_RETRY_MS[Math.min(Math.max(0, Number(attempts || 1) - 1), DEX_VOLUME_RETRY_MS.length - 1)];
+}
+function _dexVolRemove(hash) {
+  _dexVolPending = _dexVolPending.filter(x => x.hash !== hash);
+  _dexVolPersist();
+}
+async function _dexVolFlush() {
+  if (_dexVolFlushing || !_dexVolPending.length) return;
+  _dexVolFlushing = true;
+  try {
+    const now = Date.now();
+    for (const item of [..._dexVolPending]) {
+      if (Number(item.nextAt || 0) > now) continue;
+      try {
+        const r = await fetch(DEX_VOLUME_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ app: DEX_VOLUME_APP, txHash: item.hash }),
+          keepalive: true
+        });
+        if (r.status === 200 || r.status === 201) {
+          _dexVolRemove(item.hash);
+          try { DBG.info('DEX volume hook ' + DEX_VOLUME_APP + ' tx=' + item.hash.slice(0, 10) + '… acknowledged ' + r.status); } catch (_) {}
+          continue;
+        }
+        if (r.status === 400 || r.status === 403 || r.status === 422) {
+          _dexVolRemove(item.hash);
+          try { DBG.warn('DEX volume hook terminal ' + r.status + ' for ' + item.hash.slice(0, 10) + '…'); } catch (_) {}
+          continue;
+        }
+        item.attempts = Number(item.attempts || 0) + 1;
+        item.nextAt = Date.now() + _dexVolRetryDelay(item.attempts);
+        _dexVolPersist();
+        try { DBG.warn('DEX volume hook retry ' + r.status + ' for ' + item.hash.slice(0, 10) + '…'); } catch (_) {}
+      } catch (e) {
+        item.attempts = Number(item.attempts || 0) + 1;
+        item.nextAt = Date.now() + _dexVolRetryDelay(item.attempts);
+        _dexVolPersist();
+        try { DBG.warn('DEX volume hook queued after fetch failure: ' + ((e && e.message) || 'failed')); } catch (_) {}
+      }
+    }
+  } finally {
+    _dexVolFlushing = false;
+    if (_dexVolPending.length) {
+      const nextAt = Math.min(..._dexVolPending.map(x => Number(x.nextAt || 0) || Date.now()));
+      _dexVolSchedule(Math.max(1000, nextAt - Date.now()));
+    }
+  }
+}
+function _dexVolReport(txid) {
   const hash = String(txid || '').trim().toUpperCase();
   if (!/^[A-F0-9]{64}$/.test(hash)) return;
-  const waits = [0, 2500, 5000, 9000, 15000];
-  const n = Math.max(0, Math.min(attempt, waits.length - 1));
-  setTimeout(async () => {
-    try {
-      const r = await fetch(DEX_VOLUME_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: DEX_VOLUME_APP, txHash: hash }), keepalive: true });
-      if ((r.status === 202 || r.status >= 500) && n + 1 < waits.length) return _dexVolReport(hash, n + 1);
-      try { DBG.info('DEX volume hook ' + DEX_VOLUME_APP + ' tx=' + hash.slice(0, 10) + '… status=' + r.status); } catch (e) {}
-    } catch (e) {
-      if (n + 1 < waits.length) return _dexVolReport(hash, n + 1);
-      try { DBG.warn('DEX volume hook report skipped: ' + (e && e.message)); } catch (_) {}
-    }
-  }, waits[n]);
+  if (!_dexVolPending.some(x => x.hash === hash)) {
+    _dexVolPending.push({ hash, queuedAt: Date.now(), attempts: 0, nextAt: 0 });
+    _dexVolPersist();
+  }
+  _dexVolSchedule(0);
 }
+try {
+  window.addEventListener('online', () => _dexVolSchedule(250));
+  window.addEventListener('focus', () => _dexVolSchedule(500));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) _dexVolSchedule(500); });
+  _dexVolSchedule(1200);
+} catch (_) {}
 // build a rich description straight from the tx fields, so coverage is automatic for any tx type
 function describeTx(tx, label) {
   const amt = a => !a ? '' : (typeof a === 'string' ? (fmt(Number(a) / 1e6, 6) + ' XRP') : (a.value != null ? (fmt(Number(a.value), 6) + ' ' + curDisplay(a.currency)) : ''));
