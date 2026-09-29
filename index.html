@@ -11827,21 +11827,55 @@ const NFT = {
     window.scrollTo(0, 0);
   },
 
+  async _fullCollectionPageHTTP(p) {
+    // Honeycluster is the public mainnet cluster explicitly documented as running Clio. Keep this
+    // reader separate from the wallet's shared XRPL client so a collection browse cannot disturb
+    // trading, balance refreshes, subscriptions, or node failover.
+    const r = await fetch('https://honeycluster.io/', {
+      method: 'POST',
+      body: JSON.stringify({ method: 'nfts_by_issuer', params: [p] }),
+      signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(10000) : undefined
+    });
+    if (!r.ok) throw new Error('Honeycluster HTTP ' + r.status);
+    const d = await r.json();
+    if (!d || !d.result) throw new Error('empty Honeycluster response');
+    if (d.result.error) throw new Error(String(d.result.error_message || d.result.error));
+    return d.result;
+  },
+
   async _fetchFullCollection(issuer, taxon, seq) {
     const out = [];
+    let ws = null, useWs = false;
     try {
       let marker, pages = 0;
       do {
-        // nfts_by_issuer is a Clio method, so use the same direct xrplcluster JSON-RPC path that the
-        // vault already trusts for account_nfts instead of depending on whichever shared node is active.
-        // No Content-Type header: xrplcluster rejects the CORS preflight.
         const p = { issuer, nft_taxon: taxon, ledger_index: 'validated', limit: 400 };
         if (marker != null) p.marker = marker;
-        const r = await fetch('https://xrplcluster.com/', { method: 'POST', body: JSON.stringify({ method: 'nfts_by_issuer', params: [p] }) });
-        const d = await r.json();
-        if (!d || !d.result) throw new Error('empty Clio response');
-        if (d.result.error) throw new Error(String(d.result.error_message || d.result.error));
-        const a = Array.isArray(d.result.nfts) ? d.result.nfts : [];
+        let result;
+
+        if (!useWs) {
+          try {
+            result = await this._fullCollectionPageHTTP(p);
+          } catch (httpErr) {
+            // Some mobile/browser paths can block cross-origin POST even when the server supports the
+            // method. Fall back to a dedicated Honeycluster WebSocket and keep it for all remaining pages.
+            DBG.warn('NFT full collection HTTP fallback → websocket: ' + ((httpErr && httpErr.message) || httpErr));
+            useWs = true;
+          }
+        }
+
+        if (useWs) {
+          if (!ws) {
+            ws = new xrpl.Client('wss://honeycluster.io/', { connectionTimeout: 10000 });
+            await ws.connect();
+          }
+          const rr = await ws.request({ command: 'nfts_by_issuer', ...p });
+          result = rr && rr.result;
+          if (!result) throw new Error('empty Honeycluster websocket response');
+          if (result.error) throw new Error(String(result.error_message || result.error));
+        }
+
+        const a = Array.isArray(result && result.nfts) ? result.nfts : [];
         a.forEach(n => {
           if (!n || n.is_burned || !n.nft_id) return;
           out.push({
@@ -11855,20 +11889,24 @@ const NFT = {
             xfee: Number(n.transfer_fee) || 0
           });
         });
-        marker = d.result.marker;
+        marker = result && result.marker;
         pages++;
+
         // Progressive paint: IDs/owners arrive first; metadata/art resolves after the ledger list lands.
         if (this.fullColl && this.fullColl.seq === seq) {
           this.fullColl.items = this._applyMeta(out.slice());
           this.renderFullCollection();
         }
       } while (marker != null && pages < 80);
+
       if (marker != null) DBG.warn('NFT full collection: stopped after 80 pages for ' + short(issuer) + ' taxon ' + taxon);
-      DBG.info('NFT full collection: ' + out.length + ' live NFT(s) · issuer=' + short(issuer) + ' taxon=' + taxon);
+      DBG.info('NFT full collection: ' + out.length + ' live NFT(s) · issuer=' + short(issuer) + ' taxon=' + taxon + ' · source=Honeycluster Clio' + (useWs ? ' WS' : ' HTTP'));
       return out;
     } catch (e) {
       DBG.warn('NFT full collection failed: ' + ((e && e.message) || e));
       return null;
+    } finally {
+      if (ws) { try { await ws.disconnect(); } catch (e) {} }
     }
   },
 
