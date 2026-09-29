@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.115-collection-market';
+const APP_VERSION = 'v2.6.116-collection-clio';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -11988,11 +11988,19 @@ const NFT = {
   // Refresh current ownership from Clio immediately before showing money-moving controls. The collection
   // grid can be seconds old; a buy offer must never be built against yesterday's owner.
   async _fullInfo(id) {
+    // nft_info is also a Clio read. Use a dedicated Honeycluster socket so checking a collection NFT
+    // cannot depend on (or disturb) the wallet's rotating trading/balance connection.
+    let ws = null;
     try {
-      const r = await fetch('https://xrplcluster.com/', { method: 'POST', body: JSON.stringify({ method: 'nft_info', params: [{ nft_id: id, ledger_index: 'validated' }] }) });
-      const d = await r.json();
-      if (d && d.result && !d.result.error) return d.result;
-    } catch (e) { try { DBG.warn('full collection nft_info direct: ' + (e && e.message)); } catch (e2) {} }
+      ws = new xrpl.Client('wss://honeycluster.io/', { connectionTimeout: 10000 });
+      await ws.connect();
+      const r = await ws.request({ command: 'nft_info', nft_id: id, ledger_index: 'validated' });
+      if (r && r.result && !r.result.error) return r.result;
+    } catch (e) {
+      try { DBG.warn('full collection nft_info Clio: ' + ((e && e.message) || e)); } catch (e2) {}
+    } finally {
+      if (ws) { try { await ws.disconnect(); } catch (e) {} }
+    }
     return this.info(id);
   },
 
