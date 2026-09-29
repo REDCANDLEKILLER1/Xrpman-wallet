@@ -11783,6 +11783,12 @@ const NFT = {
     const src = (this._items || []).find(x => x.id === id);
     if (!src || !src.issuer || src.taxon == null) { toast('Collection identity unavailable for this NFT', 'err'); return; }
     try { Confirm.close(); } catch (e) {}
+    this._setFullCollectionChrome(true);
+    // "View Full Collection" means the whole collection, not whatever filter/search happened to be
+    // active in the personal vault. Keep the sort choice, but start the collection unfiltered.
+    this.filter = 'all'; this.q = '';
+    const ns = $('nftSearch'); if (ns) ns.value = '';
+    document.querySelectorAll('#nftTypeSeg button').forEach(b => b.classList.toggle('active', b.dataset.nt === 'all'));
     const seq = ++this._fullSeq;
     this.fullColl = { seq, issuer: src.issuer, taxon: Number(src.taxon), name: this._collName(src), items: [], loading: true, failed: false, pending: 0 };
     this.page = 0;
@@ -11800,10 +11806,22 @@ const NFT = {
     this._resolveFullCollectionMeta(seq);
   },
 
+  _setFullCollectionChrome(on) {
+    // Batch-select belongs only to NFTs this wallet owns. Hiding it here prevents "Select all" from
+    // accidentally selecting the personal vault while the screen is showing somebody else's NFTs.
+    if (on) { this.selMode = false; this._sel = {}; }
+    const bar = $('nftSelBar'); if (bar) bar.classList.remove('on');
+    ['nftGroupSeg', 'nftSelBtn', 'nftRescan'].forEach(id => {
+      const el = $(id); if (el) el.classList.toggle('hidden', !!on);
+    });
+    const btn = $('nftSelBtn'); if (btn && !on) btn.textContent = t('☑︎ Select');
+  },
+
   closeFullCollection() {
     this.fullColl = null;
     this._fullSeq++;
     clearTimeout(this._fullRenderT); this._fullRenderT = null;
+    this._setFullCollectionChrome(false);
     this.page = 0;
     this.renderGrid();
     window.scrollTo(0, 0);
