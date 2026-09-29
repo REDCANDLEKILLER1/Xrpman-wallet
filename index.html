@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.114-reack';
+const APP_VERSION = 'v2.6.115-collection-market';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -11342,6 +11342,9 @@ const NFT = {
   // instantly and the ledger fetch reconciles it in the background.
   LIST_KEY: 'xrpman_nft_list_v1', LIST_TTL: 6048e5, LIST_KEEP: 3,
   _cache: null, _items: [], _scanned: null, _scanning: false, _refreshing: false,
+  // Full-ledger collection browsing is deliberately separate from _items. _items is an ownership
+  // boundary used by transfer/burn/batch code; mixing somebody else's NFTs into it would be dangerous.
+  fullColl: null, _fullSeq: 0, _fullRenderT: null,
   filter: 'all', group: 'coll', sort: 'new', q: '', page: 0, PAGE: 100, openColl: null, _st: null,
   loadCache() {
     if (this._cache) return this._cache;
@@ -11647,6 +11650,7 @@ const NFT = {
     return a;
   },
   renderGrid() {
+    if (this.fullColl) { this.renderFullCollection(); return; }
     const body = $('nftBody'); if (!body) return;
     const all = this._filtered();
     $('nftCount').textContent = this._items.length ? (all.length + ' / ' + this._items.length + (this._pendingMeta ? ' · ' + this._pendingMeta + ' loading…' : '') + (this._refreshing ? ' · refreshing…' : '')) : '';
@@ -11665,7 +11669,7 @@ const NFT = {
   },
   // What a card is showing right now. Two cards with the same signature are visually identical, so the
   // one on screen can be left exactly where it is.
-  _cardSig(x) { return (x.thumb || '') + '|' + (x.name || '') + '|' + (x.items ? x.items.length : (x.type || '')); },
+  _cardSig(x) { return (x.thumb || '') + '|' + (x.name || '') + '|' + (x.owner || '') + '|' + (x.items ? x.items.length : (x.type || '')); },
   _cardKey(x) { return x.key || x.id || ''; },
   _stamp(grid, slice) {
     for (let i = 0; i < grid.children.length; i++) {
@@ -11676,7 +11680,7 @@ const NFT = {
     const pages = Math.max(1, Math.ceil(list.length / this.PAGE));
     if (this.page >= pages) this.page = 0;
     const slice = list.slice(this.page * this.PAGE, (this.page + 1) * this.PAGE);
-    const crumbHtml = crumb ? `<div class="nft-crumb"><a onclick="NFT.closeCollection()">‹ All collections</a> · ${list.length} items</div>` : '';
+    const crumbHtml = typeof crumb === 'string' ? crumb : (crumb ? `<div class="nft-crumb"><a onclick="NFT.closeCollection()">‹ All collections</a> · ${list.length} items</div>` : '');
     const keys = slice.map(x => this._cardKey(x)).join('|');
     const grid = body.querySelector('.nft-grid');
 
@@ -11771,6 +11775,198 @@ const NFT = {
   onSearch(v) { this.q = (v || '').trim(); this.page = 0; clearTimeout(this._st); this._st = setTimeout(() => this.renderGrid(), 200); },
   openCollection(key) { this.openColl = key; this.page = 0; this.renderGrid(); window.scrollTo(0, 0); },
   closeCollection() { this.openColl = null; this.page = 0; this.renderGrid(); },
+
+  // ── FULL XRPL COLLECTION ───────────────────────────────────────────────────────────────────────
+  // The normal vault groups only NFTs this wallet owns. This mode asks Clio for every live NFT from
+  // the same issuer + taxon and renders them in the SAME NFT pane. It never writes into _items.
+  async viewFullCollection(id) {
+    const src = (this._items || []).find(x => x.id === id);
+    if (!src || !src.issuer || src.taxon == null) { toast('Collection identity unavailable for this NFT', 'err'); return; }
+    try { Confirm.close(); } catch (e) {}
+    const seq = ++this._fullSeq;
+    this.fullColl = { seq, issuer: src.issuer, taxon: Number(src.taxon), name: this._collName(src), items: [], loading: true, failed: false, pending: 0 };
+    this.page = 0;
+    this.renderFullCollection();
+    const items = await this._fetchFullCollection(src.issuer, Number(src.taxon), seq);
+    if (!this.fullColl || this.fullColl.seq !== seq) return;
+    this.fullColl.loading = false;
+    if (items === null) {
+      this.fullColl.failed = true;
+      this.renderFullCollection();
+      return;
+    }
+    this.fullColl.items = this._applyMeta(items);
+    this.renderFullCollection();
+    this._resolveFullCollectionMeta(seq);
+  },
+
+  closeFullCollection() {
+    this.fullColl = null;
+    this._fullSeq++;
+    clearTimeout(this._fullRenderT); this._fullRenderT = null;
+    this.page = 0;
+    this.renderGrid();
+    window.scrollTo(0, 0);
+  },
+
+  async _fetchFullCollection(issuer, taxon, seq) {
+    const out = [];
+    try {
+      let marker, pages = 0;
+      do {
+        // nfts_by_issuer is a Clio method, so use the same direct xrplcluster JSON-RPC path that the
+        // vault already trusts for account_nfts instead of depending on whichever shared node is active.
+        // No Content-Type header: xrplcluster rejects the CORS preflight.
+        const p = { issuer, nft_taxon: taxon, ledger_index: 'validated', limit: 400 };
+        if (marker != null) p.marker = marker;
+        const r = await fetch('https://xrplcluster.com/', { method: 'POST', body: JSON.stringify({ method: 'nfts_by_issuer', params: [p] }) });
+        const d = await r.json();
+        if (!d || !d.result) throw new Error('empty Clio response');
+        if (d.result.error) throw new Error(String(d.result.error_message || d.result.error));
+        const a = Array.isArray(d.result.nfts) ? d.result.nfts : [];
+        a.forEach(n => {
+          if (!n || n.is_burned || !n.nft_id) return;
+          out.push({
+            id: n.nft_id,
+            owner: n.owner || '',
+            issuer: n.issuer || issuer,
+            taxon: n.nft_taxon != null ? Number(n.nft_taxon) : taxon,
+            serial: Number(n.nft_serial) || 0,
+            uri: this._hex(n.uri || ''),
+            flags: Number(n.flags) || 0,
+            xfee: Number(n.transfer_fee) || 0
+          });
+        });
+        marker = d.result.marker;
+        pages++;
+        // Progressive paint: IDs/owners arrive first; metadata/art resolves after the ledger list lands.
+        if (this.fullColl && this.fullColl.seq === seq) {
+          this.fullColl.items = this._applyMeta(out.slice());
+          this.renderFullCollection();
+        }
+      } while (marker != null && pages < 80);
+      if (marker != null) DBG.warn('NFT full collection: stopped after 80 pages for ' + short(issuer) + ' taxon ' + taxon);
+      DBG.info('NFT full collection: ' + out.length + ' live NFT(s) · issuer=' + short(issuer) + ' taxon=' + taxon);
+      return out;
+    } catch (e) {
+      DBG.warn('NFT full collection failed: ' + ((e && e.message) || e));
+      return null;
+    }
+  },
+
+  _fullFiltered() {
+    const st = this.fullColl; if (!st) return [];
+    let a = (st.items || []).slice();
+    if (this.filter !== 'all') a = a.filter(x => x.type === this.filter);
+    if (this.q) {
+      const q = this.q.toLowerCase();
+      a = a.filter(x => (x.name || '').toLowerCase().includes(q) || String(x.serial || '').includes(q) || (x.owner || '').toLowerCase().includes(q));
+    }
+    a.sort((x, y) => this.sort === 'old' ? x.serial - y.serial : this.sort === 'name' ? ('' + x.name).localeCompare('' + y.name) : y.serial - x.serial);
+    return a;
+  },
+
+  _fullCard(x) {
+    const own = x.owner && x.owner === Wallet.addr;
+    const sub = own ? 'You own this one' : (x.owner ? ('Owner ' + short(x.owner)) : 'Owner unavailable');
+    return `<div class="nft-card" data-id="${x.id}" onclick="NFT.openFullItem('${x.id}')">${this._thumbImg(x.thumb, x.type || 'image', 'nft-thumb')}${x.type && x.type !== 'image' ? `<span class="nft-typ">${this._icon(x.type)}</span>` : ''}<div class="nft-meta"><div class="nm">${this._e(x.name || ('#' + (x.serial || 'NFT')))}</div><div class="sub">${this._e(sub)}</div></div></div>`;
+  },
+
+  renderFullCollection() {
+    const st = this.fullColl, body = $('nftBody'); if (!st || !body) return;
+    const allN = (st.items || []).length, list = this._fullFiltered();
+    const count = $('nftCount');
+    if (count) count.textContent = (list.length + ' / ' + allN) + ' · full collection' + (st.pending ? (' · ' + st.pending + ' art loading…') : '') + (st.loading ? ' · loading ledger…' : '');
+    if (!allN && st.loading) {
+      body.innerHTML = '<div class="spinner"></div><p class="note" style="text-align:center">Loading the full XRPL collection…</p>';
+      $('nftPager').innerHTML = '';
+      return;
+    }
+    if (!allN && st.failed) {
+      body.innerHTML = '<div class="nft-crumb"><a onclick="NFT.closeFullCollection()">‹ My NFTs</a></div><p class="note" style="text-align:center">Couldn’t load this collection from the ledger. Try again in a moment.</p>';
+      $('nftPager').innerHTML = '';
+      return;
+    }
+    const crumb = `<div class="nft-crumb"><a onclick="NFT.closeFullCollection()">‹ My NFTs</a> · ${this._e(st.name || ('Taxon ' + st.taxon))} · ${allN} NFT${allN === 1 ? '' : 's'}</div>`;
+    if (!list.length) {
+      body.innerHTML = crumb + '<p class="note" style="text-align:center">No NFTs match the current filter.</p>';
+      $('nftPager').innerHTML = '';
+      return;
+    }
+    this._renderPage(body, list, x => this._fullCard(x), crumb);
+  },
+
+  _scheduleFullRender() {
+    if (this._fullRenderT) return;
+    this._fullRenderT = setTimeout(() => {
+      this._fullRenderT = null;
+      if (this.fullColl && App.tab === 'nfts') this.renderFullCollection();
+    }, 900);
+  },
+
+  async _resolveFullCollectionMeta(seq) {
+    const st = this.fullColl; if (!st || st.seq !== seq) return;
+    const pending = (st.items || []).filter(x => !x.type);
+    st.pending = pending.length;
+    if (!pending.length) { this.renderFullCollection(); return; }
+    let next = 0, done = 0;
+    const worker = async () => {
+      while (next < pending.length) {
+        if (!this.fullColl || this.fullColl.seq !== seq) return;
+        const it = pending[next++];
+        try { await this._meta(it); } catch (e) { it.type = 'image'; it._unresolved = true; }
+        if (!it.type) { it.type = 'image'; it._unresolved = true; if (!it.name) it.name = '#' + (it.serial || ''); }
+        done++;
+        if (this.fullColl && this.fullColl.seq === seq) this.fullColl.pending = pending.length - done;
+        if (done % 12 === 0) this.saveCache();
+        this._scheduleFullRender();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(24, pending.length) }, worker));
+    if (!this.fullColl || this.fullColl.seq !== seq) return;
+    this.fullColl.pending = 0;
+    this.saveCache();
+    this.renderFullCollection();
+  },
+
+  // Refresh current ownership from Clio immediately before showing money-moving controls. The collection
+  // grid can be seconds old; a buy offer must never be built against yesterday's owner.
+  async _fullInfo(id) {
+    try {
+      const r = await fetch('https://xrplcluster.com/', { method: 'POST', body: JSON.stringify({ method: 'nft_info', params: [{ nft_id: id, ledger_index: 'validated' }] }) });
+      const d = await r.json();
+      if (d && d.result && !d.result.error) return d.result;
+    } catch (e) { try { DBG.warn('full collection nft_info direct: ' + (e && e.message)); } catch (e2) {} }
+    return this.info(id);
+  },
+
+  async openFullItem(id) {
+    const st = this.fullColl; if (!st) return;
+    const x = (st.items || []).find(i => i.id === id); if (!x) return;
+    toast('Checking current owner and offers…', 'work', 1600);
+    const info = await this._fullInfo(id);
+    if (!this.fullColl || this.fullColl.seq !== st.seq) return;
+    if (!info) { toast('Could not refresh this NFT from the ledger', 'err', 6000); return; }
+    if (info.is_burned) {
+      st.items = st.items.filter(i => i.id !== id);
+      this.renderFullCollection();
+      toast('This NFT has been burned', 'work', 4500);
+      return;
+    }
+    Object.assign(x, {
+      owner: info.owner || x.owner || '',
+      issuer: info.issuer || x.issuer,
+      taxon: info.nft_taxon != null ? Number(info.nft_taxon) : x.taxon,
+      serial: Number(info.nft_serial) || x.serial || 0,
+      flags: Number(info.flags) || 0,
+      xfee: Number(info.transfer_fee) || 0
+    });
+    this.renderFullCollection();
+    // If it is already in this wallet, use the normal owner sheet (transfer/burn/bids). Otherwise reuse
+    // the existing foreign-NFT sheet, which already provides Buy now / Make an offer / Withdraw offer.
+    if (info.owner === Wallet.addr && (this._items || []).some(i => i.id === id)) this.detail(id);
+    else this._foreign(id, info);
+  },
   // NOTE: a media element ignores its <source> children if it also carries a src attribute, so these
   // elements must be built WITHOUT one.
   _mediaSources(url) {
@@ -11809,6 +12005,7 @@ const NFT = {
       ${media}
       <div class="row" style="margin-top:10px"><span class="k">NFT ID</span><span class="v">${short(x.id)}</span></div>
       <div id="nftOwnOffers"></div>
+      <button class="btn btn-neon" style="margin-top:10px" onclick="NFT.viewFullCollection('${x.id}')">🖼 View Full Collection</button>
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn btn-buy" onclick="NFT.transfer('${x.id}')">📤 Transfer</button>
         <button class="btn btn-ghost" onclick="navigator.clipboard.writeText('${x.id}');toast('NFT ID copied','ok')">⧉ Copy NFT ID</button>
