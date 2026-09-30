@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.116-volume-queue';
+const APP_VERSION = 'v2.6.117-inbox-accept';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3662,7 +3662,44 @@ const Diag = {
 
 const XRPL = {
   client: null, connecting: null, _idx: 0,
-  _drop() { try { this.client && this.client.disconnect(); } catch (e) {} this.client = null; this._activeNode = null; },
+  _signingHolds: 0,
+  _dropAfterSigning: false,
+  _dropNow() {
+    try { this.client && this.client.disconnect(); } catch (e) {}
+    this.client = null;
+    this._activeNode = null;
+  },
+  _drop() {
+    // Never let a background read/failover disconnect the shared socket during a local
+    // autofill → sign → submit window. Apply the requested rotation as soon as signing releases it.
+    if (this._signingHolds > 0) { this._dropAfterSigning = true; return; }
+    this._dropNow();
+  },
+  _releaseSigningHold() {
+    this._signingHolds = Math.max(0, this._signingHolds - 1);
+    if (!this._signingHolds && this._dropAfterSigning) {
+      this._dropAfterSigning = false;
+      this._dropNow();
+    }
+  },
+  async holdForSigning() {
+    this._signingHolds++;
+    let released = false;
+    try {
+      const client = await this.get();
+      return {
+        client,
+        release: () => {
+          if (released) return;
+          released = true;
+          this._releaseSigningHold();
+        }
+      };
+    } catch (e) {
+      this._releaseSigningHold();
+      throw e;
+    }
+  },
   _down: {},           // node → time until which it's circuit-broken (recently failed to connect/serve)
   _activeNode: null,   // the exact URL of the currently-connected provider (for request-level quarantine)
   COOLDOWN: 30000,     // bounded provider cooldown
@@ -7087,14 +7124,15 @@ const LocalAdapter = {
   async disconnect() { this.clear(); },
   async signAndSubmit(txjson, opts = {}) {
     const quiet = !!opts.noVerify;
-    let _signedTx = null;
+    let _signedTx = null, _xrplLease = null;
     if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
     if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
     const tx = { ...txjson };
     if (!tx.Account) tx.Account = this.addr;
     if (tx.Account !== this.addr) { DBG.error('Local account mismatch — blocked'); toast('Transaction account ≠ loaded wallet — blocked', 'err', 4500); return { signed: false }; }
     try {
-      const client = await XRPL.get();
+      _xrplLease = await XRPL.holdForSigning();
+      const client = _xrplLease.client;
       const prepared = await client.autofill(tx);
       const signed = this.wallet.sign(prepared);
       _signedTx = signed;                     // hoisted so the catch can ask the ledger about this hash
@@ -7132,6 +7170,8 @@ const LocalAdapter = {
       }
       if (!quiet) toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (e && e.message)), 'err', 5000);
       return { signed: false };
+    } finally {
+      try { if (_xrplLease) _xrplLease.release(); } catch (_) {}
     }
   },
   // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
@@ -10690,6 +10730,7 @@ const Inbox = {
           <span class="sc" id="ibSelCount">0 selected</span>
           <button onclick="Inbox.selectAll()" data-i18n="Select all">Select all</button>
           <button onclick="Inbox.clearSel()" data-i18n="Clear">Clear</button>
+          <button class="go" id="ibSelAccept" onclick="Inbox.acceptSelected()" disabled>✓ Accept</button>
           <button class="go" id="ibSelGo" onclick="Inbox.takeBackSelected()" disabled data-i18n="↩ Take back">↩ Take back</button>
         </div>
         <div id="inboxBody"><div class="spinner"></div></div>
@@ -10815,7 +10856,15 @@ const Inbox = {
   },
   _row(i) {
     if (i.kind === 'nft') {
-      const price = (i.amount && i.amount !== '0') ? (' · ' + t('costs') + ' ' + this._amt(i.amount)) : ' · ' + t('free gift');
+      const free = this._freeAmt(i.amount);
+      const price = free ? (' · ' + t('free gift')) : (' · ' + t('costs') + ' ' + this._amt(i.amount));
+      // Batch selection is intentionally limited to FREE incoming transfers. A paid offer can move
+      // XRP/tokens and must keep its own explicit review/confirmation rather than ride a Select-all.
+      if (this.selMode && free) {
+        const on = !!this.sel()[i.id];
+        return `<div class="tokrow ibpick${on ? ' on' : ''}" onclick="Inbox.toggleSel('${i.id}')"><div class="nm"><div class="t">🖼 ${t('NFT transfer')}</div><div class="s">${this._who(i.from, 'from')} · ${short(i.nft)}${price}</div></div>
+          <div class="amt"><span class="nft-check" style="position:static;display:flex">✓</span></div></div>`;
+      }
       return `<div class="tokrow"><div class="nm"><div class="t">🖼 ${t('NFT transfer')}</div><div class="s">${this._who(i.from, 'from')} · ${short(i.nft)}${price}</div></div>
         <div class="amt"><button class="btn btn-buy" style="width:auto;padding:7px 14px" onclick="Inbox.acceptNFT('${i.id}')">${t('Accept')}</button></div></div>`;
     }
@@ -10880,20 +10929,20 @@ const Inbox = {
     Confirm.show(i.incoming ? 'Decline check' : 'Cancel check', [['Action', i.incoming ? 'Decline incoming check' : 'Cancel your check'], ['Amount', this._amt(i.sendMax)]],
       async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Cancel check' }); if (r && r.signed) { toast((i.incoming ? t('Check declined ✔') : t('Check cancelled ✔')), 'ok', 3500); this._after(); } });
   },
-  // Withdrawing is the same NFTokenCancelOffer the NFT sheet already sends. The difference is only that
-  // you can get to it from here without already knowing which NFT the offer sits on.
-  // ══════════════ TAKE SEVERAL BACK AT ONCE ══════════════
-  // NFTokenCancelOffer takes a LIST, so however many are ticked this is ONE transaction, one fee and
-  // one signature — and because it is atomic there is no partial failure to design around.
-  // Checks are not selectable: CheckCancel's CheckID is singular, so they cannot join this.
+  // Inbox selection supports two different XRPL shapes:
+  // - incoming FREE NFT transfers: NFTokenAcceptOffer is singular, so selected gifts are accepted as
+  //   separate transactions under one Inbox confirmation;
+  // - outgoing NFT offers: NFTokenCancelOffer takes a list, so take-back remains one atomic transaction.
+  // Paid incoming NFT offers are deliberately NOT selectable — Select-all must never spend funds.
   selMode: false,
   _sel: null,
-  MAXCANCEL: 200,          // rippled rejects above 500 and the bundled client will not catch it
+  MAXCANCEL: 200,
+  MAXACCEPT: 50,
   sel() { if (!this._sel) this._sel = {}; return this._sel; },
   selIds() { return Object.keys(this.sel()); },
-  // Only outgoing NFT offers can be folded into one cancel — both the "Outbox" and "On the market"
-  // blocks, since _nudge only splits them by urgency and both take the same handler.
-  _pickable() { return this.items.filter(i => i.kind === 'nftout'); },
+  _incomingSelIds() { return this.selIds().filter(id => { const i = this._find(id); return i && i.kind === 'nft' && this._freeAmt(i.amount); }); },
+  _outgoingSelIds() { return this.selIds().filter(id => { const i = this._find(id); return i && i.kind === 'nftout'; }); },
+  _pickable() { return this.items.filter(i => i.kind === 'nftout' || (i.kind === 'nft' && this._freeAmt(i.amount))); },
   toggleSelMode() {
     this.selMode = !this.selMode;
     if (!this.selMode) this._sel = {};
@@ -10903,26 +10952,74 @@ const Inbox = {
     this._paintSel();
   },
   toggleSel(id) {
+    const i = this._find(id);
+    if (!i || !(i.kind === 'nftout' || (i.kind === 'nft' && this._freeAmt(i.amount)))) return;
     const s = this.sel();
     if (s[id]) delete s[id]; else s[id] = 1;
     this.render();
     this._paintSel();
   },
   selectAll() {
-    const s = this.sel(), all = this._pickable();
-    all.slice(0, this.MAXCANCEL).forEach(i => { s[i.id] = 1; });
-    if (all.length > this.MAXCANCEL) toast(I18N.t('Selected the first {n} — that is the most one take-back can hold').replace('{n}', () => this.MAXCANCEL), 'work', 4200);
+    const s = this.sel();
+    const incoming = this.items.filter(i => i.kind === 'nft' && this._freeAmt(i.amount));
+    const outgoing = this.items.filter(i => i.kind === 'nftout');
+    incoming.slice(0, this.MAXACCEPT).forEach(i => { s[i.id] = 1; });
+    outgoing.slice(0, this.MAXCANCEL).forEach(i => { s[i.id] = 1; });
+    if (incoming.length > this.MAXACCEPT) toast('Selected the first ' + this.MAXACCEPT + ' incoming NFT transfers', 'work', 4200);
+    if (outgoing.length > this.MAXCANCEL) toast(I18N.t('Selected the first {n} — that is the most one take-back can hold').replace('{n}', () => this.MAXCANCEL), 'work', 4200);
     this.render();
     this._paintSel();
   },
   clearSel() { this._sel = {}; this.render(); this._paintSel(); },
   _paintSel(msg) {
-    const n = this.selIds().length;
+    const incoming = this._incomingSelIds().length, outgoing = this._outgoingSelIds().length;
+    const n = incoming + outgoing;
     const c = $('ibSelCount'); if (c) c.textContent = msg || (n + ' ' + t('selected'));
-    const g = $('ibSelGo'); if (g) g.disabled = !!msg || !n;
+    const a = $('ibSelAccept'); if (a) { a.disabled = !!msg || !incoming; a.textContent = incoming ? ('✓ Accept ' + incoming) : '✓ Accept'; }
+    const g = $('ibSelGo'); if (g) { g.disabled = !!msg || !outgoing; g.textContent = outgoing ? ('↩ Take back ' + outgoing) : '↩ Take back'; }
+  },
+  async acceptSelected() {
+    const ids = this._incomingSelIds().slice(0, this.MAXACCEPT);
+    if (!ids.length) return;
+    if (!Wallet.addr || Wallet.walletType === 'watch') { toast(I18N.t('Connect a signing wallet'), 'work'); return; }
+    Confirm.show('Accept ' + ids.length + ' NFT transfer' + (ids.length === 1 ? '' : 's'), [
+      [t('Action'), 'Accept selected NFT gifts'],
+      [t('NFTs'), String(ids.length)],
+      [t('Cost'), 'Free'],
+      [t('Sends'), ids.length + ' XRPL transaction' + (ids.length === 1 ? '' : 's')]
+    ], async () => {
+      let ok = 0, stopped = false;
+      for (let n = 0; n < ids.length; n++) {
+        const id = ids[n], i = this._find(id);
+        if (!i || i.kind !== 'nft' || !this._freeAmt(i.amount)) { delete this.sel()[id]; continue; }
+        this._paintSel('Accepting ' + (n + 1) + ' / ' + ids.length + '…');
+        const tx = { TransactionType: 'NFTokenAcceptOffer', Account: Wallet.addr, NFTokenSellOffer: id };
+        const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Accept NFT ' + (n + 1) + '/' + ids.length, noVerify: true });
+        if (r && r.signed) {
+          ok++;
+          delete this.sel()[id];
+          continue;
+        }
+        // A signed-but-unresolved transaction must never be re-sent automatically; and a pre-sign
+        // connection failure means hammering the remaining offers is unlikely to help. Leave this and
+        // every unattempted transfer selected for an explicit retry.
+        stopped = true;
+        break;
+      }
+      if (ok) toast(ok + ' NFT' + (ok === 1 ? '' : 's') + ' accepted ✔', 'ok', 5000);
+      const left = this._incomingSelIds().length;
+      if (stopped && left) toast(left + ' transfer' + (left === 1 ? '' : 's') + ' still selected — reconnect and retry', 'work', 6000);
+      if (!this.selIds().length) {
+        this.selMode = false;
+        const bar = $('ibSelBar'); if (bar) bar.classList.remove('on');
+        const b = $('ibSelBtn'); if (b) { b.textContent = '☑︎'; b.classList.remove('on'); }
+      }
+      this._paintSel();
+      this._after();
+    });
   },
   async takeBackSelected() {
-    const ids = this.selIds().slice(0, this.MAXCANCEL);
+    const ids = this._outgoingSelIds().slice(0, this.MAXCANCEL);
     if (!ids.length) return;
     if (!Wallet.addr || Wallet.walletType === 'watch') { toast(I18N.t('Connect a signing wallet'), 'work'); return; }
     const back = ids.length * 0.2;
