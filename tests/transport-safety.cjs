@@ -266,3 +266,60 @@ test('normal quote prepares while TX warmup is still pending; neither path signs
  const c=swapContext();let release,warmed=0;c.TXPL._readyClient=()=>{warmed++;return new Promise(r=>release=r);};await c.Swap.confirm();
  assert.equal(warmed,1);assert.equal(typeof c.confirmAction,'function');assert.equal(c.sent.length,0);assert.equal(c.XRPL._tradePreparing,0);release(client());await c.TXPL._warming;
 });
+
+function manualClock(c) {
+ let time=100000,id=0;const timers=new Map();c.now=()=>time;
+ c.setTimeout=(fn,ms)=>{timers.set(++id,{fn,ms});return id;};c.clearTimeout=id=>timers.delete(id);
+ return {advance(ms){time+=ms;},set(t){time=t;}};
+}
+test('a dead READ endpoint fails over within five seconds, closes its socket, and is skipped by both lanes',async()=>{
+ const c=ctx(),clock=manualClock(c),attempts=[],closed=[];
+ c.xrpl.Client=class {
+  constructor(node,opts){this.node=node;this.opts=opts;} on(){} isConnected(){return true;}
+  async connect(){attempts.push(this.node);if(this.node==='wss://mock-a'){clock.advance(this.opts.connectionTimeout);throw new Error('connect timed out');}}
+  async disconnect(){closed.push(this.node);}
+ };
+ const cl=await c.XRPL.get();assert.equal(cl.node,'wss://mock-b');assert.equal(c.now(),105000);assert.deepEqual(closed,['wss://mock-a']);
+ clock.advance(30000);c.XRPL._noteHealthy('wss://mock-a');c.XRPL._idx=0;c.TXPL._idx=0;
+ const tx=await c.TXPL.get();assert.equal(tx.node,'wss://mock-b');assert.deepEqual(attempts,['wss://mock-a','wss://mock-b','wss://mock-b']);assert.equal(c.XRPL._peekNext(),'wss://mock-b');
+ clock.advance(300000);assert.equal(c.XRPL._connectionOrder(0)[0],'wss://mock-a');
+});
+test('TX connection failure is logged and quarantined without affecting an existing READ client',async()=>{
+ const c=ctx(),clock=manualClock(c),closed=[],read={isConnected:()=>true};c.XRPL.client=read;c.XRPL._activeNode='wss://mock-b';
+ c.xrpl.Client=class {
+  constructor(node,opts){this.node=node;this.opts=opts;}on(){}isConnected(){return true;}
+  async connect(){if(this.node==='wss://mock-a'){clock.advance(this.opts.connectionTimeout);throw new Error('connect timed out');}}
+  async disconnect(){closed.push(this.node);throw new Error('socket already closed');}
+ };
+ assert.equal((await c.TXPL.get()).node,'wss://mock-b');await new Promise(setImmediate);
+ assert.equal(c.XRPL.client,read);assert.deepEqual(closed,['wss://mock-a']);assert(c.logs.some(x=>String(x[1]).includes('TX node DOWN [connect-fail]')));
+ assert(c.XRPL._connectDown['wss://mock-a']>c.now()+290000);
+});
+test('all cooled endpoints retain a recovery path, preferring reachable servers over failed handshakes',async()=>{
+ const c=ctx();manualClock(c);c.XRPL._down={'wss://mock-a':200000,'wss://mock-b':300000};c.XRPL._connectDown={'wss://mock-a':400000};
+ assert.deepEqual(Array.from(c.TXPL._order()),['wss://mock-b']);
+ c.XRPL._connectDown['wss://mock-b']=500000;
+ c.xrpl.Client=class{constructor(node){this.node=node;}on(){}isConnected(){return true;}async connect(){}};
+ assert.equal((await c.XRPL.get()).node,'wss://mock-a');assert.equal(c.XRPL._connectDown['wss://mock-a'],undefined);
+});
+test('history overload pauses retries for 60 then 120 seconds while foreground reads keep working',async()=>{
+ const c=ctx(),clock=manualClock(c);let history=0;const commands=[];
+ c.XRPL.get=async()=>{c.XRPL._activeNode='wss://mock-a';return {request:async q=>{commands.push(q.command);if(q.command==='account_tx'&&++history<=2)throw new Error('tooBusy');return {result:{}};}};};
+ const first=c.XRPL.req({command:'account_tx',account:'A'});const rejected=assert.rejects(first,/tooBusy/);
+ await new Promise(setImmediate);assert.equal(history,1);
+ await c.XRPL.req({command:'amm_info'},{foreground:true});await c.XRPL.req({command:'account_info',account:'wallet'});assert.equal(history,1);
+ clock.advance(59999);c.XRPL._pump();await new Promise(setImmediate);assert.equal(history,1);
+ clock.advance(1);c.XRPL._pump();await rejected;await new Promise(setImmediate);assert.equal(history,2);assert.equal(c.XRPL._historyPenalty,2);
+ const next=c.XRPL.req({command:'account_tx',account:'B'});
+ clock.advance(119999);c.XRPL._pump();await new Promise(setImmediate);assert.equal(history,2);
+ clock.advance(1);c.XRPL._pump();await next;assert.equal(history,3);assert.equal(c.XRPL._historyActive,0);
+ assert(commands.includes('amm_info'));assert(commands.includes('account_info'));
+});
+test('history recovery remains spaced and requires three successful reads before ramping up',async()=>{
+ const c=ctx(),clock=manualClock(c);let history=0;c.XRPL._historyPenalty=2;c.XRPL._historyNextAt=c.now();
+ c.XRPL.get=async()=>({request:async()=>{history++;return {result:{}};}});
+ await c.XRPL.req({command:'account_tx',account:'A'});
+ const next=c.XRPL.req({command:'account_tx',account:'B'});clock.advance(7999);c.XRPL._pump();await new Promise(setImmediate);assert.equal(history,1);
+ clock.advance(1);c.XRPL._pump();await next;assert.equal(c.XRPL._historyPenalty,2);
+ clock.advance(8000);await c.XRPL.req({command:'account_tx',account:'C'});assert.equal(c.XRPL._historyPenalty,1);assert.equal(history,3);
+});

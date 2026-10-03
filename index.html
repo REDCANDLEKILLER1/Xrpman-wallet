@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.122-history-load-shedding';
+const APP_VERSION = 'v2.6.123-adaptive-rpc-recovery';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3663,10 +3663,12 @@ const Diag = {
 const XRPL = {
   // READ lane only. Transaction autofill/sign/submit/confirmation lives on TXPL below.
   client: null, connecting: null, _idx: 0, _activeNode: null,
-  _down: {}, _failCount: {},
+  _down: {}, _failCount: {}, _connectDown: {}, _connectFails: {},
+  CONNECT_TIMEOUT_MS: 5000,
   COOLDOWN: 30000,
   MAX_READ_CONCURRENCY: 3,
   HISTORY_GAP_MS: 2000, _historyActive: 0, _historyNextAt: 0,
+  _historyPenalty: 0, _historyHealthy: 0,
   _active: 0, _queue: [], _qSeq: 0, _pumpTimer: null, _pumpAt: 0,
   _flights: new Map(), _cache: new Map(),
   _txCritical: 0, _txWaiters: [], _tradePreparing: 0,
@@ -3712,6 +3714,40 @@ const XRPL = {
   _key(r) { return String((r && r.command) || '?') + ':' + this._stable(r || {}); },
   _cacheMs(r) { return r && r.command === 'book_offers' ? 300 : 0; },
   _isCooled(node) { return !!(node && this._down[node] && now() < this._down[node]); },
+  _connectionOrder(idx) {
+    const nodes = CONFIG.rpcNodes, order = [];
+    for (let k = 0; k < nodes.length; k++) order.push(nodes[(idx + k) % nodes.length]);
+    // A failed handshake is different from a busy, reachable server. Keep it out of both
+    // lanes' normal rotation for minutes, even after the shorter request cooldown expires.
+    const reachable = order.filter(n => !(now() < (this._connectDown[n] || 0)));
+    const fresh = reachable.filter(n => !this._isCooled(n));
+    if (fresh.length) return fresh;
+    if (reachable.length) return reachable.sort((a, b) => (this._down[a] || 0) - (this._down[b] || 0));
+    // Preserve recovery if every endpoint failed; try the earliest eligible endpoint first.
+    return order.sort((a, b) => (this._connectDown[a] || 0) - (this._connectDown[b] || 0));
+  },
+  _connectFailed(node, e) {
+    const n = Math.min(3, (this._connectFails[node] || 0) + 1);
+    this._connectFails[node] = n;
+    const delay = Math.min(900000, 300000 * Math.pow(2, n - 1));
+    this._connectDown[node] = now() + delay;
+    this.noteNodeFailure(node, this._classify(e).kind);
+    return delay;
+  },
+  _connected(node) { delete this._connectDown[node]; delete this._connectFails[node]; },
+  _historyGap() { return this.HISTORY_GAP_MS * Math.pow(2, this._historyPenalty); },
+  _historyResult(ok) {
+    if (ok) {
+      if (this._historyPenalty && ++this._historyHealthy >= 3) {
+        this._historyPenalty--; this._historyHealthy = 0;
+      }
+      return;
+    }
+    this._historyPenalty = Math.min(4, this._historyPenalty + 1); this._historyHealthy = 0;
+    const delay = Math.min(300000, 60000 * Math.pow(2, this._historyPenalty - 1));
+    this._historyNextAt = Math.max(this._historyNextAt, now() + delay);
+    try { DBG.warn('History recovery pause ' + delay / 1000 + 's · quote/balance requests remain available'); } catch (_) {}
+  },
 
   isTxCritical() { return this._txCritical > 0; },
   backpressureActive() { return now() < this._backpressureUntil; },
@@ -3781,9 +3817,7 @@ const XRPL = {
   },
 
   _peekNext() {
-    const nodes = CONFIG.rpcNodes, o = [];
-    for (let k = 0; k < nodes.length; k++) o.push(nodes[(this._idx + k) % nodes.length]);
-    return o.find(n => !this._isCooled(n)) || o[0];
+    return this._connectionOrder(this._idx)[0];
   },
   _dropNow() {
     try { this.client && this.client.disconnect(); } catch (_) {}
@@ -3809,24 +3843,24 @@ const XRPL = {
     this.connecting = (async () => {
       let lastErr;
       const nodes = CONFIG.rpcNodes;
-      const order = []; for (let k = 0; k < nodes.length; k++) order.push(nodes[(this._idx + k) % nodes.length]);
-      const fresh = order.filter(n => !this._isCooled(n));
-      const tryList = fresh.length ? fresh : order;
+      const tryList = this._connectionOrder(this._idx);
       for (const node of tryList) {
+        let c;
         try {
           DBG.info('XRPL connecting:', node);
-          const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 20000 });
+          c = new xrpl.Client(node, { connectionTimeout: this.CONNECT_TIMEOUT_MS, timeout: 20000 });
           c.on('error', err => { try { DBG.warn('XRPL socket error (ignored):', (err && err.message) || err); } catch (_) {} });
           await c.connect();
+          this._connected(node);
           DBG.info('✓ XRPL connected:', node);
           this._idx = Math.max(0, nodes.indexOf(node));
           this.client = c; this._activeNode = node; this.connecting = null;
           return c;
         } catch (e) {
           lastErr = e;
-          const cl = this._classify(e);
-          this.noteNodeFailure(node, cl.kind);
-          DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · ' + ((e && e.message) || e));
+          try { if (c) Promise.resolve(c.disconnect()).catch(() => {}); } catch (_) {}
+          const delay = this._connectFailed(node, e);
+          DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · retry after ' + delay / 1000 + 's · ' + ((e && e.message) || e));
         }
       }
       this.connecting = null;
@@ -3883,12 +3917,13 @@ const XRPL = {
   async _runTask(task) {
     this._active++;
     const history = task.r.command === 'account_tx';
-    if (history) { this._historyActive++; this._historyNextAt = now() + this.HISTORY_GAP_MS; }
+    if (history) { this._historyActive++; this._historyNextAt = now() + this._historyGap(); }
     let requeued = false;
     try {
       const c = await this.get();
       const node = this._activeNode;
       const out = await c.request(task.r);
+      if (history) this._historyResult(true);
       const cm = this._cacheMs(task.r);
       if (cm) this._cache.set(task.key, { value: out, until: now() + cm });
       this._noteHealthy(node);
@@ -3898,6 +3933,7 @@ const XRPL = {
       if (!cl.health) {
         this._complete(task, e);
       } else {
+        if (history) this._historyResult(false);
         const node = this._activeNode;
         const cool = this.noteNodeFailure(node, cl.kind);
         if (cl.kind === 'transport' || cl.kind === 'timeout') this._transportStrikes++;
@@ -3967,10 +4003,7 @@ const TXPL = {
     this.client = null; this._activeNode = null; this._lastHealthyAt = 0;
   },
   _order() {
-    const nodes = CONFIG.rpcNodes, order = [];
-    for (let k = 0; k < nodes.length; k++) order.push(nodes[(this._idx + k) % nodes.length]);
-    const fresh = order.filter(n => !XRPL._isCooled(n));
-    return fresh.length ? fresh : order;
+    return XRPL._connectionOrder(this._idx);
   },
   async get() {
     if (this.client && this.client.isConnected()) return this.client;
@@ -3979,18 +4012,21 @@ const TXPL = {
     this.connecting = (async () => {
       let lastErr;
       for (const node of this._order()) {
+        let c;
         try {
-          const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 25000 });
+          c = new xrpl.Client(node, { connectionTimeout: XRPL.CONNECT_TIMEOUT_MS, timeout: 25000 });
           c.on('error', err => { try { DBG.warn('TX socket error:', (err && err.message) || err); } catch (_) {} });
           await c.connect();
+          XRPL._connected(node);
           this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node)); this.connecting = null;
           this._lastHealthyAt = 0;
           try { DBG.info('TX client connected ' + node); } catch (_) {}
           return c;
         } catch (e) {
           lastErr = e;
-          const cl = XRPL._classify(e);
-          XRPL.noteNodeFailure(node, cl.kind);
+          try { if (c) Promise.resolve(c.disconnect()).catch(() => {}); } catch (_) {}
+          const delay = XRPL._connectFailed(node, e);
+          try { DBG.warn('TX node DOWN [connect-fail] ' + node + ' · retry after ' + delay / 1000 + 's · ' + ((e && e.message) || e)); } catch (_) {}
         }
       }
       this.connecting = null;
