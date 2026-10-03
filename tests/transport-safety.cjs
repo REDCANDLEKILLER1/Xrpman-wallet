@@ -137,3 +137,78 @@ test('single-NFT controls cannot bypass an unresolved batch recovery hold',async
  const w=vm.runInContext('({'+source.slice(a,b)+'})',c);w.addr='rMock';w.walletType='local';
  const r=await w.signAndSubmit({TransactionType:'NFTokenBurn',NFTokenID:'NFT1'});assert.equal(r.unresolved,true);assert.equal(calls,0);
 });
+function swapContext() {
+ const c=ctx();c.setTimeout=setTimeout;c.clearTimeout=clearTimeout;
+ const elements={};c.$=id=>elements[id]||(elements[id]={value:'',textContent:'',innerHTML:'TRADE',style:{},classList:{add(){},remove(){},contains(){return false;},toggle(){}},querySelectorAll:()=>[]});
+ c.$('amtInput').value='1';c.elements=elements;c.window={};c.document.querySelectorAll=()=>[];
+ c.token={issuer:'rIssuer',currency:'TOK'};c.TK=()=>c.token;c.TKSYM=()=> 'TOK';c.curCode=x=>x;c.fmt=(n,d)=>Number(n).toFixed(d);c.tokPrec=String;c.xrpl.xrpToDrops=x=>String(Math.floor(Number(x)*1e6));
+ c.pool={xrp:1000,tok:100000,fee:0,_tkey:'rIssuer|TOK'};
+ c.Data={_poolFallback:()=>c.pool,getPool:async()=>c.pool,bookQuote:async()=>null};
+ c.Confirm={close(){},show:(title,lines,fn)=>{c.confirmAction=fn;}};
+ c.Wallet.refreshTrustline=async()=>true;c.Wallet.hasTrustline=()=>true;c.Wallet._tokBal=1000;
+ c.sent=[];c.Wallet.signAndSubmit=async tx=>{c.sent.push(tx);return {signed:true,code:'tesSUCCESS',txid:'HASH'};};
+ vm.runInContext(source.slice(source.indexOf('const Busy = {'),source.indexOf('// Escape, and a click'))+'\nglobalThis.Busy=Busy;',c);
+ vm.runInContext(source.slice(source.indexOf('const Swap = {'),source.indexOf('const AMM_FLAGS ='))+'\nglobalThis.Swap=Swap;',c);
+ return c;
+}
+test('foreground quote promotes an existing background AMM read during backpressure, with one shared request',async()=>{
+ const c=ctx();c.setTimeout=setTimeout;c.clearTimeout=clearTimeout;assert.equal(typeof c.XRPL._readDeadline,'function');
+ let calls=0;c.XRPL.get=async()=>({request:async()=>{calls++;return {result:{amm:{}}};}});c.XRPL._backpressureUntil=Date.now()+60000;
+ const query={command:'amm_info',asset:{currency:'TOK',issuer:'rIssuer'},asset2:{currency:'XRP'}};
+ const background=c.XRPL.req(query);await new Promise(setImmediate);assert.equal(calls,0);
+ const foreground=c.XRPL.req(query,{foreground:true,timeoutMs:500});await foreground;await background;assert.equal(calls,1);assert.equal(c.XRPL._active,0);
+ clearTimeout(c.XRPL._pumpTimer);
+});
+test('foreground deadline rejects a slow read without resuming the caller when its response finally arrives',async()=>{
+ const c=ctx();c.setTimeout=setTimeout;c.clearTimeout=clearTimeout;assert.equal(typeof c.XRPL._readDeadline,'function');let finish,continued=false;
+ c.XRPL.get=async()=>({request:()=>new Promise(r=>finish=r)});
+ await assert.rejects(c.XRPL.req({command:'amm_info'},{foreground:true,timeoutMs:15}).then(()=>{continued=true;}),/timed out/);
+ finish({result:{}});await new Promise(setImmediate);assert.equal(continued,false);assert.equal(c.XRPL._flights.size,0);
+});
+for(const mode of ['buy','sell']) test(`book quote ${mode} reads only its relevant side`,async()=>{
+ const c=swapContext(),queries=[];c.XRPL.req=async(q,opts)=>{queries.push({q,opts});return {result:{offers:mode==='buy'?[{TakerGets:{value:'200'},TakerPays:'2000000'}]:[{TakerGets:'2000000',TakerPays:{value:'200'}}]}};};
+ const data=methods(c,'  async bookQuote(mode, amt', '\n  async account(addr)');
+ const r=await data.bookQuote(mode,mode==='buy'?1:100,{foreground:true,timeoutMs:12000});
+ assert.equal(queries.length,1);assert.equal(queries[0].opts.foreground,true);assert.equal(queries[0].q.taker_gets.currency,mode==='buy'?'TOK':'XRP');assert.equal(r.out,mode==='buy'?100:1);assert.equal(r.filled,true);
+});
+test('estimate paints cached amount immediately and refreshes AMM and book concurrently',async()=>{
+ const c=swapContext();let finishPool,finishBook,poolCalls=0,bookCalls=0;
+ c.Data.getPool=()=>{poolCalls++;return new Promise(r=>finishPool=r);};c.Data.bookQuote=()=>{bookCalls++;return new Promise(r=>finishBook=r);};
+ const p=c.Swap.estimate();assert(Number(c.$('estOut').value)>99);assert.equal(c.Swap._lastEst,null);assert.deepEqual([poolCalls,bookCalls],[1,1]);
+ finishPool(c.pool);finishBook({out:105,impact:0,filled:true});const r=await p;assert.equal(r.out,105);assert.equal(c.Swap._lastEst.out,105);
+});
+test('late quote cannot overwrite a changed amount or token',async()=>{
+ const c=swapContext();let release;c.Data.getPool=()=>new Promise(r=>release=r);
+ const old=c.Swap.estimate();c.$('amtInput').value='2';c.Data.getPool=async()=>c.pool;const fresh=await c.Swap.estimate();
+ release(c.pool);assert.equal(await old,null);assert.equal(c.Swap._lastEst.amt,2);assert.equal(c.Swap._lastEst.out,fresh.out);
+ let releaseToken;c.Data.getPool=()=>new Promise(r=>releaseToken=r);const tokenQuote=c.Swap.estimate();c.token={issuer:'rOther',currency:'OTHER'};releaseToken(c.pool);assert.equal(await tokenQuote,null);
+});
+test('fresh trade quote refuses a stale pool fallback on transport failure',async()=>{
+ const c=swapContext();c.Data.getPool=async(force,opts)=>{assert.equal(force,true);assert.equal(opts.strict,true);throw new Error('overload');};
+ await assert.rejects(c.Swap.estimate({fresh:true}),/Quote unavailable/);assert.equal(c.Swap._lastEst,null);
+});
+for(const degen of [false,true]) test(`${degen?'DEGEN':'normal'} buy signs once with unchanged 0.009% cap and FOK+sell flags`,async()=>{
+ const c=swapContext();c.Swap.degen=degen;
+ // No background timers are needed in this flow; Busy still receives a cancellable timer.
+ c.setTimeout=(fn,ms)=>ms===4000?0:setTimeout(fn,ms);
+ await c.Swap.confirm();if(!degen){assert.equal(c.sent.length,0);await c.confirmAction();}
+ assert.equal(c.sent.length,1);const tx=c.sent[0];assert.equal(tx.TakerGets,'1000000');assert.equal(tx.Flags,262144|524288);
+ const expected=c.Swap._ammEstimate(c.pool,'buy',1).out*(1-0.009/100);assert.equal(Number(tx.TakerPays.value),expected);assert.equal(c.Swap._preparing,false);assert.equal(c.Swap._busy,false);assert.equal(c.Busy.isBusy('order'),false);
+});
+test('DEGEN preparation failure is visible, clears the spinner, and submits nothing',async()=>{
+ const c=swapContext();c.Swap.degen=true;c.Data.bookQuote=async()=>{throw new Error('Quote request timed out: book_offers');};
+ await c.Swap.confirm();assert.equal(c.sent.length,0);assert.equal(c.Swap._preparing,false);assert.equal(c.$('ckptExecBtn').disabled,false);assert(c.messages.some(m=>/Quote unavailable/.test(m[0])));
+});
+test('double tap during DEGEN quote preparation cannot produce two orders',async()=>{
+ const c=swapContext();c.Swap.degen=true;c.setTimeout=(fn,ms)=>ms===4000?0:setTimeout(fn,ms);let release;c.Wallet.refreshTrustline=()=>new Promise(r=>release=r);
+ const first=c.Swap.confirm();await c.Swap.confirm();assert.equal(c.sent.length,0);release(true);await first;assert.equal(c.sent.length,1);
+});
+test('changing wallet during quote preparation prevents signing',async()=>{
+ const c=swapContext();c.Swap.degen=true;let release;c.Wallet.refreshTrustline=()=>new Promise(r=>release=r);
+ const p=c.Swap.confirm();c.Wallet.addr='rOther';release(true);await p;assert.equal(c.sent.length,0);assert(c.messages.some(m=>/inputs changed/.test(m[0])));
+});
+test('queued local signing stops if wallet changes or locks during autofill, without a retry',async()=>{
+ const c=ctx();let attempts=0,signs=0,writes=0;c.LocalAdapter.wallet.sign=()=>{signs++;return {hash:'H',tx_blob:'B'};};
+ c.TXPL.exclusive=async(_,fn)=>{attempts++;const cl=client();cl.autofill=async tx=>{c.LocalAdapter.clear();return {...tx,Sequence:10,LastLedgerSequence:120};};cl.submitAndWait=async()=>{writes++;};return fn(cl);};
+ const r=await c.LocalAdapter.signAndSubmit({TransactionType:'AccountSet'},{noVerify:true});assert.equal(r.signed,false);assert.deepEqual([attempts,signs,writes],[1,0,0]);assert(c.messages.some(m=>/Wallet changed or locked/.test(m[0])));
+});

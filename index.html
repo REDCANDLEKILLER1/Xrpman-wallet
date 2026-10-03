@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.120-transaction-recovery-safety';
+const APP_VERSION = 'v2.6.121-foreground-quote-recovery';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3910,7 +3910,16 @@ const XRPL = {
     }
   },
 
-  req(r) {
+  _readDeadline(promise, r, ms) {
+    if (!(ms > 0)) return promise;
+    // Bound this caller's wait without cancelling another caller's shared read. A late response
+    // can warm the cache, but cannot resume a trade whose quote already timed out.
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Quote request timed out: ' + r.command)), ms);
+      promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
+    });
+  },
+  req(r, opts = {}) {
     if (!r || !r.command) return Promise.reject(new Error('XRPL request missing command'));
     const key = this._key(r);
     const cached = this._cache.get(key);
@@ -3918,18 +3927,22 @@ const XRPL = {
     if (cached) this._cache.delete(key);
     const existing = this._flights.get(key);
     if (existing) {
+      // A user quote may join an AMM read that background work queued during backpressure.
+      // Promote the existing task instead of making another connection/request.
+      const queued = this._queue.find(q => q.key === key);
+      if (queued && opts.foreground) { queued.priority = Math.min(queued.priority, 1); this._pump(); }
       this._diag('sf:' + r.command, 'READ single-flight hit ' + r.command, 4000);
-      return existing;
+      return this._readDeadline(existing, r, opts.timeoutMs);
     }
     let resolve, reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-    const task = { r, key, promise, resolve, reject, attempt: 0, priority: this._priority(r), seq: ++this._qSeq, notBefore: 0 };
+    const task = { r, key, promise, resolve, reject, attempt: 0, priority: opts.foreground ? Math.min(this._priority(r), 1) : this._priority(r), seq: ++this._qSeq, notBefore: 0 };
     this._flights.set(key, promise);
     this._queue.push(task);
     if (r.command === 'account_tx') this._diag('q:account_tx', 'READ governor queued account_tx', 5000);
     if (this.isTxCritical() && task.priority >= 0) this._diag('txdefer', 'background history deferred', 5000);
     this._pump();
-    return promise;
+    return this._readDeadline(promise, r, opts.timeoutMs);
   }
 };
 
@@ -4291,7 +4304,7 @@ const Data = {
     const alt = cur[0] === '$' ? cur.slice(1) : '$' + cur;
     return [cur, alt];
   },
-  async getPool(force) {
+  async getPool(force, opts = {}) {
     // Snapshot the token this probe is FOR, before any await. Identity = issuer (tokens are distinct issuers);
     // the currency may legitimately self-heal ($XMEME→XMEME), so we compare issuer, not the mutable currency.
     const iss = TK().issuer, curSnap = TK().currency, tkey = iss + '|' + curCode(curSnap);
@@ -4305,7 +4318,7 @@ const Data = {
     for (let vi = 0; vi < variants.length; vi++) {
       const raw = variants[vi];
       try {
-        const r = await XRPL.req({ command: 'amm_info', asset: { currency: curCode(raw), issuer: iss }, asset2: { currency: 'XRP' } });
+        const r = await XRPL.req({ command: 'amm_info', asset: { currency: curCode(raw), issuer: iss }, asset2: { currency: 'XRP' } }, opts);
         if (r && r.result && r.result.amm) { a = r.result.amm; usedRaw = raw; break; }
       } catch (e) {
         const code = (e && e.data && e.data.error) || '';
@@ -4316,8 +4329,9 @@ const Data = {
           // transport/timeout/overload or any other defined error must NOT self-heal onto a different token/pool
           // — that's what silently switched XMEME to a shallower pool. Log the exact error and keep our identity.
           const noPool = /actNotFound|entryNotFound|objectNotFound|ammNotFound|noSuchAmm|noPool/i.test(code);
-          if (!noPool) { selBlocked = true; break; }
+          if (!noPool) { if (opts.strict) throw e; selBlocked = true; break; }
         }
+        else if (opts.strict && XRPL._classify(e).health) throw e;
       }
     }
     if (selBlocked) {
@@ -4325,7 +4339,7 @@ const Data = {
       const fb = this._poolFallback(tkey); if (fb && active()) this.pool = this.pool || fb;   // transient failure (node down/timeout): serve last-known pool so LP + deposit/withdraw/vote still work
       return active() ? (this.pool || fb) : fb;
     }
-    if (!a) { DBG.warn('amm_info: no AMM pool for ' + curCode(curSnap) + ' — falling back to order book/cache'); const fb = this._poolFallback(tkey); if (active()) this.pool = this.pool || fb; return active() ? (this.pool || fb) : fb; }
+    if (!a) { DBG.warn('amm_info: no AMM pool for ' + curCode(curSnap) + ' — falling back to order book/cache'); if (opts.strict) return null; const fb = this._poolFallback(tkey); if (active()) this.pool = this.pool || fb; return active() ? (this.pool || fb) : fb; }
     const tokObj = typeof a.amount === 'object' ? a.amount : a.amount2;
     const tokAmt = Number(tokObj.value);
     const xrpRes = typeof a.amount === 'string' ? Number(a.amount) / 1e6 : Number(a.amount2) / 1e6;
@@ -4421,8 +4435,13 @@ const Data = {
     return { bids: bids.result.offers || [], asks: asks.result.offers || [] };
   },
 
-  async bookQuote(mode, amt) {
-    const { bids, asks } = await this.orderBook();
+  async bookQuote(mode, amt, opts = {}) {
+    // A quote needs only the side being traded; the full book display still fetches both sides.
+    const tok = { currency: curCode(TK().currency), issuer: TK().issuer };
+    const r = await XRPL.req({ command: 'book_offers',
+      taker_gets: mode === 'buy' ? tok : { currency: 'XRP' },
+      taker_pays: mode === 'buy' ? { currency: 'XRP' } : tok, limit: 60 }, opts);
+    const bids = r.result.offers || [], asks = bids;
     if (mode === 'buy') {
       let budget = amt, out = 0, spent = 0, best = null;
       for (const o of bids) {
@@ -7489,6 +7508,13 @@ const LocalAdapter = {
     let signedTx = null, preparedTx = null, firstLedger = 0;
     if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
     if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
+    const signer = this.wallet, account = this.addr;
+    const checkSession = () => {
+      if (Lock.locked || this.wallet !== signer || this.addr !== account || Wallet.addr !== account || Wallet.walletType !== 'local') {
+        const e = new Error('Wallet changed or locked — review and try again');
+        e.data = { error: 'walletSessionChanged' }; throw e;
+      }
+    };
     const tx = { ...txjson };
     if (!tx.Account) tx.Account = this.addr;
     if (tx.Account !== this.addr) { DBG.error('Local account mismatch — blocked'); toast('Transaction account ≠ loaded wallet — blocked', 'err', 4500); return { signed: false }; }
@@ -7497,12 +7523,14 @@ const LocalAdapter = {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         submitResult = await TXPL.exclusive('single-tx', async client => {
+          checkSession();
           const lr = await client.request({ command: 'ledger', ledger_index: 'validated' });
           firstLedger = Number(lr && lr.result && (lr.result.ledger_index || (lr.result.ledger && lr.result.ledger.ledger_index))) || 0;
           if (!(firstLedger > 0)) throw new Error('TX could not acquire a validated ledger before signing');
           DBG.info('TX autofill start');
           preparedTx = await client.autofill(tx);
           DBG.info('TX autofill complete');
+          checkSession();
           signedTx = this.wallet.sign(preparedTx);
           if (opts.onSigned) opts.onSigned({ hash: signedTx.hash, proof: { firstLedger, account: tx.Account, sequence: preparedTx.Sequence, ticketSequence: preparedTx.TicketSequence, lastLedgerSequence: preparedTx.LastLedgerSequence } });
           DBG.info('TX hash ' + signedTx.hash.slice(0, 10) + '…');
@@ -7567,7 +7595,7 @@ const LocalAdapter = {
       return { signed: false, txid: hash, unresolved: true, retrySafe: false, proof };
     }
 
-    if (!quiet) toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (lastErr && lastErr.message)), 'err', 5000);
+    toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => t(lastErr && lastErr.message)), 'err', 5000);
     return { signed: false, retrySafe: true };
   },
   // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
@@ -8201,10 +8229,12 @@ const Wallet = {
   // Authoritative, current-token trustline lookup (account_lines). Used right before a buy because
   // _hasTrust can be stale just after a token switch — which would skip the "set trustline" step and make
   // the buy dry-fail with tecPATH_DRY (mis-read as slippage). Updates the cached flags + buttons.
-  async refreshTrustline() {
+  async refreshTrustline(opts = {}) {
     if (!this.addr) return false;
     try {
-      const r = await XRPL.req({ command: 'account_lines', account: this.addr, ledger_index: 'validated', limit: 400 });
+      const account = this.addr, issuer = TK().issuer, currency = curCode(TK().currency);
+      const r = await XRPL.req({ command: 'account_lines', account, ledger_index: 'validated', limit: 400 }, opts);
+      if (this.addr !== account || TK().issuer !== issuer || curCode(TK().currency) !== currency) throw new Error('Trade inputs changed — review and tap Trade again');
       const codeC = curCode(TK().currency);
       const tl = ((r && r.result && r.result.lines) || []).find(l => l.currency === codeC && l.account === TK().issuer);
       this._hasTrust = !!tl;
@@ -8218,7 +8248,7 @@ const Wallet = {
       if (/actNotFound|Account not found/i.test((e && e.message) || '')) {
         this._hasTrust = false; this._trustNoRipple = null; this._tokBal = 0; this._tokBalRaw = '0';
         try { this._applyTrustlineUI(); } catch {}
-      } else { try { DBG.warn('refreshTrustline: ' + (e && e.message)); } catch {} }
+      } else { if (opts.strict) throw e; try { DBG.warn('refreshTrustline: ' + (e && e.message)); } catch {} }
     }
     return this._hasTrust;
   },
@@ -9586,6 +9616,7 @@ const Swap = {
   //   are external and still appear; this mainly turbo-charges self-custody seed wallets.)
   toggleDegen() {
     this.degen = !this.degen; try { lsSet('degen', this.degen); } catch {}
+    try { DBG.info('DEGEN ' + (this.degen ? 'ON' : 'OFF')); } catch {}
     this._syncDegenUI();
     toast(this.degen ? I18N.t('⚡ DEGEN ON — instant orders, no confirms') : I18N.t('Degen off — confirmations back on'), this.degen ? 'ok' : 'work', 2800);
   },
@@ -9628,28 +9659,33 @@ const Swap = {
   _fmtSlip(s) { return fmt(s, s < 0.1 ? 3 : s < 1 ? 2 : 1) + '%'; },
   // Outer driver: run the 0→cap ladder; if it can't fill, ask the user, then maybe retry / go higher.
   async _runMarket(ctx) {
-    const { mode, sym, build, anchor } = ctx;
+    const { mode, sym, build, anchor, valid } = ctx;
     let cap = ctx.cap;
     try { Confirm.close(); } catch {}        // dismiss the sheet so the app stays responsive while it tries
     this._busy = true;
     this._mktAttempts = 0;                    // hard ceiling on on-ledger tries per order (fees + sanity)
     try {
       while (true) {
-        const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build, anchor });
+        const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build, anchor, valid });
         if (outcome.done) return;                               // filled, rejected, or a non-slippage error
         const choice = await this._askEscalate(cap, mode, sym, outcome.drift);  // too tight, or the price ran away
         if (choice === 'cancel') { toast('Order cancelled — nothing was sent', 'work', 3000); return; }
         if (choice === 'higher') cap = this._bumpCap(cap);
         // You just made a fresh decision, so re-anchor the cap to the CURRENT price — otherwise the quote
         // from before the first try makes every later attempt impossible on a market that has simply moved.
-        try { await Data.getPool(true); await this.estimate(); if (this._lastEst && anchor) anchor.out = this._lastEst.out; } catch {}
+        const refreshed = await this.estimate({ fresh: true });
+        if (!refreshed || (valid && !valid())) throw new Error('Trade inputs changed — review and tap Trade again');
+        if (anchor) anchor.out = refreshed.out;
         // 'retry' keeps the same cap; both loop again against a fresh pool
       }
+    } catch (e) {
+      DBG.warn('Market order stopped: ' + ((e && e.message) || e));
+      toast(t((e && e.message) || 'Quote unavailable — tap Trade to retry'), 'work', 6000);
     } finally { this._busy = false; }
   },
   // Walk the rungs low→high, re-pricing on a fresh pool each time. Returns { done } — done=false only when
   // every rung was rejected for being too tight, so the caller can ask the user what to do next.
-  async _tryLadder(rungs, { mode, sym, build, anchor }) {
+  async _tryLadder(rungs, { mode, sym, build, anchor, valid }) {
     const f = (s) => this._fmtSlip(s);
     for (let i = 0; i < rungs.length; i++) {
       const slip = rungs[i];
@@ -9657,9 +9693,9 @@ const Swap = {
         toast(I18N.t('Couldn’t fill {sym} after several tries — the on-chain liquidity reachable for this size is short of your order. Try a smaller amount, or place a Limit order.').replace('{sym}', () => sym), 'err', 8000);
         return { done: true };
       }
-      try { await Data.getPool(true); } catch {}
-      await this.estimate();
-      const est = this._lastEst;
+      if (valid && !valid()) throw new Error('Trade inputs changed — review and tap Trade again');
+      const est = await this.estimate({ fresh: true });
+      if (valid && !valid()) throw new Error('Trade inputs changed — review and tap Trade again');
       if (!est) { toast('No liquidity right now — try again in a moment', 'err'); return { done: true }; }
       // Every rung is the SAME cap (see _slipLadder), so there is no "nudging up" message to show — the
       // only thing that changes between tries is the freshness of the quote.
@@ -9928,8 +9964,20 @@ const Swap = {
   },
   _afterSolve() { this.estimate(); },
 
-  async estimate() {
+  _ammEstimate(pool, mode, amt) {
+    if (!pool) return null;
+    const fee = pool.fee / 100000, X = pool.xrp, Y = pool.tok, spot = X / Y;
+    const input = amt * (1 - fee);
+    const out = mode === 'buy' ? (Y * input) / (X + input) : (X * input) / (Y + input);
+    const impact = mode === 'buy' ? (amt / out / spot - 1) * 100 : (1 - out / amt / spot) * 100;
+    return out > 0 && isFinite(out) ? { out, impact, fee, route: 'AMM (fee ' + (fee * 100).toFixed(3) + '%)', filled: true } : null;
+  },
+  async estimate(opts = {}) {
     const amt = Number($('amtInput').value);
+    const mode = this.mode, type = this.otype, tokenKey = TK().issuer + '|' + curCode(TK().currency);
+    const generation = this._quoteGen = (this._quoteGen || 0) + 1;
+    const current = () => this.mode === mode && this.otype === type && Number($('amtInput').value) === amt && TK().issuer + '|' + curCode(TK().currency) === tokenKey;
+    const paint = () => generation === this._quoteGen && current();
     const clear = () => { this._setOut(''); ['estImpact', 'estMin'].forEach(id => $(id).textContent = '—'); const _r = $('ckptImpactRow'); if (_r) _r.style.display = 'none'; };
     if (!amt || amt <= 0) { clear(); $('estRoute').textContent = '—'; this._lastEst = null; return; }
     // limit order: deterministic from the price you set (no pool/impact)
@@ -9942,36 +9990,49 @@ const Swap = {
       { const _r = $('ckptImpactRow'); if (_r) _r.style.display = 'none'; }
       $('estRoute').textContent = 'Limit @ ' + fmt(px, 8) + ' XRP';
       this._lastEst = { amt, out, impact: 0, fee: 0, route: 'Limit order', px };
-      return;
+      return this._lastEst;
     }
-    const pool = await Data.getPool();
+    // Paint the known pool immediately while refreshing both venues. This number is display-only;
+    // execution awaits a fresh, bounded quote below and never signs against this cached preview.
+    const preview = this._ammEstimate(Data._poolFallback(tokenKey), mode, amt);
+    if (preview && paint()) {
+      this._setOut(fmt(preview.out, mode === 'buy' ? 4 : 6));
+      $('estRoute').textContent = t('Updating quote…');
+      $('estMin').textContent = '—'; $('estImpact').textContent = '—';
+      this._lastEst = null;
+    }
+    const readOpts = { foreground: true, timeoutMs: 12000, strict: !!opts.fresh };
+    const started = now();
+    const [poolResult, bookResult] = await Promise.allSettled([
+      Data.getPool(!!opts.fresh, readOpts), Data.bookQuote(mode, amt, readOpts)
+    ]);
+    if (!current()) { try { DBG.info('Quote discarded: trade inputs changed'); } catch {} return null; }
+    // Never replace an executable quote with a stale fallback after a failed fresh read.
+    if (opts.fresh && (poolResult.status === 'rejected' || bookResult.status === 'rejected')) {
+      if (paint()) { this._lastEst = null; $('estRoute').textContent = t('Quote unavailable — tap Trade to retry'); }
+      throw new Error('Quote unavailable — tap Trade to retry');
+    }
+    const pool = poolResult.status === 'fulfilled' ? poolResult.value : null;
     let out, impact, route, fee = 0;
-    let ammQuote = null, bookQuote = null;
+    let ammQuote = this._ammEstimate(pool, mode, amt), bookQuote = null;
 
     // Quote BOTH executable XRPL venues. Previously any AMM caused us to ignore a much better
     // order book. That can under-size Amount badly (e.g. a 100 XRP buy targeting only ~45 XRP
     // worth of tokens), after which the ledger correctly stops as soon as that too-small target
     // is delivered. Among routes that can cover the full YOU PAY amount, use the one that returns
     // the most output; FOK+tfSell below is still the final on-ledger price/spend guard.
-    if (pool) {
-      const ammFee = pool.fee / 100000;
-      const X = pool.xrp, Y = pool.tok, spot = X / Y;
-      let ammOut, ammImpact;
-      if (this.mode === 'buy') { const dx = amt * (1 - ammFee); ammOut = (Y * dx) / (X + dx); ammImpact = (amt / ammOut / spot - 1) * 100; }
-      else { const dy = amt * (1 - ammFee); ammOut = (X * dy) / (Y + dy); ammImpact = (1 - ammOut / amt / spot) * 100; }
-      if (ammOut > 0 && isFinite(ammOut)) ammQuote = { out: ammOut, impact: ammImpact, fee: ammFee, route: 'AMM (fee ' + (ammFee * 100).toFixed(3) + '%)', filled: true };
-    }
-    try {
-      const q = await Data.bookQuote(this.mode, amt);
-      if (q && q.out > 0 && isFinite(q.out)) bookQuote = { out: q.out, impact: q.impact, fee: 0, route: 'Order Book' + (q.filled ? '' : ' · partial fill'), filled: !!q.filled };
-    } catch (e) { try { DBG.warn('order-book quote failed:', e.message || e); } catch {} }
+    const q = bookResult.status === 'fulfilled' ? bookResult.value : null;
+    if (q && q.out > 0 && isFinite(q.out)) bookQuote = { out: q.out, impact: q.impact, fee: 0, route: 'Order Book' + (q.filled ? '' : ' · partial fill'), filled: !!q.filled };
 
     const fullQuotes = [ammQuote, bookQuote].filter(q => q && q.filled);
     const chosen = fullQuotes.length
       ? fullQuotes.reduce((best, q) => (!best || q.out > best.out) ? q : best, null)
       : (bookQuote || ammQuote);
-    if (!chosen) { clear(); $('estRoute').textContent = 'No liquidity'; this._lastEst = null; return; }
+    if (!chosen) { if (paint()) { clear(); $('estRoute').textContent = 'No liquidity'; this._lastEst = null; } return null; }
     out = chosen.out; impact = chosen.impact; fee = chosen.fee; route = chosen.route;
+    const result = { amt, out, impact, fee, route, mode, tokenKey };
+    if (opts.fresh) { try { DBG.info('Trade quote ready ' + mode + ' in ' + (now() - started) + 'ms'); } catch {} }
+    if (!paint()) return result;
     this._lastImpact = impact;            // feeds Auto slippage
     const slipF = this.effSlip() / 100;
     if (this.mode === 'buy') {
@@ -9985,8 +10046,9 @@ const Swap = {
     $('estImpact').className = (Math.abs(impact) > 5 ? 'down' : 'up');
     { const _r = $('ckptImpactRow'); if (_r) _r.style.display = ''; }
     $('estRoute').textContent = route;
-    this._lastEst = { amt, out, impact, fee, route };
+    this._lastEst = result;
     this._syncSlipUI();
+    return result;
   },
   // ── Resume-after-trustline: a Xaman buy of a new token is two approvals (trustline, then buy). The buy
   //    step is an in-memory continuation that a Xaman app-switch / return_url "Next" reload can wipe out —
@@ -10037,22 +10099,39 @@ const Swap = {
     } catch (e) { this._resumingBuy = false; }
   },
   async confirm() {
+    if (this._preparing || this._busy) { toast('An order is already going through — hang tight…', 'work'); return; }
+    this._preparing = true;
+    try {
+      DBG.info('Trade preparation start · ' + this.mode + ' · DEGEN=' + !!this.degen);
+      return await Busy.run('quote', $('ckptExecBtn'), t('Quoting…'), () => this._confirm());
+    } catch (e) {
+      DBG.warn('Trade preparation stopped: ' + ((e && e.message) || e));
+      const message = (e && e.message) || '';
+      toast(t(!message || /Quote request timed out/.test(message) ? 'Quote unavailable — tap Trade to retry' : message), 'work', 6000);
+    } finally { this._preparing = false; }
+  },
+  async _confirm() {
     if (this._busy) { toast('An order is already going through — hang tight…', 'work'); return; }
     if (Lock.locked) { toast('Unlock the app first', 'work'); return; }
     if (!Wallet.addr) { toast('Connect wallet first', 'work'); App.go('wallet'); return; }
     const amt = Number($('amtInput').value);
     if (!amt || amt <= 0) { toast('Enter an amount', 'work'); return; }
+    const mode = this.mode, orderType = this.otype, account = Wallet.addr, walletType = Wallet.walletType;
+    const tokenKey = TK().issuer + '|' + curCode(TK().currency);
+    const valid = () => this.mode === mode && this.otype === orderType && Number($('amtInput').value) === amt && Wallet.addr === account && Wallet.walletType === walletType && TK().issuer + '|' + curCode(TK().currency) === tokenKey;
 
     // _hasTrust can be stale right after a token switch — confirm THIS token's trustline from the ledger
     // before deciding, so we never skip the "set trustline" step (which makes a buy dry-fail / loop).
-    if (Wallet.addr && this.mode === 'buy') { try { await Wallet.refreshTrustline(); } catch {} }
+    if (Wallet.addr && mode === 'buy') await Wallet.refreshTrustline({ foreground: true, timeoutMs: 12000, strict: true });
+    if (!valid()) throw new Error('Trade inputs changed — review and tap Trade again');
     if (this.mode === 'buy' && !Wallet.hasTrustline()) {
       if (Wallet.walletType === 'watch') { toast('Watch-only wallet can’t sign — connect Xaman or load a seed', 'work'); App.go('wallet'); return; }
       if (this.degen) {
         // Degen: no confirm — set the trustline (spinner on TRADE), then run the buy straight through.
         const ok = await Busy.run('order', $('ckptExecBtn'), '', async () => await Wallet.submitTrustline());
         if (!ok) { toast('Trustline not set — try again', 'err', 2200); return; }
-        this._autoProceed = true; return this.confirm();
+        if (!valid()) throw new Error('Trade inputs changed — review and tap Trade again');
+        this._autoProceed = true; return this._confirm();
       }
       if (Wallet.walletType === 'local') {
         // Seed wallet signs instantly in-memory → ONE confirm sets the trustline and then places the buy
@@ -10092,9 +10171,9 @@ const Swap = {
     // Refresh the pool snapshot right before sizing the order, so a stale price (e.g. after the
     // trustline step or a slow confirm) can't push the real fill past your slippage and dry the
     // path (tecPATH_DRY).
-    try { if (this.otype !== 'limit') await Data.getPool(true); } catch {}
-    await this.estimate();
-    const est = this._lastEst; if (!est) { toast('No estimate available (no liquidity for this token)', 'err'); return; }
+    const est = await this.estimate({ fresh: true });
+    if (!valid()) throw new Error('Trade inputs changed — review and tap Trade again');
+    if (!est) { toast('No estimate available (no liquidity for this token)', 'err'); return; }
     const code = curCode(TK().currency), iss = TK().issuer;
     const effSlip = this.effSlip(), sym = TKSYM(), slipF = effSlip / 100;
     let tx, lines;
@@ -10134,7 +10213,7 @@ const Swap = {
         // anchored slippage price or better, otherwise move nothing. This prevents a 100 XRP
         // market buy from succeeding after spending only a fraction because Amount was under-sized.
         const FOK_SELL = 262144 | 524288; // MARKET_SPEND_EXACT_V1
-        if (this.mode === 'buy') {
+        if (mode === 'buy') {
           return {
             TransactionType: 'OfferCreate', Account: Wallet.addr,
             TakerGets: xrpl.xrpToDrops(String(Math.floor(amt * 1e6) / 1e6)),
@@ -10165,17 +10244,18 @@ const Swap = {
       if (this._autoProceed || this.degen) {
         // Fast path (seed auto-continue, or Degen): no confirm sheet — just a spinner on the TRADE button.
         this._autoProceed = false;
-        await Busy.run('order', $('ckptExecBtn'), this.mode === 'buy' ? t('Buying') : t('Selling'), async () => { await this._runMarket({ cap, mode: this.mode, sym, build, anchor }); });
+        await Busy.run('order', $('ckptExecBtn'), mode === 'buy' ? t('Buying') : t('Selling'), async () => { await this._runMarket({ cap, mode, sym, build, anchor, valid }); });
         return;
       }
       // After you confirm: spinner + disable on the TRADE button (Busy key swallows any double-tap) until it resolves.
       Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
-        await Busy.run('order', $('ckptExecBtn'), this.mode === 'buy' ? t('Buying') : t('Selling'), async () => { await this._runMarket({ cap, mode: this.mode, sym, build, anchor }); });
+        await Busy.run('order', $('ckptExecBtn'), mode === 'buy' ? t('Buying') : t('Selling'), async () => { await this._runMarket({ cap, mode, sym, build, anchor, valid }); });
       });
       return;
     }
     try { window.xrpmanReact && window.xrpmanReact(this.mode); } catch {}
     Confirm.show(this.mode === 'buy' ? 'Confirm Buy' : 'Confirm Sell', lines, async () => {
+      if (!valid()) throw new Error('Trade inputs changed — review and tap Trade again');
       await Busy.run('order', $('ckptExecBtn'), t('Placing…'), async () => {
         const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid(this.mode), label: (this.mode === 'buy' ? 'Buy' : 'Sell') + ' ' + TKSYM() });
         if (res.signed) {
@@ -12026,6 +12106,10 @@ Object.assign(I18N.dict.ja, {"unresolved — check Transactions; replacements bl
 Object.assign(I18N.dict.fr, {"previous writes confirmed — review Transactions": "écritures précédentes confirmées — consultez Transactions", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "La création des Tickets reste non résolue. Aucune annulation de secours n’a été envoyée. Vérifiez Transactions et Tickets inutilisés avant de réessayer.", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "Annulation en pause — certains résultats restent non résolus. Consultez Transactions avant de réessayer.", "Previous NFT write reconciled. Review Transactions before starting another action.": "L’écriture NFT précédente a été vérifiée. Consultez Transactions avant toute autre action.", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "L’écriture NFT précédente reste non résolue. Remplacement bloqué ; consultez Transactions."});
 Object.assign(I18N.dict.es, {"previous writes confirmed — review Transactions": "operaciones anteriores confirmadas — revisa Transacciones", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "La creación de Tickets sigue sin resolverse. No se enviaron cancelaciones alternativas. Revisa Transacciones y Tickets sin usar antes de reintentar.", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "Cancelación en pausa — algunos resultados siguen sin resolverse. Revisa Transacciones antes de reintentar.", "Previous NFT write reconciled. Review Transactions before starting another action.": "La operación NFT anterior se ha conciliado. Revisa Transacciones antes de iniciar otra acción.", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "La operación NFT anterior sigue sin resolverse. Reemplazo bloqueado; revisa Transacciones."});
 Object.assign(I18N.dict.ja, {"previous writes confirmed — review Transactions": "以前の書き込みを確認済み — 取引履歴を確認してください", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "Ticketの作成結果は未確定です。代替のキャンセルは送信していません。再試行前に取引履歴と未使用Ticketsを確認してください。", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "キャンセルを一時停止しました。一部の取引結果が未確定です。再試行前に取引履歴を確認してください。", "Previous NFT write reconciled. Review Transactions before starting another action.": "以前のNFT書き込み結果を確認しました。別の操作を始める前に取引履歴を確認してください。", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "以前のNFT書き込みは未確定です。再送信はブロック中です。取引履歴を確認してください。"});
+
+Object.assign(I18N.dict.fr, {"Updating quote…": "Actualisation de l’estimation…", "Quoting…": "Estimation…", "Quote unavailable — tap Trade to retry": "Estimation indisponible — appuyez sur Trader pour réessayer", "Trade inputs changed — review and tap Trade again": "Les détails ont changé — vérifiez puis appuyez à nouveau sur Trader", "Wallet changed or locked — review and try again": "Portefeuille modifié ou verrouillé — vérifiez puis réessayez"});
+Object.assign(I18N.dict.es, {"Updating quote…": "Actualizando estimación…", "Quoting…": "Calculando…", "Quote unavailable — tap Trade to retry": "Estimación no disponible — pulsa Operar para reintentar", "Trade inputs changed — review and tap Trade again": "Los datos cambiaron — revísalos y vuelve a pulsar Operar", "Wallet changed or locked — review and try again": "La cartera cambió o se bloqueó — revisa y vuelve a intentar"});
+Object.assign(I18N.dict.ja, {"Updating quote…": "見積もりを更新中…", "Quoting…": "見積もり中…", "Quote unavailable — tap Trade to retry": "見積もりを取得できません。「取引」を押して再試行してください", "Trade inputs changed — review and tap Trade again": "取引内容が変更されました。確認して再度「取引」を押してください", "Wallet changed or locked — review and try again": "ウォレットが変更またはロックされました。確認して再試行してください"});
 
 const NFT = {
   // Raced against each other in _raceFetch — first OK response wins, losers are aborted. Keep them on
