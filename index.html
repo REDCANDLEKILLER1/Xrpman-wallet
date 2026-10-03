@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.121-foreground-quote-recovery';
+const APP_VERSION = 'v2.6.122-history-load-shedding';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3666,9 +3666,10 @@ const XRPL = {
   _down: {}, _failCount: {},
   COOLDOWN: 30000,
   MAX_READ_CONCURRENCY: 3,
+  HISTORY_GAP_MS: 2000, _historyActive: 0, _historyNextAt: 0,
   _active: 0, _queue: [], _qSeq: 0, _pumpTimer: null, _pumpAt: 0,
   _flights: new Map(), _cache: new Map(),
-  _txCritical: 0, _txWaiters: [],
+  _txCritical: 0, _txWaiters: [], _tradePreparing: 0,
   _backpressureUntil: 0, _recoveryLimit: 3, _healthyStreak: 0, _recoveryAnnounced: false,
   _rotatePending: false, _transportStrikes: 0, _diagAt: {},
 
@@ -3714,7 +3715,9 @@ const XRPL = {
 
   isTxCritical() { return this._txCritical > 0; },
   backpressureActive() { return now() < this._backpressureUntil; },
-  shouldDeferBackground() { return this.isTxCritical() || this.backpressureActive(); },
+  shouldDeferBackground() { return this.isTxCritical() || this._tradePreparing > 0 || this.backpressureActive(); },
+  beginTradePreparation() { this._tradePreparing++; },
+  endTradePreparation() { this._tradePreparing = Math.max(0, this._tradePreparing - 1); this._pump(); },
   enterTxCritical(label) {
     this._txCritical++;
     if (this._txCritical === 1) {
@@ -3861,7 +3864,12 @@ const XRPL = {
       const q = this._queue[i];
       if (q.notBefore > t) { wakeAt = Math.min(wakeAt, q.notBefore); continue; }
       if (this.isTxCritical()) continue;
+      if (this._tradePreparing > 0 && q.r.command === 'account_tx') continue;
       if (bp && q.priority >= 2) { wakeAt = Math.min(wakeAt, this._backpressureUntil); continue; }
+      if (q.r.command === 'account_tx') {
+        if (this._historyActive) continue;
+        if (t < this._historyNextAt) { wakeAt = Math.min(wakeAt, this._historyNextAt); continue; }
+      }
       pick = i; break;
     }
     if (pick < 0) {
@@ -3874,6 +3882,8 @@ const XRPL = {
   },
   async _runTask(task) {
     this._active++;
+    const history = task.r.command === 'account_tx';
+    if (history) { this._historyActive++; this._historyNextAt = now() + this.HISTORY_GAP_MS; }
     let requeued = false;
     try {
       const c = await this.get();
@@ -3904,6 +3914,7 @@ const XRPL = {
         }
       }
     } finally {
+      if (history) this._historyActive = Math.max(0, this._historyActive - 1);
       this._active = Math.max(0, this._active - 1);
       this._maybeRotate();
       if (requeued || this._queue.length) this._pump();
@@ -3949,7 +3960,7 @@ const XRPL = {
 // Dedicated transaction lane. READ failover never owns or disconnects this client.
 const TXPL = {
   client: null, connecting: null, _idx: 0, _activeNode: null,
-  _tail: Promise.resolve(), _lastHealthyAt: 0,
+  _tail: Promise.resolve(), _lastHealthyAt: 0, _warming: null,
 
   _dropNow() {
     try { this.client && this.client.disconnect(); } catch (_) {}
@@ -4029,6 +4040,19 @@ const TXPL = {
       const c = await this._readyClient();
       return fn(c);
     });
+  },
+  warm() {
+    // Only connect and read ledger_current. Stay inside the TX queue so this cannot interrupt
+    // another transaction, and never autofill, sign, or submit during quote preparation.
+    if (this._warming) return this._warming;
+    const started = now();
+    const p = this.exclusive('warmup', async () => {
+      DBG.info('TX connection ready during quote preparation in ' + (now() - started) + 'ms');
+      return true;
+    }).catch(e => { DBG.warn('TX warmup unavailable: ' + ((e && e.message) || e)); return false; });
+    this._warming = p;
+    p.finally(() => { if (this._warming === p) this._warming = null; });
+    return p;
   },
   request(r, opts = {}) {
     const attempts = Math.max(1, Number(opts.attempts || 2));
@@ -6489,7 +6513,12 @@ const Cockpit = {
       if (lbl) lbl.textContent = fmt(f.bullPct, 0) + '% ' + t('BULL') + ' · ' + fmt(f.bearPct, 0) + '% ' + t('BEAR');
       this._set('flowSide', t(f.bullPct >= 50 ? 'BULLISH' : 'BEARISH'));
     }
-    if (!this._tradesTs || now() - this._tradesTs > 30000) { this._tradesTs = now(); Data.accountTrades(TK().issuer, 120).then(t => { this._lastTrades = t; }).catch(() => {}); }
+    if ((!this._tradesTs || now() - this._tradesTs > 30000) && !this._flowReading && !XRPL.shouldDeferBackground()) {
+      const issuer = TK().issuer, currency = curCode(TK().currency);
+      this._tradesTs = now(); this._flowReading = true;
+      Data.accountTrades(issuer, 120).then(t => { if (TK().issuer === issuer && curCode(TK().currency) === currency) this._lastTrades = t; })
+        .catch(() => {}).finally(() => { this._flowReading = false; });
+    }
   },
   _clearCanvas(c) { const x = c.getContext('2d'); if (x) x.clearRect(0, 0, c.width, c.height); },
   _spark(c, arr, color, bars, upFlags, min, max) {
@@ -6599,6 +6628,7 @@ const Tape = {
   rows: [], _seen: null, _accts: [], _acct: null, _key: null, _code: null, _seq: 0,
   _live: false, _started: false, _run: 0, _client: null, _handler: null, _ledgerH: null,
   _tick: null, _poll: null, _lastLedger: 0, _paintT: null, _alerted: null,
+  _seeding: null, _subscribing: null, _seedNeeded: false, _lastSeedAt: 0,
 
   _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
   _tokKey() { try { return TK().issuer + '|' + curCode(TK().currency); } catch { return null; } },
@@ -6613,6 +6643,7 @@ const Tape = {
     this.stop();
     const run = ++this._run;
     this._key = key; this._code = curCode(TK().currency); this._started = true;
+    this._seedNeeded = true; this._lastSeedAt = 0;
     this.rows = []; this._seen = new Set(); this._alerted = new Set();
     this._paint();
     this._accts = [TK().issuer];
@@ -6640,22 +6671,32 @@ const Tape = {
   },
 
   async _seed() {
+    if (!this._started) return;
+    if (XRPL.shouldDeferBackground()) { this._seedNeeded = true; return; }
+    const run = this._run, key = this._key, code = this._code, poolAccount = this._acct;
+    if (this._seeding === run || (this._lastSeedAt && now() - this._lastSeedAt < this.POLL_MS)) return;
     const acct = this._acct || this._accts[0]; if (!acct) return;
+    this._seeding = run; this._lastSeedAt = now();
     try {
       const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 });
-      const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: this._acct, code: this._code });
+      if (!this._started || this._run !== run || this._key !== key) return;
+      const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: poolAccount, code });
       list.forEach(t => this._push(t, true));
+      this._seedNeeded = false;
       DBG.info('tape: seeded ' + this.rows.length + ' recent trade(s) for ' + TKSYM());
-    } catch (e) { DBG.warn('tape: seed failed — ' + ((e && e.message) || e)); }
-    this._paint();
+    } catch (e) { if (this._run === run) this._seedNeeded = true; DBG.warn('tape: seed failed — ' + ((e && e.message) || e)); }
+    finally { if (this._seeding === run) this._seeding = null; }
+    if (this._started && this._run === run) this._paint();
   },
 
   async _subscribe() {
-    const key = this._key;
+    const key = this._key, run = this._run;
+    if (this._subscribing === run) return;
     if (XRPL.shouldDeferBackground()) { this._live = false; this._startPoll(); return; }
+    this._subscribing = run;
     try {
       const c = await XRPL.get();
-      if (this._key !== key || !this._started) return;
+      if (this._key !== key || this._run !== run || !this._started) return;
       if (this._client) { try { this._client.off('transaction', this._handler); this._client.off('ledgerClosed', this._ledgerH); } catch (e) {} }
       this._handler = m => { try { this._onTx(m); } catch (e) {} };
       this._ledgerH = () => { this._lastLedger = now(); if (!this._live) { this._live = true; this._paint(); } };
@@ -6663,23 +6704,26 @@ const Tape = {
       c.on('ledgerClosed', this._ledgerH);
       this._client = c;
       await c.request({ command: 'subscribe', accounts: this._accts.slice(), streams: ['ledger'] });
-      if (this._key !== key || !this._started) return;
+      if (this._key !== key || this._run !== run || !this._started) return;
       this._lastLedger = now(); this._live = true;
       if (this._poll) { clearInterval(this._poll); this._poll = null; }
       DBG.info('tape: live on ' + this._accts.length + ' account(s) for ' + TKSYM());
     } catch (e) {
-      this._live = false;
-      DBG.warn('tape: subscribe failed (' + ((e && e.message) || e) + ') — falling back to polling');
-      this._startPoll();
-    }
+      if (this._run === run && this._started) {
+        this._live = false;
+        DBG.warn('tape: subscribe failed (' + ((e && e.message) || e) + ') — falling back to polling');
+        this._startPoll();
+      }
+    } finally { if (this._subscribing === run) this._subscribing = null; }
     this._paint();
   },
   _startPoll() {
     if (this._poll || !this._started) return;
-    this._poll = setInterval(() => { if (this._started) this._seed(); }, this.POLL_MS);
+    this._poll = setInterval(() => { if (this._started && !this._live && !XRPL.shouldDeferBackground()) this._seed(); }, this.POLL_MS);
   },
   _onTick() {
     if (!this._started) return;
+    if (this._seedNeeded && !XRPL.shouldDeferBackground()) this._seed();
     const c = this._client;
     const dead = !c || !c.isConnected() || (now() - this._lastLedger > this.DEAD_MS);
     if (dead) {
@@ -9664,6 +9708,7 @@ const Swap = {
     try { Confirm.close(); } catch {}        // dismiss the sheet so the app stays responsive while it tries
     this._busy = true;
     this._mktAttempts = 0;                    // hard ceiling on on-ledger tries per order (fees + sanity)
+    XRPL.beginTradePreparation();
     try {
       while (true) {
         const outcome = await this._tryLadder(this._slipLadder(cap), { mode, sym, build, anchor, valid });
@@ -9681,7 +9726,7 @@ const Swap = {
     } catch (e) {
       DBG.warn('Market order stopped: ' + ((e && e.message) || e));
       toast(t((e && e.message) || 'Quote unavailable — tap Trade to retry'), 'work', 6000);
-    } finally { this._busy = false; }
+    } finally { this._busy = false; XRPL.endTradePreparation(); }
   },
   // Walk the rungs low→high, re-pricing on a fresh pool each time. Returns { done } — done=false only when
   // every rung was rejected for being too tight, so the caller can ask the user what to do next.
@@ -10101,6 +10146,7 @@ const Swap = {
   async confirm() {
     if (this._preparing || this._busy) { toast('An order is already going through — hang tight…', 'work'); return; }
     this._preparing = true;
+    XRPL.beginTradePreparation();
     try {
       DBG.info('Trade preparation start · ' + this.mode + ' · DEGEN=' + !!this.degen);
       return await Busy.run('quote', $('ckptExecBtn'), t('Quoting…'), () => this._confirm());
@@ -10108,7 +10154,7 @@ const Swap = {
       DBG.warn('Trade preparation stopped: ' + ((e && e.message) || e));
       const message = (e && e.message) || '';
       toast(t(!message || /Quote request timed out/.test(message) ? 'Quote unavailable — tap Trade to retry' : message), 'work', 6000);
-    } finally { this._preparing = false; }
+    } finally { this._preparing = false; XRPL.endTradePreparation(); }
   },
   async _confirm() {
     if (this._busy) { toast('An order is already going through — hang tight…', 'work'); return; }
@@ -10117,6 +10163,7 @@ const Swap = {
     const amt = Number($('amtInput').value);
     if (!amt || amt <= 0) { toast('Enter an amount', 'work'); return; }
     const mode = this.mode, orderType = this.otype, account = Wallet.addr, walletType = Wallet.walletType;
+    if (walletType === 'local') TXPL.warm();
     const tokenKey = TK().issuer + '|' + curCode(TK().currency);
     const valid = () => this.mode === mode && this.otype === orderType && Number($('amtInput').value) === amt && Wallet.addr === account && Wallet.walletType === walletType && TK().issuer + '|' + curCode(TK().currency) === tokenKey;
 

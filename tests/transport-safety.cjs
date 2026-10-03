@@ -139,6 +139,7 @@ test('single-NFT controls cannot bypass an unresolved batch recovery hold',async
 });
 function swapContext() {
  const c=ctx();c.setTimeout=setTimeout;c.clearTimeout=clearTimeout;
+ c.TXPL._readyClient=async()=>client();
  const elements={};c.$=id=>elements[id]||(elements[id]={value:'',textContent:'',innerHTML:'TRADE',style:{},classList:{add(){},remove(){},contains(){return false;},toggle(){}},querySelectorAll:()=>[]});
  c.$('amtInput').value='1';c.elements=elements;c.window={};c.document.querySelectorAll=()=>[];
  c.token={issuer:'rIssuer',currency:'TOK'};c.TK=()=>c.token;c.TKSYM=()=> 'TOK';c.curCode=x=>x;c.fmt=(n,d)=>Number(n).toFixed(d);c.tokPrec=String;c.xrpl.xrpToDrops=x=>String(Math.floor(Number(x)*1e6));
@@ -211,4 +212,57 @@ test('queued local signing stops if wallet changes or locks during autofill, wit
  const c=ctx();let attempts=0,signs=0,writes=0;c.LocalAdapter.wallet.sign=()=>{signs++;return {hash:'H',tx_blob:'B'};};
  c.TXPL.exclusive=async(_,fn)=>{attempts++;const cl=client();cl.autofill=async tx=>{c.LocalAdapter.clear();return {...tx,Sequence:10,LastLedgerSequence:120};};cl.submitAndWait=async()=>{writes++;};return fn(cl);};
  const r=await c.LocalAdapter.signAndSubmit({TransactionType:'AccountSet'},{noVerify:true});assert.equal(r.signed,false);assert.deepEqual([attempts,signs,writes],[1,0,0]);assert(c.messages.some(m=>/Wallet changed or locked/.test(m[0])));
+});
+
+test('history is one request at a time with 2-second spacing while foreground reads continue',async()=>{
+ const c=ctx();let time=100000,id=0;c.now=()=>time;const timers=new Map();c.setTimeout=(fn,ms)=>{timers.set(++id,{fn,ms});return id;};c.clearTimeout=id=>timers.delete(id);
+ const calls=[],finishes=[];c.XRPL.get=async()=>({request:q=>{calls.push(q.command);return q.command==='account_tx'?new Promise(r=>finishes.push(r)):Promise.resolve({result:{}});}});
+ const p1=c.XRPL.req({command:'account_tx',account:'A'}),p2=c.XRPL.req({command:'account_tx',account:'B'});
+ await c.XRPL.req({command:'amm_info'},{foreground:true});assert.deepEqual(calls,['account_tx','amm_info']);assert.equal(c.XRPL._historyActive,1);
+ finishes.shift()({result:{transactions:[]}});await p1;await new Promise(setImmediate);assert.equal(calls.length,2);
+ time+=1999;c.XRPL._pump();await new Promise(setImmediate);assert.equal(calls.length,2);
+ time++;c.XRPL._pump();await new Promise(setImmediate);assert.equal(calls.length,3);finishes.shift()({result:{transactions:[]}});await p2;
+ assert.equal(c.XRPL._historyActive,0);assert.equal(c.XRPL._active,0);
+});
+test('trade preparation defers history but allows quote and balance dependencies, then resumes history',async()=>{
+ const c=ctx();c.setTimeout=setTimeout;c.clearTimeout=clearTimeout;const calls=[];c.XRPL.get=async()=>({request:async q=>{calls.push(q.command);return {result:{}};}});
+ c.XRPL.beginTradePreparation();c.XRPL.beginTradePreparation();assert.equal(c.XRPL.shouldDeferBackground(),true);
+ const history=c.XRPL.req({command:'account_tx',account:'A'});
+ await c.XRPL.req({command:'amm_info'});await c.XRPL.req({command:'account_lines'});assert.deepEqual(calls,['amm_info','account_lines']);
+ c.XRPL.endTradePreparation();await new Promise(setImmediate);assert.equal(calls.length,2);c.XRPL.endTradePreparation();await history;assert.equal(calls.at(-1),'account_tx');assert.equal(c.XRPL._tradePreparing,0);
+});
+function tapeContext() {
+ const c=ctx(),tape=methods(c,'  async _seed() {','  // ── ingest');c.Data={parseTxList:x=>x};c.TKSYM=()=> 'TOK';c.rows=[];c.paints=0;
+ Object.assign(tape,{_started:true,_run:1,_key:'TOKEN',_code:'TOK',_acct:'rPool',_accts:['rIssuer','rPool'],_seedNeeded:true,rows:c.rows,SEED:40,POLL_MS:12000,DEAD_MS:26000,_push:x=>c.rows.push(x),_paint:()=>c.paints++});return {c,tape};
+}
+test('tape seed callers defer during overload and share one processing pass on recovery',async()=>{
+ const {c,tape}=tapeContext();let deferred=true,reads=0,finish;c.XRPL.shouldDeferBackground=()=>deferred;c.XRPL.req=()=>{reads++;return new Promise(r=>finish=r);};
+ await tape._seed();await tape._seed();assert.equal(reads,0);assert.equal(tape._seedNeeded,true);
+ deferred=false;const p=tape._seed();await tape._seed();await tape._seed();assert.equal(reads,1);finish({result:{transactions:[{hash:'H'}]}});await p;
+ assert.equal(c.rows.length,1);assert.equal(c.logs.filter(x=>String(x[1]).includes('tape: seeded')).length,1);assert.equal(tape._seedNeeded,false);
+});
+test('late tape history response cannot populate another token',async()=>{
+ const {c,tape}=tapeContext();let finish;c.XRPL.req=()=>new Promise(r=>finish=r);const p=tape._seed();tape._run=2;tape._key='OTHER';tape._code='OTHER';finish({result:{transactions:[{hash:'OLD'}]}});await p;assert.equal(c.rows.length,0);
+});
+test('tape fallback poll does not issue history during recovery, preparation, or a healthy stream',async()=>{
+ const {c,tape}=tapeContext();let tick,reads=0;c.setInterval=fn=>{tick=fn;return 1;};tape._seed=()=>{reads++;};tape._startPoll();
+ c.XRPL._backpressureUntil=Date.now()+60000;tick();assert.equal(reads,0);c.XRPL._backpressureUntil=0;c.XRPL.beginTradePreparation();tick();assert.equal(reads,0);
+ c.XRPL.endTradePreparation();tape._live=true;tick();assert.equal(reads,0);tape._live=false;tick();assert.equal(reads,1);
+});
+test('repeated tape liveness ticks cannot overlap subscription attempts',async()=>{
+ const {c,tape}=tapeContext();let finish,requests=0,listeners=0;c.XRPL.get=async()=>({on(){listeners++;},request:()=>{requests++;return new Promise(r=>finish=r);}});
+ const p=tape._subscribe();await tape._subscribe();await new Promise(setImmediate);assert.equal(requests,1);assert.equal(listeners,2);finish({result:{}});await p;assert.equal(tape._live,true);assert.equal(tape._subscribing,null);
+});
+test('TX warmup is single-flight and read-only, and remains serialized behind existing TX work',async()=>{
+ const c=ctx();const commands=[];let release;c.TXPL.get=async()=>({request:async q=>{commands.push(q.command);return {result:{}};},autofill(){throw new Error('warmup must not autofill');},submitAndWait(){throw new Error('warmup must not submit');}});
+ const active=c.TXPL._enqueue(()=>new Promise(r=>release=r));await new Promise(setImmediate);
+ const p=c.TXPL.warm();assert.equal(p,c.TXPL.warm());await new Promise(setImmediate);assert.equal(commands.length,0);release();await active;assert.equal(await p,true);assert.deepEqual(commands,['ledger_current']);assert.equal(c.TXPL._warming,null);
+});
+test('failed TX warmup does not poison the TX queue or sign anything',async()=>{
+ const c=ctx();let signs=0;c.LocalAdapter.wallet.sign=()=>{signs++;};c.TXPL._readyClient=async()=>{throw new Error('connection unavailable');};assert.equal(await c.TXPL.warm(),false);
+ c.TXPL._readyClient=async()=>client();assert.equal(await c.TXPL.exclusive('next',async()=>true),true);assert.equal(signs,0);
+});
+test('normal quote prepares while TX warmup is still pending; neither path signs before approval',async()=>{
+ const c=swapContext();let release,warmed=0;c.TXPL._readyClient=()=>{warmed++;return new Promise(r=>release=r);};await c.Swap.confirm();
+ assert.equal(warmed,1);assert.equal(typeof c.confirmAction,'function');assert.equal(c.sent.length,0);assert.equal(c.XRPL._tradePreparing,0);release(client());await c.TXPL._warming;
 });
