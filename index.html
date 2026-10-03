@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.118-transport-governor-tx-preflight';
+const APP_VERSION = 'v2.6.119-transport-governor-ticket-reconcile';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -10888,21 +10888,67 @@ const Skyfall = {
     const before = await this._liveTickets();
     if (this.ACCOUNT_LIMIT - before.length < count) throw new Error('Only ' + (this.ACCOUNT_LIMIT - before.length) + ' Ticket slots free — refusing to touch Tickets this run did not create.');
     const beforeSet = new Set(before);
-    let err = null;
+    let err = null, submitted = null, metaMade = [];
+
     try {
-      const r = await Wallet.signAndSubmit({ TransactionType: 'TicketCreate', Account: Wallet.addr, TicketCount: count }, { cid: Xaman.newCid('tickets'), label: 'Create ' + count + ' Tickets', noVerify: true });
-      if (!r || (!r.signed && !r.txid)) throw new Error('TicketCreate was not signed');
+      submitted = await Wallet.signAndSubmit(
+        { TransactionType: 'TicketCreate', Account: Wallet.addr, TicketCount: count },
+        { cid: Xaman.newCid('tickets'), label: 'Create ' + count + ' Tickets', noVerify: true }
+      );
+      if (!submitted || (!submitted.signed && !submitted.txid)) throw new Error('TicketCreate was not signed');
+      if (submitted.code && submitted.code !== 'tesSUCCESS' && submitted.code !== 'unresolved') {
+        throw new Error('TicketCreate rejected: ' + submitted.code);
+      }
     } catch (e) { err = e; }
-    const after = await this._liveTickets();
-    const made = after.filter(t => !beforeSet.has(t)).sort((a, b) => a - b);
-    if (made.length !== count) {
-      // The reserve on a partial TicketCreate is locked just the same. Nothing has used these yet, so
-      // there is no window to wait out — hand it straight back rather than leaving it for the user to
-      // find in Balances later.
-      if (made.length) { try { await this._release(made); } catch (e) {} }
-      throw new Error('TicketCreate unresolved — expected ' + count + ', found ' + made.length + (err ? ' (' + err.message + ')' : ''));
+
+    // submitAndWait can return before a subsequent account_objects request on another public node exposes
+    // the new Tickets. The validated transaction metadata is authoritative and names every Ticket that was
+    // created, so reconcile from the exact signed hash first instead of mistaking node lag for "0 Tickets".
+    if (submitted && submitted.txid) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          const tr = await TXPL.request({ command: 'tx', transaction: submitted.txid }, { attempts: 2 });
+          const rr = tr && tr.result;
+          if (rr && rr.validated) {
+            const code = rr.meta && rr.meta.TransactionResult;
+            if (code && code !== 'tesSUCCESS') throw new Error('TicketCreate rejected: ' + code);
+            const nodes = (rr.meta && rr.meta.AffectedNodes) || [];
+            metaMade = nodes.map(n => n && n.CreatedNode)
+              .filter(n => n && n.LedgerEntryType === 'Ticket' && n.NewFields && (!n.NewFields.Account || n.NewFields.Account === Wallet.addr))
+              .map(n => Number(n.NewFields.TicketSequence))
+              .filter(Number.isFinite)
+              .sort((a, b) => a - b);
+            if (metaMade.length === count) {
+              DBG.info('Tickets: reconciled ' + metaMade.length + ' from validated TicketCreate ' + submitted.txid.slice(0, 10) + '…');
+              return metaMade;
+            }
+          }
+        } catch (e) {
+          if (/TicketCreate rejected:/.test((e && e.message) || '')) { err = e; break; }
+        }
+        if (attempt < 5) await new Promise(r => setTimeout(r, 650));
+      }
     }
-    return made;
+
+    // Fallback for nodes/versions that omit Ticket CreatedNodes from the tx response: allow validated
+    // account_objects a short catch-up window. This is observation only — never creates another TicketCreate.
+    let made = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const after = await this._liveTickets();
+        made = after.filter(t => !beforeSet.has(t)).sort((a, b) => a - b);
+        if (made.length === count) {
+          if (attempt) DBG.info('Tickets: account_objects caught up after ' + (attempt + 1) + ' read(s)');
+          return made;
+        }
+      } catch (e) { if (!err) err = e; }
+      if (attempt < 5) await new Promise(r => setTimeout(r, 750));
+    }
+
+    // If we can see a partial set, return its reserve safely before refusing the batch. An entirely
+    // unobserved set is left untouched rather than guessed at; the user can see it in Unused Tickets.
+    if (made.length) { try { await this._release(made); } catch (_) {} }
+    throw new Error('TicketCreate unresolved — expected ' + count + ', metadata=' + metaMade.length + ', objects=' + made.length + (err ? ' (' + err.message + ')' : ''));
   },
 
   // Cancel unused Tickets by spending them on a no-op AccountSet, handing the reserve back.
