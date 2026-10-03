@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.116-volume-queue';
+const APP_VERSION = 'v2.6.117-transport-governor';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3661,76 +3661,421 @@ const Diag = {
 };
 
 const XRPL = {
-  client: null, connecting: null, _idx: 0,
-  _drop() { try { this.client && this.client.disconnect(); } catch (e) {} this.client = null; this._activeNode = null; },
-  _down: {},           // node → time until which it's circuit-broken (recently failed to connect/serve)
-  _activeNode: null,   // the exact URL of the currently-connected provider (for request-level quarantine)
-  COOLDOWN: 30000,     // bounded provider cooldown
-  // the first non-cooled node in the rotation starting at _idx (what get() will pick next) — for logging
-  _peekNext() { const nodes = CONFIG.rpcNodes, o = []; for (let k = 0; k < nodes.length; k++) o.push(nodes[(this._idx + k) % nodes.length]); return o.find(n => !(this._down[n] && now() < this._down[n])) || o[0]; },
+  // READ lane only. Transaction autofill/sign/submit/confirmation lives on TXPL below.
+  client: null, connecting: null, _idx: 0, _activeNode: null,
+  _down: {}, _failCount: {},
+  COOLDOWN: 30000,
+  MAX_READ_CONCURRENCY: 3,
+  _active: 0, _queue: [], _qSeq: 0, _pumpTimer: null, _pumpAt: 0,
+  _flights: new Map(), _cache: new Map(),
+  _txCritical: 0, _txWaiters: [],
+  _backpressureUntil: 0, _recoveryLimit: 3, _healthyStreak: 0, _recoveryAnnounced: false,
+  _rotatePending: false, _transportStrikes: 0, _diagAt: {},
+
+  _diag(key, msg, every = 5000) {
+    const t = now(), last = this._diagAt[key] || 0;
+    if (t - last < every) return;
+    this._diagAt[key] = t;
+    try { DBG.info(msg); } catch (_) {}
+  },
+  _classify(e) {
+    const appError = e && e.data && e.data.error;
+    const code = appError ? String(e.data.error) : '';
+    const msg = String((e && e.message) || '');
+    const all = code + ' ' + msg;
+    const overload = /tooBusy|slowDown|too much load|server is too busy|overload|noNetwork|noCurrent|amendmentBlocked|unavailable|rate.?limit|units quota|quota.*60s|HTTP 429|\b429\b/i.test(all);
+    if (appError && !overload) return { kind: 'ledger', health: false, appError, code, msg };
+    if (overload) return { kind: 'overload', health: true, appError, code, msg };
+    if (/timeout|timed out/i.test(msg)) return { kind: 'timeout', health: true, appError, code, msg };
+    if (/clos|websocket|network|disconnect|connect|socket/i.test(msg)) return { kind: 'transport', health: true, appError, code, msg };
+    return { kind: 'request-error', health: true, appError, code, msg };
+  },
+  _priority(r) {
+    const c = String((r && r.command) || '');
+    if (/^(account_info|account_lines|account_offers|ledger_current|ledger)$/.test(c)) return 0;
+    if (/^(book_offers|gateway_balances)$/.test(c)) return 1;
+    if (c === 'amm_info') return 2;
+    if (/^(account_objects|ledger_entry|nft_sell_offers|nft_buy_offers|account_nfts)$/.test(c)) return 3;
+    if (c === 'account_tx') return 5;
+    return 2;
+  },
+  _stable(v) {
+    if (v == null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(x => this._stable(x)).join(',') + ']';
+    return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + this._stable(v[k])).join(',') + '}';
+  },
+  _key(r) { return String((r && r.command) || '?') + ':' + this._stable(r || {}); },
+  _cacheMs(r) { return r && r.command === 'book_offers' ? 300 : 0; },
+  _isCooled(node) { return !!(node && this._down[node] && now() < this._down[node]); },
+
+  isTxCritical() { return this._txCritical > 0; },
+  backpressureActive() { return now() < this._backpressureUntil; },
+  shouldDeferBackground() { return this.isTxCritical() || this.backpressureActive(); },
+  enterTxCritical(label) {
+    this._txCritical++;
+    if (this._txCritical === 1) {
+      try { DBG.info('TX critical entered' + (label ? ' · ' + label : '')); } catch (_) {}
+    }
+  },
+  exitTxCritical(label) {
+    this._txCritical = Math.max(0, this._txCritical - 1);
+    if (this._txCritical === 0) {
+      try { DBG.info('TX critical exited' + (label ? ' · ' + label : '')); } catch (_) {}
+      const w = this._txWaiters.splice(0);
+      w.forEach(fn => { try { fn(); } catch (_) {} });
+      this._maybeRotate();
+      this._pump();
+    }
+  },
+  whenTxIdle() {
+    if (!this.isTxCritical()) return Promise.resolve();
+    return new Promise(resolve => this._txWaiters.push(resolve));
+  },
+
+  _activateBackpressure(ms) {
+    const until = now() + Math.max(1000, Number(ms) || 0);
+    const was = this.backpressureActive();
+    if (until > this._backpressureUntil) this._backpressureUntil = until;
+    this._recoveryLimit = 1; this._healthyStreak = 0; this._recoveryAnnounced = false;
+    if (!was) {
+      try { DBG.warn('XRPL backpressure active ' + Math.ceil((this._backpressureUntil - now()) / 1000) + 's'); } catch (_) {}
+    }
+    this._schedulePump(Math.max(1000, this._backpressureUntil - now()));
+  },
+  noteNodeFailure(node, kind) {
+    if (!node) return this.COOLDOWN;
+    const n = Math.min(5, (this._failCount[node] || 0) + 1);
+    this._failCount[node] = n;
+    const base = kind === 'overload' ? 30000 : kind === 'timeout' ? 10000 : 7000;
+    const raw = Math.min(300000, base * Math.pow(2, n - 1));
+    const jitter = 0.85 + Math.random() * 0.30;
+    const delay = Math.round(raw * jitter);
+    this._down[node] = Math.max(this._down[node] || 0, now() + delay);
+    if (kind === 'overload') this._activateBackpressure(delay);
+    else this._activateBackpressure(Math.min(delay, 5000));
+    return delay;
+  },
+  _noteHealthy(node) {
+    if (node && this._failCount[node]) this._failCount[node] = Math.max(0, this._failCount[node] - 1);
+    this._transportStrikes = 0;
+    if (this.backpressureActive()) return;
+    if (this._recoveryLimit < this.MAX_READ_CONCURRENCY) {
+      if (!this._recoveryAnnounced) {
+        this._recoveryAnnounced = true;
+        try { DBG.info('recovery ramp started'); } catch (_) {}
+      }
+      this._healthyStreak++;
+      if (this._recoveryLimit === 1 && this._healthyStreak >= 3) {
+        this._recoveryLimit = 2; this._healthyStreak = 0;
+      } else if (this._recoveryLimit === 2 && this._healthyStreak >= 5) {
+        this._recoveryLimit = this.MAX_READ_CONCURRENCY; this._healthyStreak = 0;
+      }
+    }
+  },
+
+  _peekNext() {
+    const nodes = CONFIG.rpcNodes, o = [];
+    for (let k = 0; k < nodes.length; k++) o.push(nodes[(this._idx + k) % nodes.length]);
+    return o.find(n => !this._isCooled(n)) || o[0];
+  },
+  _dropNow() {
+    try { this.client && this.client.disconnect(); } catch (_) {}
+    this.client = null; this._activeNode = null;
+  },
+  _drop() {
+    // Compatibility entry point. Rotation is centralized and never tears a socket out from
+    // under unrelated in-flight READ requests.
+    this._rotatePending = true;
+    this._maybeRotate();
+  },
+  _maybeRotate() {
+    if (!this._rotatePending || this._active > 0 || this.isTxCritical()) return;
+    this._rotatePending = false;
+    this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
+    this._dropNow();
+  },
+
   async get() {
     if (this.client && this.client.isConnected()) return this.client;
+    if (this.client && !this.client.isConnected()) this._dropNow();
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
       let lastErr;
       const nodes = CONFIG.rpcNodes;
-      // Rotation starting from the last-good node. Skip nodes in cooldown (recently failed) so we don't keep
-      // hammering a dead provider — but if EVERY node is cooling down, try them all anyway so we can recover.
       const order = []; for (let k = 0; k < nodes.length; k++) order.push(nodes[(this._idx + k) % nodes.length]);
-      const fresh = order.filter(n => !(this._down[n] && now() < this._down[n]));
+      const fresh = order.filter(n => !this._isCooled(n));
       const tryList = fresh.length ? fresh : order;
       for (const node of tryList) {
         try {
           DBG.info('XRPL connecting:', node);
           const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 20000 });
-          c.on('error', err => { try { DBG.warn('XRPL socket error (ignored):', (err && err.message) || err); } catch (e) {} });   // xrpl's EventEmitter throws "Unhandled error" if nothing listens — swallow socket blips so a node reconnect can't trip the red banner
+          c.on('error', err => { try { DBG.warn('XRPL socket error (ignored):', (err && err.message) || err); } catch (_) {} });
           await c.connect();
           DBG.info('✓ XRPL connected:', node);
-          this._idx = nodes.indexOf(node); delete this._down[node];
+          this._idx = Math.max(0, nodes.indexOf(node));
           this.client = c; this._activeNode = node; this.connecting = null;
           return c;
-        } catch (e) { lastErr = e; this._down[node] = now() + this.COOLDOWN; DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · cooldown ' + (this.COOLDOWN / 1000) + 's · ' + e.message); }
+        } catch (e) {
+          lastErr = e;
+          const cl = this._classify(e);
+          this.noteNodeFailure(node, cl.kind);
+          DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · ' + ((e && e.message) || e));
+        }
       }
       this.connecting = null;
       throw new Error('Could not connect to any XRPL node (' + (lastErr && lastErr.message) + ')');
     })();
     return this.connecting;
   },
-  // Retry once on a fresh node if a request fails/times out — public nodes are flaky and a
-  // connected-but-slow node would otherwise time out every request (the cause of balances
-  // needing 2-3 tries to load).
-  async req(r) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let requestNode = null;
-      try { const c = await this.get(); requestNode = this._activeNode; return await c.request(r); }   // capture the provider BEFORE the await so a concurrent _drop() can't erase attribution
-      catch (e) {
-        // Classify the failure. A *defined* rippled error (txnNotFound, actNotFound, entryNotFound, …) is a
-        // real ANSWER from a healthy node, not a broken connection — surface it immediately and leave the
-        // socket intact (rotating on it tore the websocket out from under concurrent requests). But an
-        // OVERLOAD / rate-limit answer (tooBusy, slowDown, "too much load", noNetwork…) IS a provider-health
-        // signal, so quarantine that exact provider even though it arrives shaped like an app error.
-        const appError = e && e.data && e.data.error;
-        const code = appError ? String(e.data.error) : '';
-        const msg = (e && e.message) || '';
-        const overload = /tooBusy|slowDown|too much load|overload|noNetwork|noCurrent|amendmentBlocked|unavailable/i.test(code + ' ' + msg);
-        if (appError && !overload) throw e;   // legitimate ledger answer → NOT a provider fault
-        // transport failure (timeout / closed socket / network) OR overload → quarantine the EXACT node this
-        // request began on (captured above, so a concurrent request's _drop() can't turn it into "on ?").
-        const node = requestNode || this._activeNode;
-        const failClass = overload ? 'overload/rate-limit'
-          : /timeout|timed out/i.test(msg) ? 'timeout'
-          : /clos|websocket|network|disconnect|connect/i.test(msg) ? 'transport'
-          : 'request-error';
-        if (node) this._down[node] = now() + this.COOLDOWN;
-        this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;   // advance the rotation
-        this._drop();                                            // release the singleton socket so get() reconnects
-        DBG.warn('XRPL req failed (' + (r && r.command) + ') on ' + (node || '?') + ' [' + failClass + '] · cooldown ' + (this.COOLDOWN / 1000) + 's · next: ' + this._peekNext());
-        if (attempt === 1) throw e;
-      }
+
+  _schedulePump(ms = 0) {
+    const at = now() + Math.max(0, Number(ms) || 0);
+    if (this._pumpTimer && this._pumpAt <= at) return;
+    if (this._pumpTimer) clearTimeout(this._pumpTimer);
+    this._pumpAt = at;
+    this._pumpTimer = setTimeout(() => {
+      this._pumpTimer = null; this._pumpAt = 0; this._pump();
+    }, Math.max(0, at - now()));
+  },
+  _complete(task, err, value) {
+    if (this._flights.get(task.key) === task.promise) this._flights.delete(task.key);
+    if (err) task.reject(err); else task.resolve(value);
+  },
+  _pump() {
+    if (this._active >= (this.backpressureActive() ? 1 : this._recoveryLimit)) return;
+    if (!this._queue.length) return;
+
+    if (!this.backpressureActive() && this._recoveryLimit < this.MAX_READ_CONCURRENCY && !this._recoveryAnnounced) {
+      this._recoveryAnnounced = true;
+      try { DBG.info('recovery ramp started'); } catch (_) {}
     }
+
+    this._queue.sort((a, b) => a.priority - b.priority || a.seq - b.seq);
+    const t = now(), bp = this.backpressureActive();
+    let pick = -1, wakeAt = Infinity;
+    for (let i = 0; i < this._queue.length; i++) {
+      const q = this._queue[i];
+      if (q.notBefore > t) { wakeAt = Math.min(wakeAt, q.notBefore); continue; }
+      if (this.isTxCritical()) continue;
+      if (bp && q.priority >= 2) { wakeAt = Math.min(wakeAt, this._backpressureUntil); continue; }
+      pick = i; break;
+    }
+    if (pick < 0) {
+      if (wakeAt < Infinity) this._schedulePump(Math.max(1, wakeAt - t));
+      return;
+    }
+    const task = this._queue.splice(pick, 1)[0];
+    this._runTask(task);
+    if (this._active < (this.backpressureActive() ? 1 : this._recoveryLimit)) this._pump();
+  },
+  async _runTask(task) {
+    this._active++;
+    let requeued = false;
+    try {
+      const c = await this.get();
+      const node = this._activeNode;
+      const out = await c.request(task.r);
+      const cm = this._cacheMs(task.r);
+      if (cm) this._cache.set(task.key, { value: out, until: now() + cm });
+      this._noteHealthy(node);
+      this._complete(task, null, out);
+    } catch (e) {
+      const cl = this._classify(e);
+      if (!cl.health) {
+        this._complete(task, e);
+      } else {
+        const node = this._activeNode;
+        const cool = this.noteNodeFailure(node, cl.kind);
+        if (cl.kind === 'transport' || cl.kind === 'timeout') this._transportStrikes++;
+        if (cl.kind === 'overload' || !this.client || !this.client.isConnected() || this._transportStrikes >= 2) this._rotatePending = true;
+        try {
+          DBG.warn('XRPL req failed (' + (task.r && task.r.command) + ') on ' + (node || '?') + ' [' + cl.kind + '] · governed');
+        } catch (_) {}
+        if (task.attempt < 1) {
+          task.attempt++;
+          task.notBefore = now() + Math.min(5000, Math.max(1000, Math.floor(cool / 6)));
+          this._queue.push(task); requeued = true;
+        } else {
+          this._complete(task, e);
+        }
+      }
+    } finally {
+      this._active = Math.max(0, this._active - 1);
+      this._maybeRotate();
+      if (requeued || this._queue.length) this._pump();
+    }
+  },
+
+  req(r) {
+    if (!r || !r.command) return Promise.reject(new Error('XRPL request missing command'));
+    const key = this._key(r);
+    const cached = this._cache.get(key);
+    if (cached && cached.until > now()) return Promise.resolve(cached.value);
+    if (cached) this._cache.delete(key);
+    const existing = this._flights.get(key);
+    if (existing) {
+      this._diag('sf:' + r.command, 'READ single-flight hit ' + r.command, 4000);
+      return existing;
+    }
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    const task = { r, key, promise, resolve, reject, attempt: 0, priority: this._priority(r), seq: ++this._qSeq, notBefore: 0 };
+    this._flights.set(key, promise);
+    this._queue.push(task);
+    if (r.command === 'account_tx') this._diag('q:account_tx', 'READ governor queued account_tx', 5000);
+    if (this.isTxCritical() && task.priority >= 0) this._diag('txdefer', 'background history deferred', 5000);
+    this._pump();
+    return promise;
   }
 };
 
+// Dedicated transaction lane. READ failover never owns or disconnects this client.
+const TXPL = {
+  client: null, connecting: null, _idx: 0, _activeNode: null,
+  _tail: Promise.resolve(),
+
+  _dropNow() {
+    try { this.client && this.client.disconnect(); } catch (_) {}
+    this.client = null; this._activeNode = null;
+  },
+  _order() {
+    const nodes = CONFIG.rpcNodes, order = [];
+    for (let k = 0; k < nodes.length; k++) order.push(nodes[(this._idx + k) % nodes.length]);
+    const fresh = order.filter(n => !XRPL._isCooled(n));
+    return fresh.length ? fresh : order;
+  },
+  async get() {
+    if (this.client && this.client.isConnected()) return this.client;
+    if (this.client && !this.client.isConnected()) this._dropNow();
+    if (this.connecting) return this.connecting;
+    this.connecting = (async () => {
+      let lastErr;
+      for (const node of this._order()) {
+        try {
+          const c = new xrpl.Client(node, { connectionTimeout: 10000, timeout: 25000 });
+          c.on('error', err => { try { DBG.warn('TX socket error:', (err && err.message) || err); } catch (_) {} });
+          await c.connect();
+          this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node)); this.connecting = null;
+          try { DBG.info('TX client connected ' + node); } catch (_) {}
+          return c;
+        } catch (e) {
+          lastErr = e;
+          const cl = XRPL._classify(e);
+          XRPL.noteNodeFailure(node, cl.kind);
+        }
+      }
+      this.connecting = null;
+      throw new Error('Could not connect TX lane to rippled (' + ((lastErr && lastErr.message) || 'all nodes failed') + ')');
+    })();
+    return this.connecting;
+  },
+  invalidate(e) {
+    const node = this._activeNode;
+    const cl = XRPL._classify(e || new Error('TX transport invalidated'));
+    if (node && cl.health) XRPL.noteNodeFailure(node, cl.kind);
+    this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
+    this._dropNow();
+  },
+  _enqueue(fn) {
+    const run = () => fn();
+    const p = this._tail.then(run, run);
+    this._tail = p.catch(() => {});
+    return p;
+  },
+  exclusive(label, fn) {
+    return this._enqueue(async () => {
+      const c = await this.get();
+      return fn(c);
+    });
+  },
+  request(r, opts = {}) {
+    const attempts = Math.max(1, Number(opts.attempts || 2));
+    return this._enqueue(async () => {
+      let lastErr;
+      for (let n = 0; n < attempts; n++) {
+        const c = await this.get(), node = this._activeNode;
+        try {
+          const out = await c.request(r);
+          XRPL._noteHealthy(node);
+          return out;
+        } catch (e) {
+          lastErr = e;
+          const cl = XRPL._classify(e);
+          if (!cl.health) throw e;
+          XRPL.noteNodeFailure(node, cl.kind);
+          this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
+          this._dropNow();
+          if (n + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 350));
+        }
+      }
+      throw lastErr || new Error('TX request failed');
+    });
+  },
+  async validatedLedger() {
+    try {
+      const r = await this.request({ command: 'ledger', ledger_index: 'validated' }, { attempts: 2 });
+      return Number(r && r.result && (r.result.ledger_index || (r.result.ledger && r.result.ledger.ledger_index))) || 0;
+    } catch (_) { return 0; }
+  },
+  async probeHash(hash, lastLedgerSequence) {
+    try {
+      const r = await this.request({ command: 'tx', transaction: hash }, { attempts: 2 });
+      if (r && r.result && r.result.validated) {
+        const code = r.result.meta && r.result.meta.TransactionResult;
+        return { state: code === 'tesSUCCESS' ? 'validated-success' : 'validated-failure', code: code || null, hash };
+      }
+    } catch (e) {
+      const cl = XRPL._classify(e);
+      if (cl.health) return { state: 'pending', hash, transport: true };
+    }
+    const cur = lastLedgerSequence ? await this.validatedLedger() : 0;
+    if (lastLedgerSequence && cur && cur > Number(lastLedgerSequence)) return { state: 'expired', code: 'expired', hash, currentLedger: cur };
+    return { state: 'pending', hash, currentLedger: cur || 0 };
+  },
+  async resolveHash(hash, lastLedgerSequence, opts = {}) {
+    const polls = Math.max(1, Number(opts.polls || 12));
+    const delay = Math.max(250, Number(opts.delay || 1500));
+    let last = { state: 'pending', hash };
+    for (let i = 0; i < polls; i++) {
+      last = await this.probeHash(hash, lastLedgerSequence);
+      if (last.state !== 'pending') return last;
+      if (i + 1 < polls) await new Promise(resolve => setTimeout(resolve, delay));
+    }
+    return { state: 'unresolved', hash, pending: true, currentLedger: last.currentLedger || 0 };
+  },
+  async reconcileSigned(entries, lastLedgerSequence, opts = {}) {
+    const maxMs = Math.max(5000, Number(opts.maxMs || 95000));
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    const pending = new Map((entries || []).map(x => [x.hash, x]));
+    const out = new Map();
+    const started = now();
+    let first = true;
+    while (pending.size && now() - started < maxMs) {
+      await new Promise(resolve => setTimeout(resolve, first ? 3200 : 2500));
+      first = false;
+      for (const [hash, entry] of Array.from(pending)) {
+        try {
+          const r = await this.request({ command: 'tx', transaction: hash }, { attempts: 2 });
+          if (r && r.result && r.result.validated) {
+            const code = r.result.meta && r.result.meta.TransactionResult;
+            out.set(hash, { state: code === 'tesSUCCESS' ? 'validated-success' : 'validated-failure', code: code || null, hash, entry });
+            pending.delete(hash);
+            if (onProgress) onProgress(out.size, entries.length);
+          }
+        } catch (_) {}
+      }
+      if (!pending.size) break;
+      const cur = lastLedgerSequence ? await this.validatedLedger() : 0;
+      if (lastLedgerSequence && cur && cur > Number(lastLedgerSequence)) {
+        for (const [hash, entry] of pending) out.set(hash, { state: 'expired', code: 'expired', hash, entry, currentLedger: cur });
+        pending.clear();
+        break;
+      }
+    }
+    for (const [hash, entry] of pending) out.set(hash, { state: 'unresolved', hash, entry, pending: true });
+    return out;
+  }
+};
 // xrpl.to API key — lifts the anonymous daily quota. An EMBEDDED default key ships with the app; a device-local
 // key (☰ → API Key) OVERRIDES it so a power user can spend their own per-user quota. Attached as a QUERY PARAM
 // only (?api_key=…): a custom Authorization header would trigger a CORS preflight that xrpl.to may reject,
@@ -6239,6 +6584,7 @@ const Tape = {
 
   async _subscribe() {
     const key = this._key;
+    if (XRPL.shouldDeferBackground()) { this._live = false; this._startPoll(); return; }
     try {
       const c = await XRPL.get();
       if (this._key !== key || !this._started) return;
@@ -6268,7 +6614,11 @@ const Tape = {
     if (!this._started) return;
     const c = this._client;
     const dead = !c || !c.isConnected() || (now() - this._lastLedger > this.DEAD_MS);
-    if (dead) { this._live = false; DBG.info('tape: stream went quiet — resubscribing'); this._subscribe(); }
+    if (dead) {
+      this._live = false;
+      if (!XRPL.shouldDeferBackground()) { DBG.info('tape: stream went quiet — resubscribing'); this._subscribe(); }
+      else this._startPoll();
+    }
     this._paint();   // also refreshes the age column
   },
 
@@ -7087,52 +7437,82 @@ const LocalAdapter = {
   async disconnect() { this.clear(); },
   async signAndSubmit(txjson, opts = {}) {
     const quiet = !!opts.noVerify;
-    let _signedTx = null;
+    let signedTx = null, preparedTx = null;
     if (Lock.locked) { toast('Unlock the app first', 'work'); return { signed: false }; }
     if (!this.wallet) { toast('No wallet loaded — re-import your secret to sign', 'err', 4500); return { signed: false }; }
     const tx = { ...txjson };
     if (!tx.Account) tx.Account = this.addr;
     if (tx.Account !== this.addr) { DBG.error('Local account mismatch — blocked'); toast('Transaction account ≠ loaded wallet — blocked', 'err', 4500); return { signed: false }; }
-    try {
-      const client = await XRPL.get();
-      const prepared = await client.autofill(tx);
-      const signed = this.wallet.sign(prepared);
-      _signedTx = signed;                     // hoisted so the catch can ask the ledger about this hash
-      const res = await client.submitAndWait(signed.tx_blob);
-      const r = res && res.result;
-      const code = r && r.meta && r.meta.TransactionResult;
-      const hash = (r && r.hash) || (signed && signed.hash);
-      if (code === 'tesSUCCESS') { if (!quiet) { toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok'); setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {} }, 2500); } return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' }; }
-      DBG.warn('Local tx result:', code || '(none)'); if (!quiet) toast(txResultMsg(code, tx), 'err', 6000); return { signed: false, txid: hash, code };
-    } catch (e) {
-      DBG.error('Local sign/submit failed:', e && e.message);
-      // submitAndWait throwing says NOTHING about whether the network accepted the transaction. A dropped
-      // websocket mid-submit leaves a signed, broadcast tx that may already be on the ledger — reporting
-      // it as "failed" is how a filled order gets placed a second time by hand. Ask the ledger about the
-      // hash we signed before deciding anything.
-      const hash = _signedTx && _signedTx.hash;
-      if (hash) {
-        let code = null;
-        try { code = await Wallet.resultCode(hash); } catch (e2) {}
-        if (code === 'tesSUCCESS') {
-          DBG.info('Recovered after transport failure: ' + hash + ' validated tesSUCCESS');
-          if (!quiet) toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok');
-          return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' };
+
+    let submitResult = null, lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        submitResult = await TXPL.exclusive('single-tx', async client => {
+          DBG.info('TX autofill start');
+          preparedTx = await client.autofill(tx);
+          DBG.info('TX autofill complete');
+          signedTx = this.wallet.sign(preparedTx);
+          DBG.info('TX hash ' + signedTx.hash.slice(0, 10) + '…');
+          DBG.info('TX submit start');
+          return client.submitAndWait(signedTx.tx_blob);
+        });
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        DBG.error('Local sign/submit failed:', e && e.message);
+        // Before signing, rotating the TX lane is safe. After signing, never rebuild or blindly retry:
+        // the exact hash may already have been broadcast.
+        if (!signedTx && attempt === 0 && XRPL._classify(e).health) {
+          TXPL.invalidate(e);
+          continue;
         }
-        if (code) {
-          DBG.info('Recovered after transport failure: ' + hash + ' validated ' + code);
-          if (!quiet) toast(txResultMsg(code, tx), 'err', 6000);
-          return { signed: false, txid: hash, code };
-        }
-        // Genuinely unresolved. Always say so, even on a quiet submit — an unaccounted-for signed
-        // transaction is exactly the thing a user must not be left guessing about.
-        DBG.error('UNRESOLVED submit ' + hash + ' — signed and broadcast, outcome unknown');
-        toast('Connection dropped after your order was signed and sent — it may still have gone through. Check the Transactions tab before trying again.', 'err', 11000);
-        return { signed: false, txid: hash, unresolved: true };
+        break;
       }
-      if (!quiet) toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (e && e.message)), 'err', 5000);
-      return { signed: false };
     }
+
+    if (!lastErr && submitResult) {
+      const r = submitResult && submitResult.result;
+      const code = r && r.meta && r.meta.TransactionResult;
+      const hash = (r && r.hash) || (signedTx && signedTx.hash);
+      if (code === 'tesSUCCESS') {
+        if (!quiet) {
+          toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok');
+          setTimeout(() => { try { Wallet.refresh(); App.refreshHeaderPrice(); } catch (_) {} }, 2500);
+        }
+        return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' };
+      }
+      DBG.warn('Local tx result:', code || '(none)');
+      if (!quiet) toast(txResultMsg(code, tx), 'err', 6000);
+      return { signed: false, txid: hash, code };
+    }
+
+    const hash = signedTx && signedTx.hash;
+    if (hash) {
+      DBG.warn('TX hash ' + hash.slice(0, 10) + '… unresolved — verifying');
+      const state = await TXPL.resolveHash(hash, preparedTx && preparedTx.LastLedgerSequence, { polls: 12, delay: 1500 });
+      if (state.state === 'validated-success') {
+        DBG.info('TX hash ' + hash.slice(0, 10) + '… recovered tesSUCCESS');
+        if (!quiet) toast(I18N.t('Submitted ✓ {x}').replace('{x}', () => short(hash)), 'ok');
+        return { signed: true, txid: hash, verified: true, code: 'tesSUCCESS' };
+      }
+      if (state.state === 'validated-failure') {
+        DBG.info('TX hash ' + hash.slice(0, 10) + '… validated ' + state.code);
+        if (!quiet) toast(txResultMsg(state.code, tx), 'err', 6000);
+        return { signed: false, txid: hash, verified: true, code: state.code, retrySafe: true };
+      }
+      if (state.state === 'expired') {
+        DBG.warn('TX hash ' + hash.slice(0, 10) + '… expired without validation');
+        if (!quiet) toast('Transaction expired without validating — it is safe to try again.', 'work', 6500);
+        return { signed: false, txid: hash, code: 'expired', expired: true, retrySafe: true };
+      }
+      DBG.error('UNRESOLVED submit ' + hash + ' — exact signed hash still potentially pending');
+      toast('Connection dropped after your transaction was signed. Its exact hash is still unresolved — do not submit a replacement yet.', 'err', 11000);
+      return { signed: false, txid: hash, unresolved: true, retrySafe: false };
+    }
+
+    if (!quiet) toast(I18N.t('Sign failed: {msg}').replace('{msg}', () => (lastErr && lastErr.message)), 'err', 5000);
+    return { signed: false, retrySafe: true };
   },
   // ── FAST multi-order path (loaded-seed only) ────────────────────────────────────────────────────────────
   // Pre-sign EVERY tx locally with sequential Sequence numbers + one shared LastLedgerSequence + one fee, then
@@ -7144,123 +7524,178 @@ const LocalAdapter = {
   // items: [{ tx, ...ctx }]  ·  opts: { isCancel, onProgress(done,total), stop()->bool }
   async signSubmitBatch(items, opts = {}) {
     if (Lock.locked || !this.wallet || !Array.isArray(items) || !items.length) return null;
-    const stop = () => { try { return !!(opts.stop && opts.stop()); } catch (e) { return false; } };
-    const prog = d => { try { opts.onProgress && opts.onProgress(d, items.length); } catch (e) {} };
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const _t0 = Date.now();
-    let client, baseSeq, curLedger, fee = '15';
-    try {
-      client = await XRPL.get();
-      // account_info and fee have nothing to do with each other, but they were asked for one after the
-      // other — two full round trips to a public node stacked end to end before the first order could
-      // even be signed. They now go out together, so the wait is one round trip rather than two. The fee
-      // is allowed to fail on its own without taking the batch down; the default covers it.
-      const [ai, f] = await Promise.all([
-        client.request({ command: 'account_info', account: this.addr, ledger_index: 'current' }),
-        client.request({ command: 'fee' }).catch(() => null)
-      ]);
-      baseSeq = ai.result.account_data.Sequence; curLedger = ai.result.ledger_current_index || 0;
-      if (f) {
-        const open = Number(f.result && f.result.drops && f.result.drops.open_ledger_fee) || 0, base = Number(f.result && f.result.drops && f.result.drops.base_fee) || 10;
-        fee = String(Math.min(500, Math.max(base, Math.ceil((open || base) * 1.15))));
-      }
-    } catch (e) { DBG.warn('batch: account_info failed, falling back to serial — ' + (e.message || e)); return null; }
-    const _tNet = Date.now() - _t0;
-    const lastLedger = curLedger ? curLedger + Math.min(60, 12 + Math.ceil(items.length / 5)) : undefined;   // expiry window scales with batch size
-    // ── Tickets vs sequences ────────────────────────────────────────────────────────────────────────
-    // With contiguous sequences the batch is a chain: if the submit for sequence N never reaches the
-    // network, N+1 onward arrive with a gap, sit in the node's queue as terPRE_SEQ waiting for a
-    // transaction that will never come, and all expire together. One dropped submit in the middle of a
-    // ten-rung grid therefore loses every rung after it. Tickets remove that ordering relationship, so
-    // a failure costs exactly one item.
-    // They are NOT free: TicketCreate has to be signed, submitted and VALIDATED before the first order
-    // can even be signed. Measured on a live 20-rung ladder that was 20.6 seconds of dead time in front
-    // of a batch whose orders then confirmed in 30 — the placement path is the one people watch, and it
-    // is supposed to feel instant. So placement never waits on a TicketCreate: it stays on sequences,
-    // fired the moment you tap PLACE, and a rung that gets stranded comes back in the failed list to
-    // retry. Cancel sweeps still use tickets, because there nobody is watching a clock and losing half
-    // a sweep is the outcome that actually hurts.
+    const stop = () => { try { return !!(opts.stop && opts.stop()); } catch (_) { return false; } };
+    const prog = d => { try { opts.onProgress && opts.onProgress(d, items.length); } catch (_) {} };
+    const t0 = Date.now();
     const wantTickets = !!opts.isCancel;
-    let tickets = null, _tTicket = 0;
-    if (wantTickets && typeof Skyfall !== 'undefined') {
-      const _tk0 = Date.now();
-      try { tickets = await Skyfall._mkTickets(items.length); _tTicket = Date.now() - _tk0; DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1] + ' (+' + _tTicket + 'ms)'); }
-      catch (e) { _tTicket = Date.now() - _tk0; tickets = null; DBG.warn('batch: Ticket setup unavailable, using sequences — ' + (e && e.message)); }
-    }
-    // Any Ticket still on the ledger belongs to a transaction that never applied — Stop cut the batch
-    // short, a submit was lost, or the window expired. Releasing it hands the reserve straight back.
-    // This has to be a finally: the release used to sit inline at the bottom, so the early return when
-    // nothing managed to sign — and any throw on the way down — walked straight past it and left the
-    // reserve locked with nothing still running that knew the Tickets existed.
+    let tickets = null, lastLedger = 0, prep = null;
+
+    XRPL.enterTxCritical(wantTickets ? 'ticket batch' : 'order batch');
     try {
-      let n = 0; const batch = []; const failedCtx = [];
-      for (const ctx of items) {
-        const volumeTrade = _dexVolIsTrade(ctx.tx);
-        const baseTx = volumeTrade ? _dexVolWithMemo(ctx.tx) : ctx.tx;
-        const tx = tickets
-          ? { ...baseTx, Account: this.addr, Sequence: 0, TicketSequence: tickets[n], Fee: fee }
-          : { ...baseTx, Account: this.addr, Sequence: baseSeq + n, Fee: fee };
-        if (lastLedger) tx.LastLedgerSequence = lastLedger;
-        try { const s = this.wallet.sign(tx); batch.push({ ctx, hash: s.hash, seq: baseSeq + n, ticket: tickets ? tickets[n] : null, blob: s.tx_blob, volumeTrade }); n++; }
-        catch (e) { failedCtx.push(ctx); }
-      }
-      DBG.info('batch: prep ' + (Date.now() - _t0) + 'ms for ' + batch.length + ' ' + (tickets ? 'ticketed' : 'sequenced') + ' order(s) — ' + _tNet + 'ms fetching' + (_tTicket ? ', ' + _tTicket + 'ms Tickets' : '') + ', ' + (Date.now() - _t0 - _tNet - _tTicket) + 'ms signing');
-      if (!batch.length) return { ok: 0, done: [], failed: failedCtx, stopped: false };
-      // fire in Sequence order (no submitAndWait); honor Stop between sends
-      let fired = 0;
-      if (tickets) {
-        // No ordering relationship, so these go out together rather than one after another, and a submit
-        // that fails takes nothing else down with it.
-        const send = []; for (const b of batch) { if (stop()) break; send.push(b); }
-        await Promise.all(send.map(async b => { try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); } catch (e) {} }));
-        fired = send.length;
-      } else {
-        for (const b of batch) { if (stop()) break; try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); } catch (e) {} fired++; }   // no prog() here — the single visible countdown runs during confirmation, so it doesn't count up twice
-      }
-      const firedBatch = batch.slice(0, fired);
-      const unfired = batch.slice(fired).map(b => b.ctx);   // Stop cut the batch short — these never went out
-      // confirm against the VALIDATED ledger (definitive — no re-submitting)
-      const done = [];
-      if (opts.isCancel) {
-        const pend = new Map(firedBatch.map(b => [b.ctx.seq, b]));   // ctx.seq = the offer being cancelled
-        for (let poll = 0; poll < 8 && pend.size && !stop(); poll++) {
-          await sleep(poll === 0 ? 4000 : 2500);
-          let live; try { const r = await client.request({ command: 'account_offers', account: this.addr, ledger_index: 'validated' }); live = new Set((r.result.offers || []).map(o => o.seq)); } catch (e) { continue; }
-          for (const [seq, b] of Array.from(pend)) if (!live.has(seq)) { done.push(b.ctx); pend.delete(seq); prog(done.length); }
+      if (wantTickets && typeof Skyfall !== 'undefined') {
+        const tk0 = Date.now();
+        try {
+          tickets = await Skyfall._mkTickets(items.length);
+          DBG.info('batch: ' + items.length + ' item(s) on Tickets ' + tickets[0] + '…' + tickets[tickets.length - 1] + ' (+' + (Date.now() - tk0) + 'ms)');
+        } catch (e) {
+          // Safety gate: a Ticket setup that cannot be proven clean never falls straight into a
+          // Sequence batch. The caller may use its serial path after Ticket reconciliation/release.
+          DBG.warn('batch: Ticket setup unavailable — refusing Sequence fallback · ' + ((e && e.message) || e));
+          return null;
         }
-        for (const b of pend.values()) failedCtx.push(b.ctx);
-      } else {
-        const pend = new Map(firedBatch.map(b => [b.hash, b]));
-        for (let poll = 0; poll < 10 && pend.size && !stop(); poll++) {
-          await sleep(poll === 0 ? 4000 : 2500);
-          let cur = 0; try { cur = (await client.request({ command: 'ledger_current' })).result.ledger_current_index || 0; } catch (e) {}
-          for (const [hash, b] of Array.from(pend)) {
+      }
+
+      let prepErr = null;
+      for (let attempt = 0; attempt < 2 && !prep; attempt++) {
+        try {
+          prep = await TXPL.exclusive('batch-submit', async client => {
+            const net0 = Date.now();
+            const ai = await client.request({ command: 'account_info', account: this.addr, ledger_index: 'current' });
+            let fee = '15';
             try {
-            const r = await client.request({ command: 'tx', transaction: hash });
-            if (r.result && r.result.validated) {
-              const code = r.result.meta && r.result.meta.TransactionResult;
-              if (code === 'tesSUCCESS') { done.push(b.ctx); if (b.volumeTrade) _dexVolReport(hash); }
-              else { b.ctx.code = code; failedCtx.push(b.ctx); DBG.warn('batch: rung rejected by the ledger — ' + code + ' · ' + hash); }
-              pend.delete(hash); prog(done.length);
+              const f = await client.request({ command: 'fee' });
+              const open = Number(f.result && f.result.drops && f.result.drops.open_ledger_fee) || 0;
+              const base = Number(f.result && f.result.drops && f.result.drops.base_fee) || 10;
+              fee = String(Math.min(500, Math.max(base, Math.ceil((open || base) * 1.15))));
+            } catch (_) {}
+            const baseSeq = Number(ai.result && ai.result.account_data && ai.result.account_data.Sequence);
+            let curLedger = Number(ai.result && ai.result.ledger_current_index) || 0;
+            if (!curLedger) {
+              const lr = await client.request({ command: 'ledger_current' });
+              curLedger = Number(lr.result && lr.result.ledger_current_index) || 0;
             }
-          } catch (e) {}
-          }
-          if (cur && lastLedger && cur > lastLedger + 1) { for (const b of pend.values()) { b.ctx.code = 'expired'; failedCtx.push(b.ctx); } pend.clear(); }   // window passed → never applied
+            if (!(baseSeq >= 0) || !(curLedger > 0)) throw new Error('TX batch could not acquire sequence/current ledger');
+            lastLedger = curLedger + Math.min(60, 12 + Math.ceil(items.length / 5));
+
+            let n = 0;
+            const signed = [], signFailed = [];
+            for (const ctx of items) {
+              const volumeTrade = _dexVolIsTrade(ctx.tx);
+              const baseTx = volumeTrade ? _dexVolWithMemo(ctx.tx) : ctx.tx;
+              const tx = tickets
+                ? { ...baseTx, Account: this.addr, Sequence: 0, TicketSequence: tickets[n], Fee: fee, LastLedgerSequence: lastLedger }
+                : { ...baseTx, Account: this.addr, Sequence: baseSeq + n, Fee: fee, LastLedgerSequence: lastLedger };
+              try {
+                const st = this.wallet.sign(tx);
+                signed.push({ ctx, hash: st.hash, blob: st.tx_blob, ticket: tickets ? tickets[n] : null, seq: tickets ? 0 : baseSeq + n, volumeTrade });
+                n++;
+              } catch (e) {
+                ctx.code = 'sign-failed'; signFailed.push(ctx);
+              }
+            }
+            DBG.info('batch: prep ' + (Date.now() - t0) + 'ms for ' + signed.length + ' ' + (tickets ? 'ticketed' : 'sequenced') + ' order(s) — ' + (Date.now() - net0) + 'ms TX-lane prep');
+
+            const attempted = [], unattempted = [];
+            if (tickets) {
+              // Tickets are independent, but do not blast twenty submits at a public node. Three workers
+              // is enough to keep latency low without recreating the request storm we are fixing.
+              const queue = signed.slice();
+              let transportStop = false;
+              const worker = async () => {
+                for (;;) {
+                  if (transportStop || stop()) return;
+                  const b = queue.shift(); if (!b) return;
+                  attempted.push(b);
+                  try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); }
+                  catch (e) {
+                    if (XRPL._classify(e).health) transportStop = true;
+                    b.submitError = (e && e.message) || String(e);
+                  }
+                }
+              };
+              await Promise.all(Array.from({ length: Math.min(3, signed.length) }, worker));
+              while (queue.length) unattempted.push(queue.shift());
+            } else {
+              // Sequence batches are intentionally ordered. Once a submit has a transport-uncertain
+              // response, stop sending later sequences; the attempted hash must be reconciled first.
+              for (const b of signed) {
+                if (stop()) { unattempted.push(b); continue; }
+                attempted.push(b);
+                try { await client.request({ command: 'submit', tx_blob: b.blob, fail_hard: false }); }
+                catch (e) {
+                  b.submitError = (e && e.message) || String(e);
+                  if (XRPL._classify(e).health) {
+                    const idx = signed.indexOf(b);
+                    signed.slice(idx + 1).forEach(x => { if (!attempted.includes(x)) unattempted.push(x); });
+                    break;
+                  }
+                }
+              }
+            }
+            return { signed, attempted, unattempted, signFailed };
+          });
+          prepErr = null;
+        } catch (e) {
+          prepErr = e;
+          if (attempt === 0 && XRPL._classify(e).health) { TXPL.invalidate(e); continue; }
         }
-        for (const b of pend.values()) { b.ctx.code = 'unconfirmed'; failedCtx.push(b.ctx); }
       }
-      const failed = failedCtx.concat(unfired);
+
+      if (!prep) {
+        DBG.warn('batch: TX-lane preparation failed — ' + ((prepErr && prepErr.message) || prepErr || 'unknown'));
+        return null;
+      }
+      if (!prep.signed.length) return { ok: 0, done: [], failed: prep.signFailed, unresolved: [], stopped: false, reasons: ['sign-failed'], tally: { 'sign-failed': prep.signFailed.length } };
+
+      const states = await TXPL.reconcileSigned(prep.attempted, lastLedger, {
+        maxMs: 95000,
+        onProgress: (d) => prog(d)
+      });
+
+      let done = [], failed = prep.signFailed.slice(), unresolved = [];
+      for (const b of prep.attempted) {
+        const st = states.get(b.hash) || { state: 'unresolved' };
+        if (st.state === 'validated-success') {
+          done.push(b.ctx);
+          if (b.volumeTrade) _dexVolReport(b.hash);
+        } else if (st.state === 'validated-failure') {
+          b.ctx.code = st.code || 'failed'; failed.push(b.ctx);
+        } else if (st.state === 'expired') {
+          b.ctx.code = 'expired'; failed.push(b.ctx);
+        } else {
+          b.ctx.code = 'unresolved'; b.ctx.txHash = b.hash; unresolved.push(b.ctx);
+          DBG.warn('TX hash ' + b.hash.slice(0, 10) + '… unresolved — verifying before any replacement');
+        }
+      }
+      for (const b of prep.unattempted) { b.ctx.code = 'not-submitted'; failed.push(b.ctx); }
+
+      // Ticket cleanup waits past the signed window. If an earlier response was lost, this makes the
+      // ticket state definitive before the caller is allowed to fall back to any other transaction.
+      if (tickets) {
+        try {
+          const left = await Skyfall._release(tickets, { afterLedger: lastLedger });
+          if (left.length) DBG.warn('batch: ' + left.length + ' Ticket(s) still held — see Balances › Unused Tickets');
+        } catch (e) { DBG.warn('batch: Ticket release failed — ' + ((e && e.message) || e)); }
+
+        if (unresolved.length) {
+          const byHash = new Map(prep.attempted.map(x => [x.ctx.txHash || x.hash, x]));
+          const retryEntries = prep.attempted.filter(x => unresolved.includes(x.ctx));
+          const second = await TXPL.reconcileSigned(retryEntries, lastLedger, { maxMs: 15000 });
+          const still = [];
+          for (const ctx of unresolved) {
+            const b = prep.attempted.find(x => x.ctx === ctx);
+            const st = b && second.get(b.hash);
+            if (st && st.state === 'validated-success') { ctx.code = null; done.push(ctx); if (b.volumeTrade) _dexVolReport(b.hash); }
+            else if (st && (st.state === 'validated-failure' || st.state === 'expired')) { ctx.code = st.code || 'expired'; failed.push(ctx); }
+            else still.push(ctx);
+          }
+          unresolved = still;
+        }
+        try { Tickets.scan(); } catch (_) {}
+      }
+
       const tally = {};
       for (const c of failed) { const k = c && c.code; if (k) tally[k] = (tally[k] || 0) + 1; }
       const reasons = Object.keys(tally).sort((a, b) => tally[b] - tally[a]);
-      if (reasons.length) DBG.warn('batch: ' + failed.length + ' of ' + items.length + ' failed — ' + reasons.map(r => r + '×' + tally[r]).join(', '));
-      return { ok: done.length, done, failed, reasons, tally, stopped: fired < batch.length };
+      if (reasons.length) DBG.warn('batch: ' + failed.length + ' of ' + items.length + ' retry-safe failure(s) — ' + reasons.map(r => r + '×' + tally[r]).join(', '));
+      if (unresolved.length) DBG.error('batch: ' + unresolved.length + ' signed transaction(s) remain UNRESOLVED — no automatic replacement');
+      return {
+        ok: done.length, done, failed, unresolved, reasons, tally,
+        stopped: prep.unattempted.length > 0,
+        duplicateProtection: unresolved.length ? 'blocked-replacement' : 'reconciled'
+      };
     } finally {
-      if (tickets) {
-        try { const left = await Skyfall._release(tickets, { afterLedger: lastLedger }); if (left.length) DBG.warn('batch: ' + left.length + ' Ticket(s) still held — see Balances › Unused Tickets'); }
-        catch (e) { DBG.warn('batch: Ticket release failed — ' + (e && e.message)); }
-        try { Tickets.scan(); } catch (e) {}
-      }
+      XRPL.exitTxCritical(wantTickets ? 'ticket batch' : 'order batch');
     }
   }
 };
@@ -7314,16 +7749,13 @@ const Wallet = {
   },
 
   async signAndSubmit(txjson, opts = {}) {
-    // walletType is the single source of truth — the signer can never drift to a wallet you didn't choose
     const a = WalletAdapters[this.walletType] || WalletAdapters.xaman;
     DBG.info('Sign via', this.walletType || 'xaman', 'adapter');
-    // stamp every real write with our on-ledger SourceTag (attribution) at the single signing choke point
     try {
       if (txjson && txjson.TransactionType && txjson.TransactionType !== 'SignIn' && txjson.SourceTag === undefined && CONFIG.sourceTag != null) {
         txjson = { ...txjson, SourceTag: CONFIG.sourceTag };
       }
     } catch (e) { DBG.warn('sourceTag attach skipped:', e.message); }
-    // stamp every real write with a detailed on-ledger memo (one choke point → guaranteed coverage, incl. future tx types)
     try {
       if (txjson && txjson.TransactionType && txjson.TransactionType !== 'SignIn' && !txjson.Memos) {
         const m = xrplMemos(describeTx(txjson, opts.label));
@@ -7333,17 +7765,22 @@ const Wallet = {
     const volumeTrade = _dexVolIsTrade(txjson);
     try { if (volumeTrade) txjson = _dexVolWithMemo(txjson); }
     catch (e) { DBG.warn('volume memo attach skipped:', e.message); }
+
+    const critical = !!(txjson && txjson.TransactionType && txjson.TransactionType !== 'SignIn');
+    const label = critical ? txjson.TransactionType : '';
+    if (critical) XRPL.enterTxCritical(label);
     try {
       const r = await a.signAndSubmit(txjson, opts);
       if (volumeTrade && r && r.txid && (r.signed || r.code === 'tesSUCCESS')) _dexVolReport(r.txid);
-      // Every signed write can move the balance, so watch for it to land — regardless of which adapter
-      // signed it and regardless of `noVerify`. The local adapter's own follow-up refresh sat inside
-      // `if (!quiet)`, so the quiet paths (the market ladder, the close-out steps) moved money without
-      // ever moving the numbers. This is the one choke point that guarantees they agree.
-      try { if (r && r.signed && txjson && txjson.TransactionType !== 'SignIn') this.refreshUntilChanged(); } catch (e2) {}
+      try { if (r && r.signed && txjson && txjson.TransactionType !== 'SignIn') this.refreshUntilChanged(); } catch (_) {}
       return r;
+    } catch (e) {
+      DBG.error('signAndSubmit error:', e.message);
+      toast(e.message, 'err', 4000);
+      return { signed: false, error: e.message };
+    } finally {
+      if (critical) XRPL.exitTxCritical(label);
     }
-    catch (e) { DBG.error('signAndSubmit error:', e.message); toast(e.message, 'err', 4000); return { signed: false, error: e.message }; }
   },
   async connect() { return this.connectXaman(); },
   async connectXaman() {
@@ -7707,12 +8144,13 @@ const Wallet = {
   // or null if it can't be confirmed in time. Lets the swap loop learn a Xaman tx's on-ledger outcome.
   async resultCode(txid) {
     if (!txid) return null;
-    for (let i = 0; i < 8; i++) {
-      try { const r = await XRPL.req({ command: 'tx', transaction: txid });
-        if (r && r.result && r.result.validated) return (r.result.meta && r.result.meta.TransactionResult) || null; } catch {}
-      await new Promise(r => setTimeout(r, 1500));
+    XRPL.enterTxCritical('verify');
+    try {
+      const st = await TXPL.resolveHash(txid, null, { polls: 8, delay: 1500 });
+      return (st.state === 'validated-success' || st.state === 'validated-failure') ? st.code : null;
+    } finally {
+      XRPL.exitTxCritical('verify');
     }
-    return null;
   },
   // tfSetNoRipple (0x00020000) — disables rippling on a trustline. This is EXACTLY the flag Xaman sets on
   // every trustline it creates, so a line added or fixed here is identical in type to a Xaman one.
@@ -8753,7 +9191,7 @@ const LimitUI = {
     if (prog) { prog.style.display = ''; prog.innerHTML = ''; }
     const xaman = Wallet.walletType === 'xaman';
     if (!xaman) this._blocker(true);   // seed wallet burst-signs on-device — block the screen so nothing is tapped mid-place (Xaman shows its own approve sheet, so don't cover it)
-    let ok = 0; const failed = [];
+    let ok = 0; const failed = [], unresolved = [];
     try { window.xrpmanReact && window.xrpmanReact(nSell && !nBuy ? 'sell' : 'buy'); } catch {}
     // FAST PATH: loaded seed + multiple orders → pre-sign the whole batch and fire it into one ledger (no per-order wait)
     let batched = null;
@@ -8763,7 +9201,7 @@ const LimitUI = {
         isCancel: false, stop: () => this._cancel,
         onProgress: (d, tot) => this._blk('Placing ' + d + ' of ' + tot + '…<br><span class="lim-stopbtn" onclick="LimitUI._cancel=true">Stop</span>')
       });
-      if (batched) { ok = batched.ok; batched.failed.forEach(x => failed.push(x.o)); }
+      if (batched) { ok = batched.ok; batched.failed.forEach(x => failed.push(x.o)); (batched.unresolved || []).forEach(x => unresolved.push(x.o)); }
     }
     if (!batched) for (let i = 0; i < orders.length; i++) {
       if (this._cancel) break;
@@ -8779,14 +9217,17 @@ const LimitUI = {
     this._busy = false; this._cancel = false;
     this._blocker(false);
     if (addBtn) addBtn.disabled = !this.multiAllowed(); if (prog) prog.style.display = 'none';
-    toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (failed.length ? (' · ' + failed.length + ' failed') : '') + (stopped ? ' · stopped' : '') + ' ✓', failed.length ? 'work' : 'ok', 3400);
+    toast(ok + ' order' + (ok !== 1 ? 's' : '') + ' placed' + (failed.length ? (' · ' + failed.length + ' failed') : '') + (unresolved.length ? (' · ' + unresolved.length + ' unresolved') : '') + (stopped ? ' · stopped' : '') + ' ✓', (failed.length || unresolved.length) ? 'work' : 'ok', 3400);
     // A count is not a reason. If the ledger said why a rung was rejected, pass that on — this is the
     // difference between "1 failed" and "you ran out of reserve on the last rung".
     if (failed.length && batched && batched.reasons && batched.reasons.length) {
-      const why = batched.reasons.map(c => c === 'expired' ? 'It did not reach the network in time — tap PLACE again to retry.'
-        : c === 'unconfirmed' ? 'It could not be confirmed before the window closed — check the Orders tab before retrying.'
+      const why = batched.reasons.map(c => c === 'expired' ? 'It expired without validating — safe to retry.'
+        : c === 'not-submitted' ? 'It was never submitted — safe to retry.'
         : txResultMsg(c)).join(' ');
       setTimeout(() => toast(why, 'err', 9000), 900);
+    }
+    if (unresolved.length) {
+      setTimeout(() => toast(unresolved.length + ' signed order' + (unresolved.length === 1 ? '' : 's') + ' still unresolved — not queued for retry. Check Open Orders / Transactions before placing replacements.', 'err', 11000), 900);
     }
     try { Wallet.refresh(); App.refreshHeaderPrice(); } catch {}
     const rc = $('limRows');
@@ -10356,14 +10797,14 @@ const Skyfall = {
     do {
       const q = { command: 'account_objects', account: Wallet.addr, type: 'ticket', ledger_index: 'validated', limit: 400 };
       if (marker) q.marker = marker;
-      const r = await XRPL.req(q);
+      const r = await TXPL.request(q);
       ((r && r.result && r.result.account_objects) || []).forEach(o => { if (o.TicketSequence != null) out.push(Number(o.TicketSequence)); });
       marker = r && r.result && r.result.marker;
     } while (marker && ++g < 20);
     return out;
   },
   async _fee() {
-    try { const r = await XRPL.req({ command: 'fee' }); const d = r && r.result && r.result.drops; const v = Number(d && (d.open_ledger_fee || d.median_fee)) || 12; return String(Math.max(15, Math.min(2000, Math.ceil(v * 1.3)))); }
+    try { const r = await TXPL.request({ command: 'fee' }); const d = r && r.result && r.result.drops; const v = Number(d && (d.open_ledger_fee || d.median_fee)) || 12; return String(Math.max(15, Math.min(2000, Math.ceil(v * 1.3)))); }
     catch (e) { return '20'; }
   },
   // Reported from device testing: "create ticket worked, but no airdrop, and it is holding 5 XRP in
@@ -10375,7 +10816,7 @@ const Skyfall = {
   async _ledger(strict) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const r = await XRPL.req({ command: 'ledger_current' });
+        const r = await TXPL.request({ command: 'ledger_current' });
         const n = Number(r && r.result && r.result.ledger_current_index) || 0;
         if (n > 0) return n;
       } catch (e) {}
@@ -10388,7 +10829,7 @@ const Skyfall = {
   // the last VALIDATED one, which is the only number the network will not take back.
   async _ledgerV() {
     try {
-      const r = await XRPL.req({ command: 'ledger', ledger_index: 'validated' });
+      const r = await TXPL.request({ command: 'ledger', ledger_index: 'validated' });
       return Number((r && r.result && (r.result.ledger_index || (r.result.ledger && r.result.ledger.ledger_index)))) || 0;
     } catch (e) { return 0; }
   },
