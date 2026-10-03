@@ -10997,21 +10997,26 @@ const Skyfall = {
         XRPL.enterTxCritical('ticket payments');
         let rows;
         try {
+          // Submit while the TX lane is exclusively owned. Any lost response is reconciled only AFTER
+          // this exclusive returns; queueing TXPL.resolveHash from inside the lease would wait on itself.
           rows = await TXPL.exclusive('ticket-payments', async client => Promise.all(items.map(async it => {
             let code = null;
             try { const r = await client.submitAndWait(it.blob); code = r && r.result && r.result.meta && r.result.meta.TransactionResult; }
-            catch (e) {
-              // Keep the exact signed hash. Do not rebuild a Ticket payment just because its response was lost.
-              try {
-                const st = await TXPL.resolveHash(it.hash, lls, { polls: 8, delay: 1500 });
-                code = st.state === 'validated-success' ? 'tesSUCCESS'
-                  : st.state === 'validated-failure' ? st.code
-                  : st.state === 'expired' ? 'expired'
-                  : null;
-              } catch (_) {}
-            }
+            catch (_) {}
             return { to: it.to, hash: it.hash, ticket: it.ticket, code: code || 'unresolved', ok: code === 'tesSUCCESS' };
           })));
+          for (const row of rows) {
+            if (row.code !== 'unresolved') continue;
+            // Keep the exact signed hash. Do not rebuild a Ticket payment just because its response was lost.
+            try {
+              const st = await TXPL.resolveHash(row.hash, lls, { polls: 8, delay: 1500 });
+              row.code = st.state === 'validated-success' ? 'tesSUCCESS'
+                : st.state === 'validated-failure' ? st.code
+                : st.state === 'expired' ? 'expired'
+                : 'unresolved';
+              row.ok = row.code === 'tesSUCCESS';
+            } catch (_) {}
+          }
         } finally {
           XRPL.exitTxCritical('ticket payments');
         }
