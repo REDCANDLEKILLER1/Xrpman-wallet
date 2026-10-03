@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.117-transport-governor';
+const APP_VERSION = 'v2.6.118-transport-governor-tx-preflight';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3684,10 +3684,14 @@ const XRPL = {
     const msg = String((e && e.message) || '');
     const all = code + ' ' + msg;
     const overload = /tooBusy|slowDown|too much load|server is too busy|overload|noNetwork|noCurrent|amendmentBlocked|unavailable|rate.?limit|units quota|quota.*60s|HTTP 429|\b429\b/i.test(all);
-    if (appError && !overload) return { kind: 'ledger', health: false, appError, code, msg };
+    const timeout = /timeout|timed out/i.test(all);
+    const transport = /couldn.?t connect to rippled|not.?connected|connection|clos|websocket|network|disconnect|connect|socket/i.test(all);
+    // Transport-shaped failures must win over a generic e.data.error. xrpl.js may attach data to a
+    // connection exception; treating that as a ledger answer suppresses the safe pre-sign retry.
     if (overload) return { kind: 'overload', health: true, appError, code, msg };
-    if (/timeout|timed out/i.test(msg)) return { kind: 'timeout', health: true, appError, code, msg };
-    if (/clos|websocket|network|disconnect|connect|socket/i.test(msg)) return { kind: 'transport', health: true, appError, code, msg };
+    if (timeout) return { kind: 'timeout', health: true, appError, code, msg };
+    if (transport) return { kind: 'transport', health: true, appError, code, msg };
+    if (appError) return { kind: 'ledger', health: false, appError, code, msg };
     return { kind: 'request-error', health: true, appError, code, msg };
   },
   _priority(r) {
@@ -3932,11 +3936,11 @@ const XRPL = {
 // Dedicated transaction lane. READ failover never owns or disconnects this client.
 const TXPL = {
   client: null, connecting: null, _idx: 0, _activeNode: null,
-  _tail: Promise.resolve(),
+  _tail: Promise.resolve(), _lastHealthyAt: 0,
 
   _dropNow() {
     try { this.client && this.client.disconnect(); } catch (_) {}
-    this.client = null; this._activeNode = null;
+    this.client = null; this._activeNode = null; this._lastHealthyAt = 0;
   },
   _order() {
     const nodes = CONFIG.rpcNodes, order = [];
@@ -3956,6 +3960,7 @@ const TXPL = {
           c.on('error', err => { try { DBG.warn('TX socket error:', (err && err.message) || err); } catch (_) {} });
           await c.connect();
           this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node)); this.connecting = null;
+          this._lastHealthyAt = 0;
           try { DBG.info('TX client connected ' + node); } catch (_) {}
           return c;
         } catch (e) {
@@ -3982,9 +3987,33 @@ const TXPL = {
     this._tail = p.catch(() => {});
     return p;
   },
+  async _readyClient() {
+    // isConnected() can lag a dead request path. Prove the TX lane with one tiny request before
+    // autofill/signing. Recent proof is reused so bursts do not add one probe per transaction.
+    if (this.client && this.client.isConnected() && this._lastHealthyAt && now() - this._lastHealthyAt < 4000) return this.client;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const c = await this.get();
+      const node = this._activeNode;
+      try {
+        await c.request({ command: 'ledger_current' });
+        this._lastHealthyAt = now();
+        XRPL._noteHealthy(node);
+        return c;
+      } catch (e) {
+        lastErr = e;
+        const cl = XRPL._classify(e);
+        if (!cl.health) throw e;
+        try { DBG.warn('TX preflight failed ' + (node || '?') + ' [' + cl.kind + '] — rotating'); } catch (_) {}
+        this.invalidate(e);
+        if (attempt === 0) continue;
+      }
+    }
+    throw lastErr || new Error('TX lane preflight failed');
+  },
   exclusive(label, fn) {
     return this._enqueue(async () => {
-      const c = await this.get();
+      const c = await this._readyClient();
       return fn(c);
     });
   },
@@ -3996,6 +4025,7 @@ const TXPL = {
         const c = await this.get(), node = this._activeNode;
         try {
           const out = await c.request(r);
+          this._lastHealthyAt = now();
           XRPL._noteHealthy(node);
           return out;
         } catch (e) {
@@ -7460,10 +7490,12 @@ const LocalAdapter = {
         break;
       } catch (e) {
         lastErr = e;
-        DBG.error('Local sign/submit failed:', e && e.message);
+        const cl = XRPL._classify(e);
+        DBG.error('Local sign/submit failed:', (e && e.message), '[' + cl.kind + ']');
         // Before signing, rotating the TX lane is safe. After signing, never rebuild or blindly retry:
         // the exact hash may already have been broadcast.
-        if (!signedTx && attempt === 0 && XRPL._classify(e).health) {
+        if (!signedTx && attempt === 0 && cl.health) {
+          DBG.warn('TX pre-sign failure — rotating and retrying once');
           TXPL.invalidate(e);
           continue;
         }
