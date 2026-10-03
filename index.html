@@ -7668,7 +7668,6 @@ const LocalAdapter = {
         } catch (e) { DBG.warn('batch: Ticket release failed — ' + ((e && e.message) || e)); }
 
         if (unresolved.length) {
-          const byHash = new Map(prep.attempted.map(x => [x.ctx.txHash || x.hash, x]));
           const retryEntries = prep.attempted.filter(x => unresolved.includes(x.ctx));
           const second = await TXPL.reconcileSigned(retryEntries, lastLedger, { maxMs: 15000 });
           const still = [];
@@ -10977,7 +10976,6 @@ const Skyfall = {
         // one rather than burning a wave of Tickets discovering that.
         if (!(lls > 1000000)) throw new Error('Refusing to sign with an implausible ledger window (' + lls + ') — nothing was sent.');
         waveLls = lls;   // the finally block needs it to know when this wave's Tickets are safe to cancel
-        const client = await XRPL.get();
         const items = [];
         for (let j = 0; j < n; j++) {
           const to = list[cursor + j].to;
@@ -10996,12 +10994,27 @@ const Skyfall = {
 
         try { DBG.info('skyfall wave ' + waveNo + ': signed ' + items.length + ' payment(s) of ' + tokPrec(per) + ' ' + tok.sym + ', fee ' + fee + ', window ' + lls); } catch (e) {}
         this._msg('Wave ' + waveNo + ' · sending ' + n + ' payments…');
-        const rows = await Promise.all(items.map(async it => {
-          let code = null;
-          try { const r = await client.submitAndWait(it.blob); code = r && r.result && r.result.meta && r.result.meta.TransactionResult; }
-          catch (e) { try { code = await Wallet.resultCode(it.hash); } catch (e2) {} }   // never assume a lost response means failure
-          return { to: it.to, hash: it.hash, ticket: it.ticket, code: code || 'unresolved', ok: code === 'tesSUCCESS' };
-        }));
+        XRPL.enterTxCritical('ticket payments');
+        let rows;
+        try {
+          rows = await TXPL.exclusive('ticket-payments', async client => Promise.all(items.map(async it => {
+            let code = null;
+            try { const r = await client.submitAndWait(it.blob); code = r && r.result && r.result.meta && r.result.meta.TransactionResult; }
+            catch (e) {
+              // Keep the exact signed hash. Do not rebuild a Ticket payment just because its response was lost.
+              try {
+                const st = await TXPL.resolveHash(it.hash, lls, { polls: 8, delay: 1500 });
+                code = st.state === 'validated-success' ? 'tesSUCCESS'
+                  : st.state === 'validated-failure' ? st.code
+                  : st.state === 'expired' ? 'expired'
+                  : null;
+              } catch (_) {}
+            }
+            return { to: it.to, hash: it.hash, ticket: it.ticket, code: code || 'unresolved', ok: code === 'tesSUCCESS' };
+          })));
+        } finally {
+          XRPL.exitTxCritical('ticket payments');
+        }
         try {
           const tally = {}; rows.forEach(r => { tally[r.code] = (tally[r.code] || 0) + 1; });
           DBG.info('skyfall wave ' + waveNo + ': ' + Object.keys(tally).map(k => k + '×' + tally[k]).join(', '));
