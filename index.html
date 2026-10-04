@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.123-adaptive-rpc-recovery';
+const APP_VERSION = 'v2.6.124-rpc-cooldown-enforcement';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3682,6 +3682,7 @@ const XRPL = {
     try { DBG.info(msg); } catch (_) {}
   },
   _classify(e) {
+    if (e && e.code === 'XRPL_COOLDOWN') return { kind: 'cooldown', health: false, msg: e.message };
     const appError = e && e.data && e.data.error;
     const code = appError ? String(e.data.error) : '';
     const msg = String((e && e.message) || '');
@@ -3714,24 +3715,38 @@ const XRPL = {
   _key(r) { return String((r && r.command) || '?') + ':' + this._stable(r || {}); },
   _cacheMs(r) { return r && r.command === 'book_offers' ? 300 : 0; },
   _isCooled(node) { return !!(node && this._down[node] && now() < this._down[node]); },
+  _nodeReadyAt(node) { return Math.max(this._down[node] || 0, this._connectDown[node] || 0); },
+  _nextNodeAt() { return Math.min(...CONFIG.rpcNodes.map(n => this._nodeReadyAt(n))); },
+  _readReadyAt() {
+    return this.client && this.client.isConnected() && !this._isCooled(this._activeNode) ? now() : this._nextNodeAt();
+  },
+  _cooldownError() {
+    const e = new Error('Network is recovering — please wait before retrying.');
+    e.code = 'XRPL_COOLDOWN'; e.retryAt = Math.max(now() + 1, this._nextNodeAt());
+    return e;
+  },
+  _retryAfterMs(e) {
+    const message = String((e && e.message) || '') + ' ' + String((e && e.data && e.data.error_message) || '');
+    const match = message.match(/retry in\s*~?\s*(\d+)\s*ms/i);
+    const ms = match ? Number(match[1]) : 0;
+    return ms > 0 && ms <= 86400000 ? ms + 1000 : 0;
+  },
   _connectionOrder(idx) {
     const nodes = CONFIG.rpcNodes, order = [];
     for (let k = 0; k < nodes.length; k++) order.push(nodes[(idx + k) % nodes.length]);
-    // A failed handshake is different from a busy, reachable server. Keep it out of both
-    // lanes' normal rotation for minutes, even after the shorter request cooldown expires.
-    const reachable = order.filter(n => !(now() < (this._connectDown[n] || 0)));
-    const fresh = reachable.filter(n => !this._isCooled(n));
-    if (fresh.length) return fresh;
-    if (reachable.length) return reachable.sort((a, b) => (this._down[a] || 0) - (this._down[b] || 0));
-    // Preserve recovery if every endpoint failed; try the earliest eligible endpoint first.
-    return order.sort((a, b) => (this._connectDown[a] || 0) - (this._connectDown[b] || 0));
+    // No last-resort bypass: reconnecting to a cooling server spends more quota without
+    // making its retry window expire. The READ queue resumes at the earliest eligible node.
+    return order.filter(n => this._nodeReadyAt(n) <= now());
   },
   _connectFailed(node, e) {
+    const kind = this._classify(e).kind;
+    if (kind === 'overload') return this.noteNodeFailure(node, kind, e);
     const n = Math.min(3, (this._connectFails[node] || 0) + 1);
     this._connectFails[node] = n;
-    const delay = Math.min(900000, 300000 * Math.pow(2, n - 1));
+    // A quick connection failure after mobile resume can recover sooner than a full timeout.
+    const delay = Math.min(900000, (kind === 'timeout' ? 300000 : 15000) * Math.pow(2, n - 1));
     this._connectDown[node] = now() + delay;
-    this.noteNodeFailure(node, this._classify(e).kind);
+    this.noteNodeFailure(node, kind, e);
     return delay;
   },
   _connected(node) { delete this._connectDown[node]; delete this._connectFails[node]; },
@@ -3785,14 +3800,14 @@ const XRPL = {
     }
     this._schedulePump(Math.max(1000, this._backpressureUntil - now()));
   },
-  noteNodeFailure(node, kind) {
+  noteNodeFailure(node, kind, error) {
     if (!node) return this.COOLDOWN;
     const n = Math.min(5, (this._failCount[node] || 0) + 1);
     this._failCount[node] = n;
     const base = kind === 'overload' ? 30000 : kind === 'timeout' ? 10000 : 7000;
     const raw = Math.min(300000, base * Math.pow(2, n - 1));
     const jitter = 0.85 + Math.random() * 0.30;
-    const delay = Math.round(raw * jitter);
+    const delay = Math.max(Math.round(raw * jitter), this._retryAfterMs(error));
     this._down[node] = Math.max(this._down[node] || 0, now() + delay);
     if (kind === 'overload') this._activateBackpressure(delay);
     else this._activateBackpressure(Math.min(delay, 5000));
@@ -3837,14 +3852,19 @@ const XRPL = {
   },
 
   async get() {
-    if (this.client && this.client.isConnected()) return this.client;
+    if (this.client && this.client.isConnected()) {
+      if (!this._isCooled(this._activeNode)) return this.client;
+      this._drop();
+      if (this.client) throw this._cooldownError(); // let existing READ requests drain first
+    }
     if (this.client && !this.client.isConnected()) this._dropNow();
     if (this.connecting) return this.connecting;
-    this.connecting = (async () => {
+    const pending = (async () => {
       let lastErr;
       const nodes = CONFIG.rpcNodes;
       const tryList = this._connectionOrder(this._idx);
       for (const node of tryList) {
+        if (this._nodeReadyAt(node) > now()) continue; // another lane may have just cooled it
         let c;
         try {
           DBG.info('XRPL connecting:', node);
@@ -3854,7 +3874,7 @@ const XRPL = {
           this._connected(node);
           DBG.info('✓ XRPL connected:', node);
           this._idx = Math.max(0, nodes.indexOf(node));
-          this.client = c; this._activeNode = node; this.connecting = null;
+          this.client = c; this._activeNode = node;
           return c;
         } catch (e) {
           lastErr = e;
@@ -3863,10 +3883,12 @@ const XRPL = {
           DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · retry after ' + delay / 1000 + 's · ' + ((e && e.message) || e));
         }
       }
-      this.connecting = null;
+      if (this._nextNodeAt() > now()) throw this._cooldownError();
       throw new Error('Could not connect to any XRPL node (' + (lastErr && lastErr.message) + ')');
     })();
-    return this.connecting;
+    this.connecting = pending;
+    try { return await pending; }
+    finally { if (this.connecting === pending) this.connecting = null; }
   },
 
   _schedulePump(ms = 0) {
@@ -3885,6 +3907,15 @@ const XRPL = {
   _pump() {
     if (this._active >= (this.backpressureActive() ? 1 : this._recoveryLimit)) return;
     if (!this._queue.length) return;
+    if (this.client && this._isCooled(this._activeNode)) this._rotatePending = true;
+    this._maybeRotate();
+    if (this._rotatePending) return;
+    const readyAt = this._readReadyAt();
+    if (readyAt > now()) {
+      this._diag('all-cooled', 'READ recovery wait ' + Math.ceil((readyAt - now()) / 1000) + 's · no eligible endpoint', 10000);
+      this._schedulePump(readyAt - now());
+      return;
+    }
 
     if (!this.backpressureActive() && this._recoveryLimit < this.MAX_READ_CONCURRENCY && !this._recoveryAnnounced) {
       this._recoveryAnnounced = true;
@@ -3919,9 +3950,11 @@ const XRPL = {
     const history = task.r.command === 'account_tx';
     if (history) { this._historyActive++; this._historyNextAt = now() + this._historyGap(); }
     let requeued = false;
+    let node = null;
     try {
       const c = await this.get();
-      const node = this._activeNode;
+      node = this._activeNode;
+      if (this._isCooled(node)) throw this._cooldownError();
       const out = await c.request(task.r);
       if (history) this._historyResult(true);
       const cm = this._cacheMs(task.r);
@@ -3930,12 +3963,13 @@ const XRPL = {
       this._complete(task, null, out);
     } catch (e) {
       const cl = this._classify(e);
-      if (!cl.health) {
+      if (cl.kind === 'cooldown') {
+        task.notBefore = e.retryAt; this._queue.push(task); requeued = true;
+      } else if (!cl.health) {
         this._complete(task, e);
       } else {
         if (history) this._historyResult(false);
-        const node = this._activeNode;
-        const cool = this.noteNodeFailure(node, cl.kind);
+        const cool = this.noteNodeFailure(node, cl.kind, e);
         if (cl.kind === 'transport' || cl.kind === 'timeout') this._transportStrikes++;
         if (cl.kind === 'overload' || !this.client || !this.client.isConnected() || this._transportStrikes >= 2) this._rotatePending = true;
         try {
@@ -4009,16 +4043,17 @@ const TXPL = {
     if (this.client && this.client.isConnected()) return this.client;
     if (this.client && !this.client.isConnected()) this._dropNow();
     if (this.connecting) return this.connecting;
-    this.connecting = (async () => {
+    const pending = (async () => {
       let lastErr;
       for (const node of this._order()) {
+        if (XRPL._nodeReadyAt(node) > now()) continue;
         let c;
         try {
           c = new xrpl.Client(node, { connectionTimeout: XRPL.CONNECT_TIMEOUT_MS, timeout: 25000 });
           c.on('error', err => { try { DBG.warn('TX socket error:', (err && err.message) || err); } catch (_) {} });
           await c.connect();
           XRPL._connected(node);
-          this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node)); this.connecting = null;
+          this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node));
           this._lastHealthyAt = 0;
           try { DBG.info('TX client connected ' + node); } catch (_) {}
           return c;
@@ -4029,15 +4064,17 @@ const TXPL = {
           try { DBG.warn('TX node DOWN [connect-fail] ' + node + ' · retry after ' + delay / 1000 + 's · ' + ((e && e.message) || e)); } catch (_) {}
         }
       }
-      this.connecting = null;
+      if (XRPL._nextNodeAt() > now()) throw XRPL._cooldownError();
       throw new Error('Could not connect TX lane to rippled (' + ((lastErr && lastErr.message) || 'all nodes failed') + ')');
     })();
-    return this.connecting;
+    this.connecting = pending;
+    try { return await pending; }
+    finally { if (this.connecting === pending) this.connecting = null; }
   },
   invalidate(e) {
     const node = this._activeNode;
     const cl = XRPL._classify(e || new Error('TX transport invalidated'));
-    if (node && cl.health) XRPL.noteNodeFailure(node, cl.kind);
+    if (node && cl.health) XRPL.noteNodeFailure(node, cl.kind, e);
     this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
     this._dropNow();
   },
@@ -4105,7 +4142,7 @@ const TXPL = {
           lastErr = e;
           const cl = XRPL._classify(e);
           if (!cl.health) throw e;
-          XRPL.noteNodeFailure(node, cl.kind);
+          XRPL.noteNodeFailure(node, cl.kind, e);
           this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
           this._dropNow();
           if (n + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 350));
@@ -4391,7 +4428,7 @@ const Data = {
           const noPool = /actNotFound|entryNotFound|objectNotFound|ammNotFound|noSuchAmm|noPool/i.test(code);
           if (!noPool) { if (opts.strict) throw e; selBlocked = true; break; }
         }
-        else if (opts.strict && XRPL._classify(e).health) throw e;
+        else if (opts.strict && (XRPL._classify(e).health || e.code === 'XRPL_COOLDOWN')) throw e;
       }
     }
     if (selBlocked) {
@@ -10083,6 +10120,11 @@ const Swap = {
       this._lastEst = null;
     }
     const readOpts = { foreground: true, timeoutMs: 12000, strict: !!opts.fresh };
+    if (opts.fresh && XRPL._readReadyAt() > now()) {
+      const error = XRPL._cooldownError();
+      if (paint()) { this._lastEst = null; $('estRoute').textContent = t(error.message); }
+      throw error;
+    }
     const started = now();
     const [poolResult, bookResult] = await Promise.allSettled([
       Data.getPool(!!opts.fresh, readOpts), Data.bookQuote(mode, amt, readOpts)
@@ -10090,8 +10132,9 @@ const Swap = {
     if (!current()) { try { DBG.info('Quote discarded: trade inputs changed'); } catch {} return null; }
     // Never replace an executable quote with a stale fallback after a failed fresh read.
     if (opts.fresh && (poolResult.status === 'rejected' || bookResult.status === 'rejected')) {
-      if (paint()) { this._lastEst = null; $('estRoute').textContent = t('Quote unavailable — tap Trade to retry'); }
-      throw new Error('Quote unavailable — tap Trade to retry');
+      const error = XRPL._readReadyAt() > now() ? XRPL._cooldownError() : new Error('Quote unavailable — tap Trade to retry');
+      if (paint()) { this._lastEst = null; $('estRoute').textContent = t(error.message); }
+      throw error;
     }
     const pool = poolResult.status === 'fulfilled' ? poolResult.value : null;
     let out, impact, route, fee = 0;
@@ -10199,6 +10242,7 @@ const Swap = {
     const amt = Number($('amtInput').value);
     if (!amt || amt <= 0) { toast('Enter an amount', 'work'); return; }
     const mode = this.mode, orderType = this.otype, account = Wallet.addr, walletType = Wallet.walletType;
+    if (XRPL._readReadyAt() > now()) throw XRPL._cooldownError();
     if (walletType === 'local') TXPL.warm();
     const tokenKey = TK().issuer + '|' + curCode(TK().currency);
     const valid = () => this.mode === mode && this.otype === orderType && Number($('amtInput').value) === amt && Wallet.addr === account && Wallet.walletType === walletType && TK().issuer + '|' + curCode(TK().currency) === tokenKey;
@@ -12190,9 +12234,9 @@ Object.assign(I18N.dict.fr, {"previous writes confirmed — review Transactions"
 Object.assign(I18N.dict.es, {"previous writes confirmed — review Transactions": "operaciones anteriores confirmadas — revisa Transacciones", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "La creación de Tickets sigue sin resolverse. No se enviaron cancelaciones alternativas. Revisa Transacciones y Tickets sin usar antes de reintentar.", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "Cancelación en pausa — algunos resultados siguen sin resolverse. Revisa Transacciones antes de reintentar.", "Previous NFT write reconciled. Review Transactions before starting another action.": "La operación NFT anterior se ha conciliado. Revisa Transacciones antes de iniciar otra acción.", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "La operación NFT anterior sigue sin resolverse. Reemplazo bloqueado; revisa Transacciones."});
 Object.assign(I18N.dict.ja, {"previous writes confirmed — review Transactions": "以前の書き込みを確認済み — 取引履歴を確認してください", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "Ticketの作成結果は未確定です。代替のキャンセルは送信していません。再試行前に取引履歴と未使用Ticketsを確認してください。", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "キャンセルを一時停止しました。一部の取引結果が未確定です。再試行前に取引履歴を確認してください。", "Previous NFT write reconciled. Review Transactions before starting another action.": "以前のNFT書き込み結果を確認しました。別の操作を始める前に取引履歴を確認してください。", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "以前のNFT書き込みは未確定です。再送信はブロック中です。取引履歴を確認してください。"});
 
-Object.assign(I18N.dict.fr, {"Updating quote…": "Actualisation de l’estimation…", "Quoting…": "Estimation…", "Quote unavailable — tap Trade to retry": "Estimation indisponible — appuyez sur Trader pour réessayer", "Trade inputs changed — review and tap Trade again": "Les détails ont changé — vérifiez puis appuyez à nouveau sur Trader", "Wallet changed or locked — review and try again": "Portefeuille modifié ou verrouillé — vérifiez puis réessayez"});
-Object.assign(I18N.dict.es, {"Updating quote…": "Actualizando estimación…", "Quoting…": "Calculando…", "Quote unavailable — tap Trade to retry": "Estimación no disponible — pulsa Operar para reintentar", "Trade inputs changed — review and tap Trade again": "Los datos cambiaron — revísalos y vuelve a pulsar Operar", "Wallet changed or locked — review and try again": "La cartera cambió o se bloqueó — revisa y vuelve a intentar"});
-Object.assign(I18N.dict.ja, {"Updating quote…": "見積もりを更新中…", "Quoting…": "見積もり中…", "Quote unavailable — tap Trade to retry": "見積もりを取得できません。「取引」を押して再試行してください", "Trade inputs changed — review and tap Trade again": "取引内容が変更されました。確認して再度「取引」を押してください", "Wallet changed or locked — review and try again": "ウォレットが変更またはロックされました。確認して再試行してください"});
+Object.assign(I18N.dict.fr, {"Network is recovering — please wait before retrying.": "Le réseau se rétablit — veuillez patienter avant de réessayer.", "Updating quote…": "Actualisation de l’estimation…", "Quoting…": "Estimation…", "Quote unavailable — tap Trade to retry": "Estimation indisponible — appuyez sur Trader pour réessayer", "Trade inputs changed — review and tap Trade again": "Les détails ont changé — vérifiez puis appuyez à nouveau sur Trader", "Wallet changed or locked — review and try again": "Portefeuille modifié ou verrouillé — vérifiez puis réessayez"});
+Object.assign(I18N.dict.es, {"Network is recovering — please wait before retrying.": "La red se está recuperando — espera antes de reintentar.", "Updating quote…": "Actualizando estimación…", "Quoting…": "Calculando…", "Quote unavailable — tap Trade to retry": "Estimación no disponible — pulsa Operar para reintentar", "Trade inputs changed — review and tap Trade again": "Los datos cambiaron — revísalos y vuelve a pulsar Operar", "Wallet changed or locked — review and try again": "La cartera cambió o se bloqueó — revisa y vuelve a intentar"});
+Object.assign(I18N.dict.ja, {"Network is recovering — please wait before retrying.": "ネットワークは復旧中です。しばらく待ってから再試行してください。", "Updating quote…": "見積もりを更新中…", "Quoting…": "見積もり中…", "Quote unavailable — tap Trade to retry": "見積もりを取得できません。「取引」を押して再試行してください", "Trade inputs changed — review and tap Trade again": "取引内容が変更されました。確認して再度「取引」を押してください", "Wallet changed or locked — review and try again": "ウォレットが変更またはロックされました。確認して再試行してください"});
 
 const NFT = {
   // Raced against each other in _raceFetch — first OK response wins, losers are aborted. Keep them on

@@ -295,16 +295,68 @@ test('TX connection failure is logged and quarantined without affecting an exist
  assert.equal(c.XRPL.client,read);assert.deepEqual(closed,['wss://mock-a']);assert(c.logs.some(x=>String(x[1]).includes('TX node DOWN [connect-fail]')));
  assert(c.XRPL._connectDown['wss://mock-a']>c.now()+290000);
 });
-test('all cooled endpoints retain a recovery path, preferring reachable servers over failed handshakes',async()=>{
- const c=ctx();manualClock(c);c.XRPL._down={'wss://mock-a':200000,'wss://mock-b':300000};c.XRPL._connectDown={'wss://mock-a':400000};
- assert.deepEqual(Array.from(c.TXPL._order()),['wss://mock-b']);
- c.XRPL._connectDown['wss://mock-b']=500000;
- c.xrpl.Client=class{constructor(node){this.node=node;}on(){}isConnected(){return true;}async connect(){}};
- assert.equal((await c.XRPL.get()).node,'wss://mock-a');assert.equal(c.XRPL._connectDown['wss://mock-a'],undefined);
+test('all cooled endpoints wait without reconnecting, then queued balance reads resume at eligibility',async()=>{
+ const c=ctx(),clock=manualClock(c);let connects=0,reads=0;
+ c.XRPL._down={'wss://mock-a':170000};c.XRPL._connectDown={'wss://mock-b':400000};
+ c.xrpl.Client=class{on(){}isConnected(){return true;}async connect(){connects++;}async request(){reads++;return {result:{}};}};
+ const p=c.XRPL.req({command:'account_info',account:'wallet'});await new Promise(setImmediate);assert.equal(connects,0);
+ await assert.rejects(c.TXPL.get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(connects,0);
+ clock.advance(69999);c.XRPL._pump();await new Promise(setImmediate);assert.equal(connects,0);
+ clock.advance(1);c.XRPL._pump();await p;assert.deepEqual([connects,reads],[1,1]);assert.equal(c.XRPL._queue.length,0);
+});
+
+for(const lane of ['XRPL','TXPL']) test(`${lane} cooldown rejection clears connection single-flight so a later connection can succeed`,async()=>{
+ const c=ctx(),clock=manualClock(c);let connects=0;c.XRPL._down={'wss://mock-a':110000,'wss://mock-b':120000};
+ c.xrpl.Client=class{on(){}isConnected(){return true;}async connect(){connects++;}};
+ await assert.rejects(c[lane].get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(c[lane].connecting,null);assert.equal(connects,0);
+ clock.advance(10000);await c[lane].get();assert.equal(connects,1);assert.equal(c[lane].connecting,null);
+});
+
+test('provider retry-in delay is honored even for foreground reads and repeated taps',async()=>{
+ const c=ctx(),clock=manualClock(c);let connects=0,reads=0;c.XRPL._connectDown={'wss://mock-b':400000};
+ c.xrpl.Client=class{on(){}isConnected(){return true;}async connect(){connects++;}async disconnect(){}async request(){reads++;if(reads===1){const e=new Error('rate limit: units quota (10000 per 60s) exhausted, retry in ~68364ms');e.data={error:'slowDown'};throw e;}return {result:{}};}};
+ const p=c.XRPL.req({command:'amm_info'},{foreground:true});await new Promise(setImmediate);assert.equal(reads,1);assert(c.XRPL._down['wss://mock-a']>=169364);
+ const p2=c.XRPL.req({command:'amm_info'},{foreground:true});assert.equal(p,p2);
+ clock.advance(68364);c.XRPL._pump();await new Promise(setImmediate);assert.deepEqual([connects,reads],[1,1]);
+ clock.set(c.XRPL._down['wss://mock-a']);c.XRPL._pump();await p;assert.deepEqual([connects,reads],[2,2]);
+});
+
+test('quota errors during connect honor provider delay without becoming five-minute handshake failures',async()=>{
+ const c=ctx(),clock=manualClock(c);let connects=0;c.XRPL._connectDown={'wss://mock-b':400000};
+ c.xrpl.Client=class{on(){}isConnected(){return true;}async disconnect(){}async connect(){connects++;if(connects===1){const e=new Error('slowDown');e.data={error:'slowDown',error_message:'retry in ~68364ms'};throw e;}}};
+ await assert.rejects(c.XRPL.get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(c.XRPL._connectDown['wss://mock-a'],undefined);assert.equal(c.XRPL._down['wss://mock-a'],169364);
+ await assert.rejects(c.TXPL.get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(connects,1);
+ clock.advance(69364);await c.XRPL.get();assert.equal(connects,2);
+});
+
+test('quick connection failures retry after 15/30 seconds and reset after a successful connection',async()=>{
+ const c=ctx(),clock=manualClock(c);let connects=0;c.XRPL._connectDown={'wss://mock-b':400000};
+ c.xrpl.Client=class{on(){}isConnected(){return true;}async disconnect(){}async connect(){if(++connects<=2)throw new Error('Connection failed');}};
+ await assert.rejects(c.XRPL.get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(c.XRPL._connectDown['wss://mock-a'],115000);
+ clock.advance(14999);await assert.rejects(c.XRPL.get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(connects,1);
+ clock.advance(1);await assert.rejects(c.XRPL.get(),e=>e.code==='XRPL_COOLDOWN');assert.equal(c.XRPL._connectDown['wss://mock-a'],145000);
+ clock.advance(30000);await c.XRPL.get();assert.equal(connects,3);assert.equal(c.XRPL._connectDown['wss://mock-a'],undefined);assert.equal(c.XRPL._connectFails['wss://mock-a'],undefined);
+});
+
+test('READ rotation drains in-flight requests before dispatching queued work on a healthy node',async()=>{
+ const c=ctx();manualClock(c);let finish;const calls=[],cl={isConnected:()=>true,disconnect:async()=>{},request:q=>{calls.push('A:'+q.account);return q.account==='bad'?Promise.reject(new Error('tooBusy')):new Promise(r=>finish=r);}};
+ c.XRPL.client=cl;c.XRPL._activeNode='wss://mock-a';
+ c.xrpl.Client=class{on(){}isConnected(){return true;}async connect(){}async request(q){calls.push('B:'+q.account);return {result:{}};}};
+ const a=c.XRPL.req({command:'account_info',account:'bad'}),b=c.XRPL.req({command:'account_info',account:'slow'});await new Promise(setImmediate);
+ const next=c.XRPL.req({command:'account_info',account:'next'});await new Promise(setImmediate);assert.deepEqual(calls,['A:bad','A:slow']);
+ finish({result:{}});await b;await next;assert(calls.includes('B:next'));assert(!calls.includes('A:next'));
+ // Release the original bounded retry without requiring real timers.
+ c.now=()=>Date.now()+600000;c.XRPL._pump();await a;
+});
+
+test('DEGEN sell during full network cooldown clears preparation and never signs, including after recovery',async()=>{
+ const c=swapContext(),clock=manualClock(c);c.Swap.mode='sell';c.Swap.degen=true;c.XRPL._down={'wss://mock-a':170000,'wss://mock-b':180000};let reads=0;c.Data.getPool=async()=>{reads++;return c.pool;};
+ await c.Swap.confirm();assert.equal(c.sent.length,0);assert.equal(reads,0);assert.equal(c.Swap._preparing,false);assert.equal(c.XRPL._tradePreparing,0);assert(c.messages.some(m=>/Network is recovering/.test(m[0])));
+ clock.advance(200000);c.XRPL._pump();await new Promise(setImmediate);assert.equal(c.sent.length,0);
 });
 test('history overload pauses retries for 60 then 120 seconds while foreground reads keep working',async()=>{
  const c=ctx(),clock=manualClock(c);let history=0;const commands=[];
- c.XRPL.get=async()=>{c.XRPL._activeNode='wss://mock-a';return {request:async q=>{commands.push(q.command);if(q.command==='account_tx'&&++history<=2)throw new Error('tooBusy');return {result:{}};}};};
+ c.XRPL.get=async()=>{c.XRPL._activeNode=c.XRPL._connectionOrder(0)[0];return {request:async q=>{commands.push(q.command);if(q.command==='account_tx'&&++history<=2)throw new Error('tooBusy');return {result:{}};}};};
  const first=c.XRPL.req({command:'account_tx',account:'A'});const rejected=assert.rejects(first,/tooBusy/);
  await new Promise(setImmediate);assert.equal(history,1);
  await c.XRPL.req({command:'amm_info'},{foreground:true});await c.XRPL.req({command:'account_info',account:'wallet'});assert.equal(history,1);
