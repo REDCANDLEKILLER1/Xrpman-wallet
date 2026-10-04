@@ -1,0 +1,92 @@
+// Offline chart/navigation and cancellation tests. No network, keys, or real signing.
+// Run: node tests/chart-stability.cjs [path/to/index.html]
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict');const {test}=require('node:test');
+const source=fs.readFileSync(process.argv[2]||path.join(__dirname,'..','index.html'),'utf8');
+const flush=()=>new Promise(setImmediate),never=()=>new Promise(()=>{});
+function context(){
+ let time=1791133800000,id=0;const timers=new Map(),els={},storage={},logs=[];
+ const el=name=>els[name]||(els[name]={innerHTML:'',textContent:'',disabled:false,dataset:{},style:{},clientHeight:300,clientWidth:400,classList:{add(){},remove(){},toggle(){},contains:()=>true},querySelector:()=>null,querySelectorAll:()=>[]});
+ const c=vm.createContext({now:()=>time,Date,console,Map,Set,Promise,Number,Math,JSON,
+  setTimeout:(fn,ms)=>{timers.set(++id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>1,clearInterval(){},requestAnimationFrame:fn=>fn(),
+  $:el,document:{hidden:false,body:el('body'),querySelectorAll:()=>[],querySelector:()=>null},window:{},
+  TK:()=>c.token,curCode:x=>x,curCanon:x=>x,short:x=>x,t:x=>x,I18N:{t:x=>x},fmt:String,toast:(...x)=>logs.push(x),
+  lsGet:(k,d)=>storage[k]||d,lsSet:(k,v)=>storage[k]=v,TF_SEC:{'1m':60,'5m':300,'15m':900,'1h':3600,'6h':21600,'24h':86400,'7d':604800},
+  DBG:Object.fromEntries(['info','warn','error'].map(k=>[k,(...x)=>logs.push(x)])),
+  XRPL:{shouldDeferBackground:()=>true,req:never},Wallet:{addr:'wallet-A',walletType:'local',refresh(){},signAndSubmit:never},Xaman:{newCid:()=>''},LocalAdapter:{signSubmitBatch:never},LightweightCharts:{},App:{tab:'trades'},Cockpit:{onChartRendered(){}},Alerts:{check(){}},
+ });
+ c.token={issuer:'issuer-A',currency:'TOK'};c.Data={_poolFallback:()=>null,ohlc:async()=>[],spotXRP:never,getPool:never,ammTrades:never,freshenFront:never,accountTrades:never};
+ vm.runInContext(source.slice(source.indexOf('const Chart = {'),source.indexOf('const Adapters = {'))+'\nglobalThis.Chart=Chart;',c);
+ vm.runInContext(source.slice(source.indexOf('const Adapters = {'),source.indexOf('const Intel = {'))+'\nglobalThis.Adapters=Adapters;',c);
+ vm.runInContext(source.slice(source.indexOf('const LimitUI = {'),source.indexOf('const Swap = {'))+'\nglobalThis.LimitUI=LimitUI;',c);
+ const series={setData:d=>c.drawn=d,seriesType:()=> 'Candlestick',applyOptions(){},setMarkers(){},createPriceLine:()=>({}),removePriceLine(){}};
+ const scale={applyOptions(){},setVisibleLogicalRange(){},fitContent(){}};
+ c.Chart.ensure=()=>{c.Chart.inst={applyOptions(){},priceScale:()=>scale,timeScale:()=>scale,removeSeries(){},addCandlestickSeries:()=>series,addLineSeries:()=>series};};
+ c.Chart._drawOverlays=()=>{};c.Chart._drawFib=()=>{};c.Chart.startLive=()=>{};
+ c.Chart._preloadTok='issuer-A|TOK';
+ const bar=el('bar');c.LimitUI._ooRoot={querySelector:s=>s==='.lim-oo-bar'?bar:null,querySelectorAll:()=>[]};c.LimitUI._openTotal=20;c.LimitUI._queue=new Set([1,2]);c.LimitUI._offers={1:{},2:{}};c.LimitUI.loadOpen=()=>{};
+ c.storage=storage;c.logs=logs;c.els=els;c.el=el;c.bar=bar;c.timers=timers;c.advance=ms=>time+=ms;c.fire=ms=>{for(const [i,t]of [...timers])if(t.ms===ms){timers.delete(i);t.fn();}};
+ return c;
+}
+const candles=(sec=3600)=>Array.from({length:25},(_,i)=>({time:1791000000+i*sec,open:1,high:1,low:1,close:1,volume:0}));
+
+test('HTTP candles render without waiting for a blocked AMM spot request',async()=>{
+ const c=context();c.Data.ohlc=async()=>candles();let finished=false;c.Chart.render().then(()=>finished=true);await flush();assert.equal(finished,true);assert.equal(c.drawn.length,25);assert.equal(c.Chart._renderBusy,false);
+});
+test('cached ledger candles never await a network front catch-up',async()=>{
+ const c=context();c.Data._ammtr_pool={data:[{ts:1791000000000,priceXRP:1},{ts:1791000060000,priceXRP:2}]};let calls=0;c.Data.freshenFront=()=>{calls++;return never();};let result;
+ c.Adapters.loadChartCandlesFromTxHistory('1m',{account:'pool',token:c.token,cachedOnly:true}).then(x=>result=x);await flush();assert(result?.length);assert.equal(calls,0);
+});
+test('switching back to cached timeframe releases an older pending render and drops its late result',async()=>{
+ const c=context();let resolve;c.Data.ohlc=()=>new Promise(r=>resolve=r);c.Chart.tf='5m';const old=c.Chart.render();await flush();
+ c.Chart._cc={'1h|issuer-A|TOK':{data:candles(),src:'live',ts:c.now()}};c.Chart.tf='1h';await c.Chart.render();await flush();assert.equal(c.Chart._renderBusy,false);assert.equal(c.drawn?.length,25);
+ resolve(candles(300));await old;await flush();assert.equal(c.Chart.tf,'1h');assert.equal(c.drawn[1].time-c.drawn[0].time,3600);
+});
+test('provider outage keeps previously cached real candles, even on forced refresh',async()=>{
+ const c=context();c.Data.spotXRP=async()=>({price:1,src:'AMM'});c.Data._poolFallback=()=>({price:1});c.Chart._cc={'5m|issuer-A|TOK':{data:candles(300),src:'live',ts:0}};
+ const b=await c.Chart._computeCandles('5m',{token:c.token});assert.equal(b.src,'live');assert.equal(b.data.length,25);assert.equal(b.data[1].time-b.data[0].time,300);
+});
+test('cancel-all immediately displays a spinner and blocks duplicate taps while reading orders',async()=>{
+ const c=context();let queries=0,resolve;c.XRPL.req=()=>{queries++;return new Promise(r=>resolve=r);};const a=c.LimitUI.cancelAll();const b=c.LimitUI.cancelAll();await flush();assert.equal(queries,1);assert.match(c.bar.innerHTML,/btn-spin/);assert.equal(c.LimitUI._busy,true);
+ resolve({result:{offers:[]}});await Promise.all([a,b]);assert.equal(c.LimitUI._busy,false);assert.doesNotMatch(c.bar.innerHTML,/btn-spin/);
+});
+test('queued-cancel spinner survives bar redraw and clears on batch failure',async()=>{
+ const c=context();let reject;c.LocalAdapter.signSubmitBatch=()=>new Promise((_,r)=>reject=r);const p=c.LimitUI.cancelQueued();await flush();c.LimitUI._renderBar();assert.match(c.bar.innerHTML,/btn-spin/);assert.match(c.bar.innerHTML,/Stop/);reject(new Error('offline'));await p;assert.equal(c.LimitUI._busy,false);assert.doesNotMatch(c.bar.innerHTML,/btn-spin/);assert.equal(c.LimitUI._queue.size,2);
+});
+
+test('a stalled provider releases the spinner at nine seconds and later real candles can refresh',async()=>{
+ const c=context();let resolve;c.Data.ohlc=()=>new Promise(r=>resolve=r);c.Data._poolFallback=()=>({price:1});c.Chart.tf='1m';const p=c.Chart.render();await flush();c.fire(9000);await p;assert.equal(c.Chart._renderBusy,false);assert.equal(c.Chart._candleSource,'demo');assert.equal(c.drawn[1].time-c.drawn[0].time,60);assert.match(c.el('lowact').textContent,/last known price/);
+ resolve(candles(60));await flush();assert.equal(c.Chart._candleSource,'live');assert.equal(c.drawn.length,25);
+});
+test('rapid timeframe changes reuse an in-flight build for the same token/timeframe',async()=>{
+ const c=context();let calls=0,resolve;c.Data.ohlc=()=>{calls++;return new Promise(r=>resolve=r);};c.Chart.tf='5m';const old=c.Chart.render();await flush();
+ c.Chart._cc={'1h|issuer-A|TOK':{data:candles(),src:'live',ts:c.now()}};c.Chart.tf='1h';c.Chart.render();await flush();c.Chart.tf='5m';const latest=c.Chart.render();await flush();assert.equal(calls,1);resolve(candles(300));await Promise.all([old,latest]);await flush();assert.equal(c.Chart._candleSource,'live');assert.equal(c.drawn[1].time-c.drawn[0].time,300);
+});
+test('leaving the chart cancels its wait; late data cannot paint after navigation',async()=>{
+ const c=context();let resolve;c.Data.ohlc=()=>new Promise(r=>resolve=r);const p=c.Chart.render();await flush();c.Chart._teardownTransient();await p;resolve(candles());await flush();assert.equal(c.drawn,undefined);assert.equal(c.Chart._renderBusy,false);
+});
+test('old-token HTTP completion cannot paint over the newly selected token',async()=>{
+ const c=context();let resolve;c.Data.ohlc=()=>new Promise(r=>resolve=r);const p=c.Chart.render();await flush();c.token={issuer:'issuer-B',currency:'NEW'};c.Chart._cc={'1h|issuer-B|NEW':{data:candles().map(x=>({...x,open:2,high:2,low:2,close:2})),src:'live',ts:c.now()}};c.Chart.render();await flush();assert.equal(c.drawn[0].close,2);resolve(candles());await p;await flush();assert.equal(c.drawn[0].close,2);
+});
+test('cache-only ledger lookup never starts a cold history scan',async()=>{
+ const c=context();let calls=0;c.Data.ammTrades=async()=>{calls++;return [];};c.Data.accountTrades=async()=>{calls++;return [];};const out=await c.Adapters.loadChartCandlesFromTxHistory('5m',{account:'empty',token:c.token,cachedOnly:true});assert.equal(out.length,0);assert.equal(calls,0);
+});
+test('cancel-all clears progress after read failure and never signs',async()=>{
+ const c=context();let signs=0;c.LocalAdapter.signSubmitBatch=()=>{signs++;};c.XRPL.req=async()=>{throw new Error('Quote request timed out');};await c.LimitUI.cancelAll();assert.equal(signs,0);assert.equal(c.LimitUI._busy,false);assert.doesNotMatch(c.bar.innerHTML,/btn-spin/);
+});
+test('stopping cancel-all during preparation or changing wallets prevents signing',async()=>{
+ for(const action of ['stop','wallet']){const c=context();let signs=0,resolve;c.LocalAdapter.signSubmitBatch=()=>{signs++;};c.XRPL.req=()=>new Promise(r=>resolve=r);const p=c.LimitUI.cancelAll();if(action==='stop')c.LimitUI._stopCancel=true;else c.Wallet.addr='wallet-B';resolve({result:{offers:[{seq:1},{seq:2}]}});await p;assert.equal(signs,0);assert.equal(c.LimitUI._busy,false);}
+});
+test('a rejected single cancellation restores its controls',async()=>{
+ const c=context();c.Wallet.signAndSubmit=async()=>{throw new Error('declined');};await c.LimitUI.cancel(1);assert.equal(c.LimitUI._busy,false);assert.doesNotMatch(c.bar.innerHTML,/btn-spin/);
+});
+
+test('a live-price request finishing after a token switch cannot update the new chart',async()=>{
+ const c=context();let resolve,updates=0;c.XRPL.shouldDeferBackground=()=>false;c.XRPL._readDeadline=p=>p;c.Data.spotXRP=()=>new Promise(r=>resolve=r);c.Chart.series={update(){updates++;}};c.Chart._rows=candles();c.Chart._renderGen=1;
+ const p=c.Chart._liveTick();await flush();c.token={issuer:'issuer-B',currency:'NEW'};c.Chart._renderGen++;resolve({price:1,src:'AMM'});await p;assert.equal(updates,0);assert.equal(c.Chart._liveBusy,false);assert.equal(c.el('hdrPrice').textContent,'');
+});
+test('an OHLC request queued behind a new 429 observes backoff before fetching',async()=>{
+ const c=context();let release,fetches=0;c.xrpltoKey=()=> 'mock';c.fetch=async()=>{fetches++;};c.xrpltoAuth=()=>({url:'mock',headers:{}});c.CONFIG={ohlcBase:'mock'};
+ const start=source.indexOf('  async _fetchOHLC('),end=source.indexOf('  // PRIMARY OHLC source',start);const data=vm.runInContext('({'+source.slice(start,end)+'})',c);
+ Object.assign(data,{_ohlcRaw:{},_xrpltoSlot:()=>new Promise(r=>release=r)});const p=data._fetchOHLC('1m',2000);data._xrpltoBackoff=c.now()+8000;release();assert.equal(await p,null);assert.equal(fetches,0);
+});

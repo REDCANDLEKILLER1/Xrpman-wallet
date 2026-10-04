@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.124-rpc-cooldown-enforcement';
+const APP_VERSION = 'v2.6.125-chart-cancel-stability';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -5007,6 +5007,7 @@ const Data = {
     let rows = null;
     try {
       await this._xrpltoSlot();     // stagger so we don't burst xrpl.to's per-second limit
+      if (this._xrpltoBackoff && now() < this._xrpltoBackoff) return c ? c.data : null; // a preceding slot may have received 429
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
       const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc, { interval, sec: this._ivSec(interval) }); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
@@ -5109,7 +5110,7 @@ const Data = {
     // scan can't page back to. Same interval guard; only ADOPTED when strictly richer, so a healthy series wins.
     const GECKO_THIN = 8;
     let usedGecko = 0;
-    if ((!best || best.length < GECKO_THIN) && (tf === '1h' || tf === '24h' || tf === '7d')) {
+    if (slug === TK().issuer + '_' + curCode(TK().currency) && (!best || best.length < GECKO_THIN) && (tf === '1h' || tf === '24h' || tf === '7d')) {
       const g = await this._fetchGecko(tf).catch(() => null);
       const gSec = (tf === '1h') ? 3600 : 86400;   // gecko returns hourly for 1h, daily for 24h & 7d (7d resampled below)
       if (g && g.length && g.length > (best ? best.length : 0) && this._intervalOK(g, gSec)) { best = g; usedGecko = g.length; }
@@ -5544,7 +5545,47 @@ const Chart = {
     if (out.length !== rows.length) { try { DBG.info('Chart: cleaned ' + (rows.length - out.length) + ' spike bar(s) [anchor ' + anchor.toPrecision(3) + ']'); } catch (e) {} }
     return out;
   },
+  _cachedCandles(tf, token) {
+    const key = tf + '|' + token.issuer + '|' + curCode(token.currency);
+    const cached = this._cc && this._cc[key];
+    if (cached && cached.data && cached.data.length) return { data: cached.data.map(c => ({ ...c })), src: cached.src || 'cache', coverage: cached.coverage };
+    const pool = Data._poolFallback(token.issuer + '|' + curCode(token.currency));
+    if (!(pool && pool.price > 0)) return { data: null, src: null };
+    const sec = this._tfSec(tf), end = Math.floor(now() / 1000 / sec) * sec;
+    return { data: Array.from({ length: 31 }, (_, i) => ({ time: end - (30 - i) * sec, open: pool.price, high: pool.price, low: pool.price, close: pool.price, volume: 0, synthetic: true })), src: 'demo' };
+  },
+  _waitForCandles(tf, token, gen) {
+    // A delayed source may warm its own cache, but cannot hold navigation or paint an old selection.
+    const key = tf + '|' + token.issuer + '|' + curCode(token.currency);
+    this._builds = this._builds || new Map();
+    let work = this._builds.get(key);
+    if (!work) {
+      work = this._computeCandles(tf, { token, gen }); this._builds.set(key, work);
+      const clear = () => { if (this._builds.get(key) === work) this._builds.delete(key); };
+      work.then(clear, clear);
+    }
+    return new Promise(resolve => {
+      let ended = false, timedOut = false;
+      const finish = value => {
+        if (ended) return; ended = true; clearTimeout(timer);
+        if (this._cancelBuild === cancel) this._cancelBuild = null;
+        resolve(value);
+      };
+      const cancel = () => finish({ data: null, src: null });
+      const timer = setTimeout(() => {
+        timedOut = true; DBG.warn('Chart ' + tf + ': source wait ended after 9s; showing available cache');
+        finish(this._cachedCandles(tf, token));
+      }, 9000);
+      this._cancelBuild = cancel;
+      work.then(value => {
+        if (!ended) finish(value);
+        else if (timedOut && gen === this._renderGen && value.data && value.src !== 'demo' && document.body.classList.contains('cockpit') && !document.hidden) this.render();
+      }, e => { DBG.warn('Chart candle source failed:', e && e.message); finish(this._cachedCandles(tf, token)); });
+    });
+  },
   async render() {
+    const selection = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency) + '|' + this.type + '|' + this.pair + '|' + this.metric;
+    if (this._renderBusy && this._renderSelection === selection) { this._renderDirty = true; return; }
     // Every render gets a monotonic GENERATION id. A timeframe/token switch (or any newer render) bumps it, so
     // a slow older render whose network work finishes late can detect it no longer owns the chart and bail
     // BEFORE it paints — the fix for "tap 24h, see the old 1h" and old-token data landing under the new token.
@@ -5555,7 +5596,8 @@ const Chart = {
     // render that arrives while one is in flight just marks the chart dirty; when the running render finishes it
     // re-runs exactly once (trailing-edge coalesce). The gen bump above still happens first, so the in-flight
     // render sees it's stale and bails its paint, and the trailing render draws the latest selection cleanly.
-    if (this._renderBusy) { this._renderDirty = true; return; }
+    if (this._renderBusy) { this._renderDirty = true; if (this._cancelBuild) this._cancelBuild(); return; }
+    this._renderSelection = selection;
     this._renderBusy = true;
     const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
     this._rendering = true;
@@ -5587,6 +5629,8 @@ const Chart = {
   // retry timers and their guard flags. Called when the selection changes (token switch) or the chart leaves the
   // screen, so a timer armed for the OLD token/selection can't fire a render for it after we've moved on.
   _teardownTransient() {
+    this._renderGen = (this._renderGen || 0) + 1;
+    if (this._cancelBuild) this._cancelBuild();
     try { if (this._bgTimer) { clearTimeout(this._bgTimer); this._bgTimer = null; } } catch {}
     try { if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; } } catch {}
     this._forceFresh = false; this._bgBusy = false; this._retryPending = false; this._renderDirty = false;
@@ -5605,15 +5649,17 @@ const Chart = {
     try { DBG.warn('Chart._panicRecover: cleared markers/price-lines after a lightweight-charts paint error'); } catch {}
   },
   async _liveTick() {
-    if (this._liveBusy || this._rendering || document.hidden) return;
+    if (this._liveBusy || this._rendering || document.hidden || XRPL.shouldDeferBackground()) return;
     if (!document.body.classList.contains('cockpit')) return;
     if (!this.series || !this._rows || !this._rows.length || this._candleSource === 'demo') return;
+    const generation = this._renderGen, tokenKey = TK().issuer + '|' + curCode(TK().currency);
     this._liveBusy = true;
     try {
       let price = null;
-      try { if (Data.pool) await Data.getPool(true); } catch {}  // force-refresh the live AMM price (skip the variant-probe loop for order-book-only tokens, so rapid token-switching can't flood the socket)
+      try { if (Data.pool) await Data.getPool(true, { timeoutMs: 5000 }); } catch {}  // force-refresh the live AMM price (skip the variant-probe loop for order-book-only tokens, so rapid token-switching can't flood the socket)
       let src = null;
-      try { const sp = await Data.spotXRP(); price = sp && sp.price; src = sp && sp.src; } catch {}
+      try { const sp = await XRPL._readDeadline(Data.spotXRP(), { command: 'chart_spot' }, 5000); price = sp && sp.price; src = sp && sp.src; } catch {}
+      if (generation !== this._renderGen || tokenKey !== TK().issuer + '|' + curCode(TK().currency) || !document.body.classList.contains('cockpit')) return;
       if (!(price > 0)) return;
       // On an AMM token, ignore a transient ORDER-BOOK fallback read. When the AMM read momentarily fails
       // (node hiccup) spotXRP returns the order-book mid instead — a slightly different price — and flipping
@@ -5713,8 +5759,9 @@ const Chart = {
     // the OTHER tabs from the ledger — which is free and already cached after one scan — avoids the throttle.
     let data = opts.ledgerOnly ? null : await Data.ohlc(tf);
     let src = (data && data.length) ? 'live' : null;
-    const sp = await Data.spotXRP();
-    const spot = sp && sp.price;
+    // Cleaning/display must not wait for a governed AMM read. Execution quotes still fetch fresh data.
+    const cachedPool = Data._poolFallback(tkey);
+    const spot = cachedPool && cachedPool.price;
     // PRIMARY = aggregator OHLC. Supplement with deep on-ledger AMM history only when OHLC is THIN (micro-caps,
     // whose daily/weekly is near-empty). A RICH aggregator series is authoritative & clean — do NOT merge noisy
     // AMM reconstruction into it (that re-introduces spike bars). Long tabs still KICK the deep scan so the
@@ -5728,10 +5775,10 @@ const Chart = {
       // switch may have replaced — so we never reconstruct another token's history into this token's cache.
       const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
       const acct = pj && pj.account;
-      const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
+      const haveCache = acct && ((Data['_ammtr_' + acct] || {}).data || (lsGet('ammhist_' + acct, null) || {}).data);
       if (haveCache) {
         try {
-          const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur } });
+          const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, cachedOnly: true });
           if (b && b.length >= 2) {
             ledgerData = b;
             if (!data || !data.length) { data = b; src = 'computed'; }
@@ -5743,9 +5790,16 @@ const Chart = {
         try {
           const meta = lsGet('ammhist_' + acct, null);
           const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker);
-          if (resumable && !Data['_scan_' + acct]) Data.ammTrades();
+          if (!opts.ledgerOnly && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+            this._historyJobs = this._historyJobs || {};
+            if (!this._historyJobs[acct]) {
+              const job = resumable && !Data['_scan_' + acct] ? Data.ammTrades() : Data.freshenFront(acct, haveCache, { acct, code: tokCur, iss: tokIss });
+              this._historyJobs[acct] = job;
+              Promise.resolve(job).catch(() => {}).finally(() => { if (this._historyJobs[acct] === job) delete this._historyJobs[acct]; });
+            }
+          }
         } catch (e) {}
-      } else if (acct && !Data['_scan_' + acct]) {
+      } else if (!opts.ledgerOnly && acct && !Data['_scan_' + acct] && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
         // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
         Data.ammTrades();
@@ -5763,18 +5817,16 @@ const Chart = {
         const acct = pj && pj.account;
         if (acct) {
           try {
-            const tail = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, allowShort: true });
+            const tail = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, allowShort: true, cachedOnly: true });
             const fresh = (tail || []).filter(c => c && c.time > lastT);   // ONLY newer-than-aggregator bars → never overwrite Gecko's clean history
             if (fresh.length) { data = this._mergeCandles(data, fresh); DBG.info('Chart ' + tf + ': bridged stale aggregator tail (last ' + new Date(lastT * 1000).toISOString().slice(0, 10) + ') with ' + fresh.length + ' fresher ledger bar(s)'); }
           } catch (e) { DBG.warn('stale-tail bridge failed: ' + (e && e.message)); }
         }
       }
     }
-    if (!opts.ledgerOnly && (!data || !data.length) && spot) {   // preload never fabricates a flat demo series (would cache junk for a tab that just has no ledger yet)
-      const t = Math.floor(now() / 1000);
-      data = []; for (let i = 30; i >= 0; i--) data.push({ time: t - i * 3600, open: spot, high: spot, low: spot, close: spot, volume: 0 });
-      src = 'demo';
-      DBG.info('Chart: no OHLC history and no trades → flat line at spot', spot, '(' + (sp.src) + ')');
+    if (!data || !data.length) {
+      const fallback = this._cachedCandles(tf, { issuer: tokIss, currency: tokCur });
+      if (fallback.data && (fallback.src !== 'demo' || !opts.ledgerOnly)) return fallback;
     }
     if (!data || !data.length) return { data: null, src: null };
     if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
@@ -5875,9 +5927,17 @@ const Chart = {
       coverage = cc.coverage || null;                // load THIS cache entry's coverage, not the last computed one
       if (!this._bgBusy && document.body.classList.contains('cockpit') && (now() - cc.ts) > 90000) { this._bgBusy = true; this._bgTimer = setTimeout(() => { this._bgTimer = null; this._forceFresh = true; Promise.resolve(this.render()).catch(() => {}).finally(() => { this._bgBusy = false; }); }, 60); }   // cockpit-guard: never full-refresh an off-screen chart; _forceFresh is consumed inside _render, not reset here
     } else {
-      const built = await this._computeCandles(tf, { token: { issuer: tokIss, currency: tokCur }, gen });   // token-pure: cache key from the snapshot, not the live TK()
+      const built = await this._waitForCandles(tf, { issuer: tokIss, currency: tokCur }, gen);   // token-pure: cache key from the snapshot, not the live TK()
       if (stale()) { dropStale('after compute'); return; }
-      if (!built.data) { DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
+      if (!built.data) {
+        DBG.warn('Chart ' + tf + ': history unavailable; navigation remains available');
+        if (this.series) this.series.setData([]); if (this.vol) this.vol.setData([]);
+        this._rows = []; this._clearOverlays(); this._clearPriceLines(); this._applyMarkers();
+        if (this.lastLine && this.series) { try { this.series.removePriceLine(this.lastLine); } catch {} } this.lastLine = null;
+        this._viewKey = null; this._candleSource = null;
+        const note = $('lowact'); if (note) { note.textContent = t('History temporarily unavailable — retrying.'); note.classList.remove('hidden'); }
+        this.startLive(); this._retrySource(); return;
+      }
       data = built.data; src = built.src; coverage = built.coverage || null;
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
@@ -5891,8 +5951,9 @@ const Chart = {
     const low = !data || data.length < 6;
     const la = $('lowact');
     if (la) {
-      la.classList.toggle('hidden', !(low || sparse));
-      if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
+      la.classList.toggle('hidden', !(low || sparse || src === 'demo'));
+      if (src === 'demo') { la.textContent = t('History temporarily unavailable — showing last known price.'); }
+      else if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
         const d = Data._ohlcDiag || {};
         la.innerHTML = '⚠ Limited history · ' + tf +
           '<br><span style="opacity:.8">src ' + (src || 'none') + ' · ' + (data ? data.length : 0) + ' bars</span>' +
@@ -6026,10 +6087,10 @@ const Chart = {
       const tok = tokIss + '|' + tokCur;
       if (this._preloadTok !== tok) { this._preloadTok = tok; setTimeout(() => { try { this.preload(); } catch (e) {} }, 700); }
     }
-    // If xrpl.to is briefly backed off (a burst 429 on the shared key), this render drew from the on-ledger
-    // data only. Schedule ONE forced re-render right when the backoff clears so the richer aggregator data
-    // loads on its own within a few seconds — instead of waiting for the slow full-refresh timer or a tap.
-    if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending && (src !== 'live')) {
+    if (src !== 'live') this._retrySource();
+  },
+  _retrySource() {
+    if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending) {
       const remain = Data._xrpltoBackoff - now();
       if (remain <= 90000) {   // ONLY a short burst backoff — a long daily-quota pause (up to an hour) must NOT arm a tight retry that re-fires every few seconds and manufactures its own rate-limit churn
         this._retryPending = true;
@@ -6184,17 +6245,17 @@ const Adapters = {
       // This reads the cache DIRECTLY and only falls through to ammTrades() when it is empty, so this is
       // the line that decides how old the newest candle is. Catch the front up here or a page-capped
       // history serves the same frozen newest bar to every timeframe, forever. Throttled inside.
-      if (trades.length) {
+      if (trades.length && !opts.cachedOnly) {
         const tIss = (opts.token && opts.token.issuer) || TK().issuer;
         const tCur = (opts.token && opts.token.currency) || TK().currency;
         try { trades = await Data.freshenFront(opts.account, trades, { acct: opts.account, code: curCode(tCur), iss: tIss }); } catch (e) {}
       }
-      if (!trades.length) { try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); } }   // nothing cached for this exact account yet → let the scanner populate it
-    } else {
+      if (!trades.length && !opts.cachedOnly) { try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); } }   // nothing cached for this exact account yet → let the scanner populate it
+    } else if (!opts.cachedOnly) {
       try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
     }
     const issuer = (opts.token && opts.token.issuer) || TK().issuer;
-    if (!trades.length) { try { trades = await Data.accountTrades(issuer, 400); } catch {} }   // DEX fallback
+    if (!trades.length && !opts.cachedOnly) { try { trades = await Data.accountTrades(issuer, 400); } catch {} }   // DEX fallback
     // Intraday tabs only use recent trades so short-interval charts stay tight (not sparse islands
     // smeared across the token's whole life). The long tabs use the full deep history.
     const recentDays = { '1m': 2, '5m': 5, '15m': 14, '1h': 45 }[tf];
@@ -9563,8 +9624,23 @@ const LimitUI = {
     (this._ooRoot || document).querySelectorAll('.lim-oo.q').forEach(r => { r.classList.remove('q'); const c = r.querySelector('.oo-check'); if (c) c.textContent = '☐'; });
     this._renderBar();
   },
+  _cancelProgress(message) {
+    this._cancelMessage = message;
+    this._renderBar();
+  },
+  _cancelFinished() {
+    this._busy = false; this._stopCancel = false; this._cancelMessage = null;
+    for (const seq of Object.keys(this._offers || {})) this._markOO(seq, false);
+    this._renderBar();
+  },
   _renderBar() {
     const bar = this._ooRoot && this._ooRoot.querySelector('.lim-oo-bar'); if (!bar) return;
+    if (this._busy && this._cancelMessage) {
+      bar.innerHTML = '<div role="status" aria-live="polite"><span class="btn-spin" aria-hidden="true"></span> <span class="lim-cancel-status"></span></div>'
+        + (Wallet.walletType === 'local' ? '<button class="btn btn-ghost" style="margin-top:6px" onclick="LimitUI._stopCancel=true">' + t('Stop') + '</button>' : '');
+      const msg = bar.querySelector('.lim-cancel-status'); if (msg) msg.textContent = this._cancelMessage;
+      return;
+    }
     const n = this._queue ? this._queue.size : 0, total = this._openTotal || 0;
     let h = '';
     if (n > 0) h += '<button class="btn btn-neon lim-oo-cancelq" onclick="LimitUI.cancelQueued()">' + t('Cancel selected') + ' (' + n + ')</button>'
@@ -9577,8 +9653,9 @@ const LimitUI = {
     if (this._busy) return;
     const seqs = this._queue ? Array.from(this._queue) : [];
     if (!seqs.length) return;
-    const local = Wallet.walletType === 'local', total = seqs.length, btn = (this._ooRoot || document).querySelector('.lim-oo-cancelq');
+    const local = Wallet.walletType === 'local', total = seqs.length;
     this._busy = true; this._stopCancel = false;
+    this._cancelProgress(t('Preparing cancellation…'));
     let done = 0;
     try {
       // FAST PATH: loaded seed + more than one → batch-sign every OfferCancel and fire them into one ledger
@@ -9586,10 +9663,10 @@ const LimitUI = {
       if (local && seqs.length > 1) {
         const live = seqs.filter(seq => this._offers[seq]);
         live.forEach(seq => this._markOO(seq, true));
-        if (btn) btn.innerHTML = 'Sending ' + live.length + ' cancels… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>';   // fast send phase — the countdown runs during confirm
+        this._cancelProgress(t('Sending {n} cancellations…').replace('{n}', live.length));
         batched = await LocalAdapter.signSubmitBatch(live.map(seq => ({ seq, tx: { TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq } })), {
           isCancel: true, stop: () => this._stopCancel,
-          onProgress: (d) => { if (btn) btn.innerHTML = 'Cancelling ' + d + ' of ' + total + '… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; }
+          onProgress: (d) => this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', d).replace('{total}', total))
         });
         if (batched) { batched.done.forEach(it => { this._queue.delete(it.seq); this._removeOO(it.seq); done++; }); batched.failed.forEach(it => this._markOO(it.seq, false));
           (batched.unresolved || []).forEach(it => this._markOO(it.seq, false));
@@ -9602,14 +9679,14 @@ const LimitUI = {
       if (!batched) for (const seq of seqs) {
         if (this._stopCancel) break;
         if (!this._offers[seq]) { this._queue.delete(seq); continue; }
-        if (btn) btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : '');
+        this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', done + 1).replace('{total}', total));
         this._markOO(seq, true);
         const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + seq });
         if (res && res.signed) { done++; this._queue.delete(seq); this._removeOO(seq); } else { this._markOO(seq, false); }
         if (!local) break;   // Xaman round-trips per signature — do one and let the user tap again
       }
     } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
-    const stopped = this._stopCancel; this._busy = false; this._stopCancel = false;
+    const stopped = this._stopCancel; this._cancelFinished();
     if (local) { if (done) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok'); }
     else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel selected again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
     try { Wallet.refresh(); } catch {}
@@ -9621,7 +9698,7 @@ const LimitUI = {
     const row = this._ooRow(seq); if (!row) return;
     row.style.opacity = working ? '.45' : '';
     const b = row.querySelector('.lim-cancel');
-    if (b) { b.disabled = !!working; b.textContent = working ? '⋯' : '✕'; }
+    if (b) { b.disabled = !!working; b.innerHTML = working ? '<span class="btn-spin" aria-hidden="true"></span>' : '✕'; }
   },
   _removeOO(seq) {
     const row = this._ooRow(seq); if (!row) return;
@@ -9632,39 +9709,44 @@ const LimitUI = {
   },
   async cancel(seq) {
     if (this._busy) return;
-    this._busy = true;
+    this._busy = true; this._stopCancel = false;
+    this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', 1).replace('{total}', 1));
     this._markOO(seq, true);
-    const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
-    this._busy = false;
-    if (res && res.signed) {
-      toast(I18N.t('Order #{seq} cancelled ✓').replace('{seq}', () => seq), 'ok');
-      this._removeOO(seq);
-      try { Wallet.refresh(); } catch {}
-      setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);   // reconcile against the ledger
-    } else {
-      this._markOO(seq, false);   // declined/failed — leave it in the list, restore the ✕
-    }
+    try {
+      const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
+      if (res && res.signed) {
+        toast(I18N.t('Order #{seq} cancelled ✓').replace('{seq}', () => seq), 'ok');
+        this._removeOO(seq);
+        try { Wallet.refresh(); } catch {}
+        setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);
+      }
+    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
+    finally { this._cancelFinished(); }
   },
   async cancelAll() {
     if (this._busy) return;
+    // Lock and show progress BEFORE the first read so repeated taps cannot start parallel cancellations.
+    this._busy = true; this._stopCancel = false;
+    this._cancelProgress(t('Preparing cancellation…'));
+    const account = Wallet.addr, walletType = Wallet.walletType;
     let offers;
     try {
-      const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
+      const r = await XRPL.req({ command: 'account_offers', account }, { foreground: true, timeoutMs: 12000 });
       offers = (r.result && r.result.offers) || [];
-    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); return; }
-    if (!offers.length) return;
-    const local = Wallet.walletType === 'local', total = offers.length, btn = $('limCancelAll');
-    this._busy = true; this._stopCancel = false;
+      if (Wallet.addr !== account || Wallet.walletType !== walletType) throw new Error(t('Wallet changed or locked — review and try again'));
+    } catch (e) { this._cancelFinished(); toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); return; }
+    if (!offers.length || this._stopCancel) { this._cancelFinished(); return; }
+    const local = walletType === 'local', total = offers.length;
     let done = 0;
     try {
       // FAST PATH: loaded seed + more than one → batch-sign every OfferCancel and fire them into one ledger
       let batched = null;
       if (local && offers.length > 1) {
         offers.forEach(o => this._markOO(o.seq, true));
-        if (btn) { btn.disabled = true; btn.innerHTML = 'Sending ' + offers.length + ' cancels… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; }   // fast send phase — the countdown runs during confirm
+        this._cancelProgress(t('Sending {n} cancellations…').replace('{n}', offers.length));
         batched = await LocalAdapter.signSubmitBatch(offers.map(o => ({ seq: o.seq, tx: { TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq } })), {
           isCancel: true, stop: () => this._stopCancel,
-          onProgress: (d) => { if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + d + ' of ' + total + '… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; } }
+          onProgress: (d) => this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', d).replace('{total}', total))
         });
         if (batched) { batched.done.forEach(it => { this._removeOO(it.seq); done++; }); batched.failed.forEach(it => this._markOO(it.seq, false));
           (batched.unresolved || []).forEach(it => this._markOO(it.seq, false));
@@ -9676,7 +9758,7 @@ const LimitUI = {
       }
       if (!batched) for (const o of offers) {
         if (this._stopCancel) break;
-        if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : ''); }
+        this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', done + 1).replace('{total}', total));
         this._markOO(o.seq, true);
         const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + o.seq });
         if (res && res.signed) { done++; this._removeOO(o.seq); } else { this._markOO(o.seq, false); }
@@ -9684,7 +9766,7 @@ const LimitUI = {
       }
     } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
     const stopped = this._stopCancel;
-    this._busy = false; this._stopCancel = false;
+    this._cancelFinished();
     if (local) { if (done) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok'); }
     else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel all again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
     try { Wallet.refresh(); } catch {}
@@ -12237,6 +12319,10 @@ Object.assign(I18N.dict.ja, {"previous writes confirmed — review Transactions"
 Object.assign(I18N.dict.fr, {"Network is recovering — please wait before retrying.": "Le réseau se rétablit — veuillez patienter avant de réessayer.", "Updating quote…": "Actualisation de l’estimation…", "Quoting…": "Estimation…", "Quote unavailable — tap Trade to retry": "Estimation indisponible — appuyez sur Trader pour réessayer", "Trade inputs changed — review and tap Trade again": "Les détails ont changé — vérifiez puis appuyez à nouveau sur Trader", "Wallet changed or locked — review and try again": "Portefeuille modifié ou verrouillé — vérifiez puis réessayez"});
 Object.assign(I18N.dict.es, {"Network is recovering — please wait before retrying.": "La red se está recuperando — espera antes de reintentar.", "Updating quote…": "Actualizando estimación…", "Quoting…": "Calculando…", "Quote unavailable — tap Trade to retry": "Estimación no disponible — pulsa Operar para reintentar", "Trade inputs changed — review and tap Trade again": "Los datos cambiaron — revísalos y vuelve a pulsar Operar", "Wallet changed or locked — review and try again": "La cartera cambió o se bloqueó — revisa y vuelve a intentar"});
 Object.assign(I18N.dict.ja, {"Network is recovering — please wait before retrying.": "ネットワークは復旧中です。しばらく待ってから再試行してください。", "Updating quote…": "見積もりを更新中…", "Quoting…": "見積もり中…", "Quote unavailable — tap Trade to retry": "見積もりを取得できません。「取引」を押して再試行してください", "Trade inputs changed — review and tap Trade again": "取引内容が変更されました。確認して再度「取引」を押してください", "Wallet changed or locked — review and try again": "ウォレットが変更またはロックされました。確認して再試行してください"});
+
+Object.assign(I18N.dict.fr, {"History temporarily unavailable — retrying.": "Historique temporairement indisponible — nouvelle tentative en cours.", "History temporarily unavailable — showing last known price.": "Historique temporairement indisponible — dernier prix connu affiché.", "Preparing cancellation…": "Préparation de l’annulation…", "Sending {n} cancellations…": "Envoi de {n} annulations…", "Cancelling {n} of {total}…": "Annulation {n} sur {total}…"});
+Object.assign(I18N.dict.es, {"History temporarily unavailable — retrying.": "Historial no disponible temporalmente — reintentando.", "History temporarily unavailable — showing last known price.": "Historial no disponible temporalmente — mostrando el último precio conocido.", "Preparing cancellation…": "Preparando cancelación…", "Sending {n} cancellations…": "Enviando {n} cancelaciones…", "Cancelling {n} of {total}…": "Cancelando {n} de {total}…"});
+Object.assign(I18N.dict.ja, {"History temporarily unavailable — retrying.": "履歴を一時的に取得できません。再試行中です。", "History temporarily unavailable — showing last known price.": "履歴を一時的に取得できません。最後に確認した価格を表示しています。", "Preparing cancellation…": "キャンセルを準備中…", "Sending {n} cancellations…": "{n}件のキャンセルを送信中…", "Cancelling {n} of {total}…": "{total}件中{n}件をキャンセル中…"});
 
 const NFT = {
   // Raced against each other in _raceFetch — first OK response wins, losers are aborted. Keep them on

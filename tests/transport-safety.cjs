@@ -77,7 +77,7 @@ test('Ticket expiry requires the original Ticket to remain in a validated snapsh
 for(const name of ['cancelQueued','cancelAll']) test(`${name}: unresolved Ticket setup cannot cause serial fallback`,async()=>{
  const c=ctx();let sends=0;c.Skyfall._mkTickets=async()=>{throw new Error('TicketCreate unresolved');};c.Wallet.signAndSubmit=async()=>{sends++;return {signed:true};};c.XRPL.req=async()=>({result:{offers:[{seq:1},{seq:2}]}});
  const ui= name==='cancelQueued'?methods(c,'  async cancelQueued() {','  // ── open-order row'):methods(c,'  async cancelAll() {','\n};\n\nconst Swap');
- Object.assign(ui,{_queue:new Set([1,2]),_offers:{1:{},2:{}},_markOO(){},_removeOO(){},loadOpen(){}});await ui[name]();assert.equal(sends,0);assert(c.messages.some(m=>/unresolved/.test(m[0])));
+ Object.assign(ui,methods(c,'  _cancelProgress(message) {','  _renderBar() {'),{_renderBar(){},_queue:new Set([1,2]),_offers:{1:{},2:{}},_markOO(){},_removeOO(){},loadOpen(){}});await ui[name]();assert.equal(sends,0);assert(c.messages.some(m=>/unresolved/.test(m[0])));
 });
 test('new Tickets cleaned up on preparation failure; critical mode is released',async()=>{
  const c=ctx();const releases=[];c.Skyfall._mkTickets=async()=>[1,2];c.Skyfall._release=async(t,o)=>{releases.push({t,o});return [];};c.TXPL.exclusive=async()=>{throw new Error('network disconnected');};c.TXPL.invalidate=()=>{};
