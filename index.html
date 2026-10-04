@@ -2013,7 +2013,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.123-adaptive-rpc-recovery';
+const APP_VERSION = 'v2.6.126-six-hour-chart-fallback';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3682,6 +3682,7 @@ const XRPL = {
     try { DBG.info(msg); } catch (_) {}
   },
   _classify(e) {
+    if (e && e.code === 'XRPL_COOLDOWN') return { kind: 'cooldown', health: false, msg: e.message };
     const appError = e && e.data && e.data.error;
     const code = appError ? String(e.data.error) : '';
     const msg = String((e && e.message) || '');
@@ -3714,24 +3715,38 @@ const XRPL = {
   _key(r) { return String((r && r.command) || '?') + ':' + this._stable(r || {}); },
   _cacheMs(r) { return r && r.command === 'book_offers' ? 300 : 0; },
   _isCooled(node) { return !!(node && this._down[node] && now() < this._down[node]); },
+  _nodeReadyAt(node) { return Math.max(this._down[node] || 0, this._connectDown[node] || 0); },
+  _nextNodeAt() { return Math.min(...CONFIG.rpcNodes.map(n => this._nodeReadyAt(n))); },
+  _readReadyAt() {
+    return this.client && this.client.isConnected() && !this._isCooled(this._activeNode) ? now() : this._nextNodeAt();
+  },
+  _cooldownError() {
+    const e = new Error('Network is recovering — please wait before retrying.');
+    e.code = 'XRPL_COOLDOWN'; e.retryAt = Math.max(now() + 1, this._nextNodeAt());
+    return e;
+  },
+  _retryAfterMs(e) {
+    const message = String((e && e.message) || '') + ' ' + String((e && e.data && e.data.error_message) || '');
+    const match = message.match(/retry in\s*~?\s*(\d+)\s*ms/i);
+    const ms = match ? Number(match[1]) : 0;
+    return ms > 0 && ms <= 86400000 ? ms + 1000 : 0;
+  },
   _connectionOrder(idx) {
     const nodes = CONFIG.rpcNodes, order = [];
     for (let k = 0; k < nodes.length; k++) order.push(nodes[(idx + k) % nodes.length]);
-    // A failed handshake is different from a busy, reachable server. Keep it out of both
-    // lanes' normal rotation for minutes, even after the shorter request cooldown expires.
-    const reachable = order.filter(n => !(now() < (this._connectDown[n] || 0)));
-    const fresh = reachable.filter(n => !this._isCooled(n));
-    if (fresh.length) return fresh;
-    if (reachable.length) return reachable.sort((a, b) => (this._down[a] || 0) - (this._down[b] || 0));
-    // Preserve recovery if every endpoint failed; try the earliest eligible endpoint first.
-    return order.sort((a, b) => (this._connectDown[a] || 0) - (this._connectDown[b] || 0));
+    // No last-resort bypass: reconnecting to a cooling server spends more quota without
+    // making its retry window expire. The READ queue resumes at the earliest eligible node.
+    return order.filter(n => this._nodeReadyAt(n) <= now());
   },
   _connectFailed(node, e) {
+    const kind = this._classify(e).kind;
+    if (kind === 'overload') return this.noteNodeFailure(node, kind, e);
     const n = Math.min(3, (this._connectFails[node] || 0) + 1);
     this._connectFails[node] = n;
-    const delay = Math.min(900000, 300000 * Math.pow(2, n - 1));
+    // A quick connection failure after mobile resume can recover sooner than a full timeout.
+    const delay = Math.min(900000, (kind === 'timeout' ? 300000 : 15000) * Math.pow(2, n - 1));
     this._connectDown[node] = now() + delay;
-    this.noteNodeFailure(node, this._classify(e).kind);
+    this.noteNodeFailure(node, kind, e);
     return delay;
   },
   _connected(node) { delete this._connectDown[node]; delete this._connectFails[node]; },
@@ -3785,14 +3800,14 @@ const XRPL = {
     }
     this._schedulePump(Math.max(1000, this._backpressureUntil - now()));
   },
-  noteNodeFailure(node, kind) {
+  noteNodeFailure(node, kind, error) {
     if (!node) return this.COOLDOWN;
     const n = Math.min(5, (this._failCount[node] || 0) + 1);
     this._failCount[node] = n;
     const base = kind === 'overload' ? 30000 : kind === 'timeout' ? 10000 : 7000;
     const raw = Math.min(300000, base * Math.pow(2, n - 1));
     const jitter = 0.85 + Math.random() * 0.30;
-    const delay = Math.round(raw * jitter);
+    const delay = Math.max(Math.round(raw * jitter), this._retryAfterMs(error));
     this._down[node] = Math.max(this._down[node] || 0, now() + delay);
     if (kind === 'overload') this._activateBackpressure(delay);
     else this._activateBackpressure(Math.min(delay, 5000));
@@ -3837,14 +3852,19 @@ const XRPL = {
   },
 
   async get() {
-    if (this.client && this.client.isConnected()) return this.client;
+    if (this.client && this.client.isConnected()) {
+      if (!this._isCooled(this._activeNode)) return this.client;
+      this._drop();
+      if (this.client) throw this._cooldownError(); // let existing READ requests drain first
+    }
     if (this.client && !this.client.isConnected()) this._dropNow();
     if (this.connecting) return this.connecting;
-    this.connecting = (async () => {
+    const pending = (async () => {
       let lastErr;
       const nodes = CONFIG.rpcNodes;
       const tryList = this._connectionOrder(this._idx);
       for (const node of tryList) {
+        if (this._nodeReadyAt(node) > now()) continue; // another lane may have just cooled it
         let c;
         try {
           DBG.info('XRPL connecting:', node);
@@ -3854,7 +3874,7 @@ const XRPL = {
           this._connected(node);
           DBG.info('✓ XRPL connected:', node);
           this._idx = Math.max(0, nodes.indexOf(node));
-          this.client = c; this._activeNode = node; this.connecting = null;
+          this.client = c; this._activeNode = node;
           return c;
         } catch (e) {
           lastErr = e;
@@ -3863,10 +3883,12 @@ const XRPL = {
           DBG.warn('XRPL node DOWN [connect-fail] ' + node + ' · retry after ' + delay / 1000 + 's · ' + ((e && e.message) || e));
         }
       }
-      this.connecting = null;
+      if (this._nextNodeAt() > now()) throw this._cooldownError();
       throw new Error('Could not connect to any XRPL node (' + (lastErr && lastErr.message) + ')');
     })();
-    return this.connecting;
+    this.connecting = pending;
+    try { return await pending; }
+    finally { if (this.connecting === pending) this.connecting = null; }
   },
 
   _schedulePump(ms = 0) {
@@ -3885,6 +3907,15 @@ const XRPL = {
   _pump() {
     if (this._active >= (this.backpressureActive() ? 1 : this._recoveryLimit)) return;
     if (!this._queue.length) return;
+    if (this.client && this._isCooled(this._activeNode)) this._rotatePending = true;
+    this._maybeRotate();
+    if (this._rotatePending) return;
+    const readyAt = this._readReadyAt();
+    if (readyAt > now()) {
+      this._diag('all-cooled', 'READ recovery wait ' + Math.ceil((readyAt - now()) / 1000) + 's · no eligible endpoint', 10000);
+      this._schedulePump(readyAt - now());
+      return;
+    }
 
     if (!this.backpressureActive() && this._recoveryLimit < this.MAX_READ_CONCURRENCY && !this._recoveryAnnounced) {
       this._recoveryAnnounced = true;
@@ -3919,9 +3950,11 @@ const XRPL = {
     const history = task.r.command === 'account_tx';
     if (history) { this._historyActive++; this._historyNextAt = now() + this._historyGap(); }
     let requeued = false;
+    let node = null;
     try {
       const c = await this.get();
-      const node = this._activeNode;
+      node = this._activeNode;
+      if (this._isCooled(node)) throw this._cooldownError();
       const out = await c.request(task.r);
       if (history) this._historyResult(true);
       const cm = this._cacheMs(task.r);
@@ -3930,12 +3963,13 @@ const XRPL = {
       this._complete(task, null, out);
     } catch (e) {
       const cl = this._classify(e);
-      if (!cl.health) {
+      if (cl.kind === 'cooldown') {
+        task.notBefore = e.retryAt; this._queue.push(task); requeued = true;
+      } else if (!cl.health) {
         this._complete(task, e);
       } else {
         if (history) this._historyResult(false);
-        const node = this._activeNode;
-        const cool = this.noteNodeFailure(node, cl.kind);
+        const cool = this.noteNodeFailure(node, cl.kind, e);
         if (cl.kind === 'transport' || cl.kind === 'timeout') this._transportStrikes++;
         if (cl.kind === 'overload' || !this.client || !this.client.isConnected() || this._transportStrikes >= 2) this._rotatePending = true;
         try {
@@ -4009,16 +4043,17 @@ const TXPL = {
     if (this.client && this.client.isConnected()) return this.client;
     if (this.client && !this.client.isConnected()) this._dropNow();
     if (this.connecting) return this.connecting;
-    this.connecting = (async () => {
+    const pending = (async () => {
       let lastErr;
       for (const node of this._order()) {
+        if (XRPL._nodeReadyAt(node) > now()) continue;
         let c;
         try {
           c = new xrpl.Client(node, { connectionTimeout: XRPL.CONNECT_TIMEOUT_MS, timeout: 25000 });
           c.on('error', err => { try { DBG.warn('TX socket error:', (err && err.message) || err); } catch (_) {} });
           await c.connect();
           XRPL._connected(node);
-          this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node)); this.connecting = null;
+          this.client = c; this._activeNode = node; this._idx = Math.max(0, CONFIG.rpcNodes.indexOf(node));
           this._lastHealthyAt = 0;
           try { DBG.info('TX client connected ' + node); } catch (_) {}
           return c;
@@ -4029,15 +4064,17 @@ const TXPL = {
           try { DBG.warn('TX node DOWN [connect-fail] ' + node + ' · retry after ' + delay / 1000 + 's · ' + ((e && e.message) || e)); } catch (_) {}
         }
       }
-      this.connecting = null;
+      if (XRPL._nextNodeAt() > now()) throw XRPL._cooldownError();
       throw new Error('Could not connect TX lane to rippled (' + ((lastErr && lastErr.message) || 'all nodes failed') + ')');
     })();
-    return this.connecting;
+    this.connecting = pending;
+    try { return await pending; }
+    finally { if (this.connecting === pending) this.connecting = null; }
   },
   invalidate(e) {
     const node = this._activeNode;
     const cl = XRPL._classify(e || new Error('TX transport invalidated'));
-    if (node && cl.health) XRPL.noteNodeFailure(node, cl.kind);
+    if (node && cl.health) XRPL.noteNodeFailure(node, cl.kind, e);
     this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
     this._dropNow();
   },
@@ -4105,7 +4142,7 @@ const TXPL = {
           lastErr = e;
           const cl = XRPL._classify(e);
           if (!cl.health) throw e;
-          XRPL.noteNodeFailure(node, cl.kind);
+          XRPL.noteNodeFailure(node, cl.kind, e);
           this._idx = (this._idx + 1) % CONFIG.rpcNodes.length;
           this._dropNow();
           if (n + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 350));
@@ -4391,7 +4428,7 @@ const Data = {
           const noPool = /actNotFound|entryNotFound|objectNotFound|ammNotFound|noSuchAmm|noPool/i.test(code);
           if (!noPool) { if (opts.strict) throw e; selBlocked = true; break; }
         }
-        else if (opts.strict && XRPL._classify(e).health) throw e;
+        else if (opts.strict && (XRPL._classify(e).health || e.code === 'XRPL_COOLDOWN')) throw e;
       }
     }
     if (selBlocked) {
@@ -4939,6 +4976,7 @@ const Data = {
   // rows collapse into few buckets when snapped (the proven 284 "6h" rows → 5 buckets bug), the geometry is
   // wrong — reject the series so the chart falls back to the exact-ledger candidate instead of a fake 5-bar chart.
   _intervalOK(rows, sec) {
+    if (sec === 21600 && rows && rows.some(c => !Number.isFinite(c.time) || c.time % 21600 !== 0)) return false;
     if (!rows || rows.length < 20 || !sec) return true;   // too few rows to judge → accept
     const distinct = new Set(rows.map(c => Math.round(c.time / sec) * sec)).size;
     return distinct >= rows.length * 0.5;
@@ -4970,6 +5008,7 @@ const Data = {
     let rows = null;
     try {
       await this._xrpltoSlot();     // stagger so we don't burst xrpl.to's per-second limit
+      if (this._xrpltoBackoff && now() < this._xrpltoBackoff) return c ? c.data : null; // a preceding slot may have received 429
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
       const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc, { interval, sec: this._ivSec(interval) }); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
@@ -5025,6 +5064,24 @@ const Data = {
     this._otdCache[ck] = { data: out, ts: now() }; this._capCache(this._otdCache, 40);
     return out;
   },
+  // Gecko supports 1/4/12-hour aggregation, so build 6h from actual 1h OHLC instead of
+  // relabelling a provider's wrong interval. Empty 6h buckets stay empty; current buckets may be partial.
+  _resampleSixHour(rows) {
+    const hourly = new Map();
+    for (const c of rows || []) {
+      if (!c || !Number.isFinite(c.time) || c.time <= 0 || c.time % 3600 !== 0) return [];
+      if (![c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0)) return [];
+      hourly.set(c.time, c); // repeated provider timestamps must not double-count volume
+    }
+    const buckets = new Map(), sec = 21600;
+    for (const c of [...hourly.values()].sort((a, b) => a.time - b.time)) {
+      const time = Math.floor(c.time / sec) * sec, bar = buckets.get(time);
+      const volume = Number.isFinite(c.volume) && c.volume > 0 ? c.volume : 0;
+      if (!bar) buckets.set(time, { time, open: c.open, high: c.high, low: c.low, close: c.close, volume });
+      else { bar.high = Math.max(bar.high, c.high); bar.low = Math.min(bar.low, c.low); bar.close = c.close; bar.volume += volume; }
+    }
+    return [...buckets.values()];
+  },
   // Resample a DAILY OHLC series into WEEKLY candles (604800s buckets). We fetch daily for the 7d tab and
   // build weeks ourselves because xrpl.to has no weekly interval and OnTheDEX weekly is unreliable — daily
   // is universally available and deep (e.g. RLUSD), so a client-side roll-up guarantees the 7d tab fills.
@@ -5046,7 +5103,7 @@ const Data = {
     const slug = TK().issuer + '_' + curCode(TK().currency);
     const lsKey = 'ohlc_' + tf + '_' + slug;   // token-keyed so a NEW token never shows the previous token's chart
     const cached = this.ohlcCache[tf];
-    if (cached && cached.slug === slug && now() - cached.ts < 45000) return cached.data;
+    if (cached && cached.slug === slug && now() - cached.ts < 45000 && this._intervalOK(cached.data, TF_SEC[tf])) return cached.data;
     // Fetch BOTH aggregators in parallel and keep the RICHER series. OnTheDEX is purpose-built XRPL
     // DEX+AMM OHLC (the same aggregated history XPMarket-style charts show), so for micro-caps it usually
     // returns far more real bars than xrpl.to. OnTheDEX has no 1m interval → skip it on the 1m tab.
@@ -5065,17 +5122,35 @@ const Data = {
     if (otd && !this._intervalOK(otd, otdSec)) { DBG.warn('ohlc(' + tf + '): onthedex series interval-mismatch (' + otd.length + ' rows → ' + new Set(otd.map(c => Math.round(c.time / otdSec) * otdSec)).size + ' buckets @' + otdSec + 's) → rejecting'); otdUse = null; }
     let best = (otdUse && otdUse.length && (!normUse || otdUse.length >= normUse.length)) ? otdUse : normUse;
     // DEEP-HISTORY FALLBACK — GeckoTerminal (free, no API key, so it never touches our xrpl.to quota). Only on
-    // the deep tabs (1h/24h/7d), and when the primary aggregators came up empty OR only a thin STUB (the common
+    // the deep tabs (1h/6h/24h/7d), and when the primary aggregators came up empty OR only a thin STUB (the common
     // case: xrpl.to 429'd + OnTheDEX timed out, or a brand-new pool that xrpl.to answers with 1–2 bars). A 1-bar
     // stub must NOT preempt Gecko's deep history — that left RLUSD 7d showing a single bar while Gecko had 181.
     // GeckoTerminal indexes the XRPL AMM back to pool creation, so old tokens get a full-year chart the on-ledger
     // scan can't page back to. Same interval guard; only ADOPTED when strictly richer, so a healthy series wins.
     const GECKO_THIN = 8;
     let usedGecko = 0;
-    if ((!best || best.length < GECKO_THIN) && (tf === '1h' || tf === '24h' || tf === '7d')) {
-      const g = await this._fetchGecko(tf).catch(() => null);
-      const gSec = (tf === '1h') ? 3600 : 86400;   // gecko returns hourly for 1h, daily for 24h & 7d (7d resampled below)
-      if (g && g.length && g.length > (best ? best.length : 0) && this._intervalOK(g, gSec)) { best = g; usedGecko = g.length; }
+    if (slug === TK().issuer + '_' + curCode(TK().currency) && (!best || best.length < GECKO_THIN) && (tf === '1h' || tf === '6h' || tf === '24h' || tf === '7d')) {
+      const g = await this._fetchGecko(tf === '6h' ? '1h' : tf).catch(() => null);
+      const gSec = (tf === '1h' || tf === '6h') ? 3600 : 86400;
+      if (g && g.length && this._intervalOK(g, gSec)) {
+        const candidate = tf === '6h' ? this._resampleSixHour(g) : g;
+        if (candidate.length > (best ? best.length : 0)) {
+          best = candidate; usedGecko = g.length;
+          if (tf === '6h') DBG.info('6h fallback: Gecko hourly ' + g.length + ' → ' + candidate.length + ' UTC 6h candles');
+        }
+      }
+    }
+    if (tf === '6h' && (!best || best.length < GECKO_THIN)) {
+      // Reuse this token's already-loaded hourly history if the alternate provider is down.
+      // Do not issue another xrpl.to request during its quota/backoff window.
+      const hourCache = this.ohlcCache['1h'];
+      const localHour = lsGet('ohlc_1h_' + slug, null);
+      const sources = [hourCache && hourCache.slug === slug ? hourCache.data : null, localHour && localHour.data];
+      for (const hourly of sources) {
+        if (!hourly || !hourly.length || !this._intervalOK(hourly, 3600)) continue;
+        const candidate = this._resampleSixHour(hourly);
+        if (candidate.length > (best ? best.length : 0)) { best = candidate; DBG.info('6h fallback: cached hourly ' + hourly.length + ' → ' + candidate.length + ' UTC 6h candles'); }
+      }
     }
     if (tf === '7d' && best && best.length) best = this._resampleWeekly(best);   // daily → weekly for the 7d tab
     this._ohlcDiag = { tf, xrplto: (norm ? norm.length : 0), otd: (otd ? otd.length : 0), gecko: usedGecko, used: (best ? best.length : 0) };   // surfaced in the low-activity banner for on-device diagnosis
@@ -5507,7 +5582,47 @@ const Chart = {
     if (out.length !== rows.length) { try { DBG.info('Chart: cleaned ' + (rows.length - out.length) + ' spike bar(s) [anchor ' + anchor.toPrecision(3) + ']'); } catch (e) {} }
     return out;
   },
+  _cachedCandles(tf, token) {
+    const key = tf + '|' + token.issuer + '|' + curCode(token.currency);
+    const cached = this._cc && this._cc[key];
+    if (cached && cached.data && cached.data.length) return { data: cached.data.map(c => ({ ...c })), src: cached.src || 'cache', coverage: cached.coverage };
+    const pool = Data._poolFallback(token.issuer + '|' + curCode(token.currency));
+    if (!(pool && pool.price > 0)) return { data: null, src: null };
+    const sec = this._tfSec(tf), end = Math.floor(now() / 1000 / sec) * sec;
+    return { data: Array.from({ length: 31 }, (_, i) => ({ time: end - (30 - i) * sec, open: pool.price, high: pool.price, low: pool.price, close: pool.price, volume: 0, synthetic: true })), src: 'demo' };
+  },
+  _waitForCandles(tf, token, gen) {
+    // A delayed source may warm its own cache, but cannot hold navigation or paint an old selection.
+    const key = tf + '|' + token.issuer + '|' + curCode(token.currency);
+    this._builds = this._builds || new Map();
+    let work = this._builds.get(key);
+    if (!work) {
+      work = this._computeCandles(tf, { token, gen }); this._builds.set(key, work);
+      const clear = () => { if (this._builds.get(key) === work) this._builds.delete(key); };
+      work.then(clear, clear);
+    }
+    return new Promise(resolve => {
+      let ended = false, timedOut = false;
+      const finish = value => {
+        if (ended) return; ended = true; clearTimeout(timer);
+        if (this._cancelBuild === cancel) this._cancelBuild = null;
+        resolve(value);
+      };
+      const cancel = () => finish({ data: null, src: null });
+      const timer = setTimeout(() => {
+        timedOut = true; DBG.warn('Chart ' + tf + ': source wait ended after 9s; showing available cache');
+        finish(this._cachedCandles(tf, token));
+      }, 9000);
+      this._cancelBuild = cancel;
+      work.then(value => {
+        if (!ended) finish(value);
+        else if (timedOut && gen === this._renderGen && value.data && value.src !== 'demo' && document.body.classList.contains('cockpit') && !document.hidden) this.render();
+      }, e => { DBG.warn('Chart candle source failed:', e && e.message); finish(this._cachedCandles(tf, token)); });
+    });
+  },
   async render() {
+    const selection = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency) + '|' + this.type + '|' + this.pair + '|' + this.metric;
+    if (this._renderBusy && this._renderSelection === selection) { this._renderDirty = true; return; }
     // Every render gets a monotonic GENERATION id. A timeframe/token switch (or any newer render) bumps it, so
     // a slow older render whose network work finishes late can detect it no longer owns the chart and bail
     // BEFORE it paints — the fix for "tap 24h, see the old 1h" and old-token data landing under the new token.
@@ -5518,7 +5633,8 @@ const Chart = {
     // render that arrives while one is in flight just marks the chart dirty; when the running render finishes it
     // re-runs exactly once (trailing-edge coalesce). The gen bump above still happens first, so the in-flight
     // render sees it's stale and bails its paint, and the trailing render draws the latest selection cleanly.
-    if (this._renderBusy) { this._renderDirty = true; return; }
+    if (this._renderBusy) { this._renderDirty = true; if (this._cancelBuild) this._cancelBuild(); return; }
+    this._renderSelection = selection;
     this._renderBusy = true;
     const ld = $('chartLoad'); if (ld && !this.series) ld.classList.remove('hidden');   // show spinner until first candles draw
     this._rendering = true;
@@ -5550,6 +5666,8 @@ const Chart = {
   // retry timers and their guard flags. Called when the selection changes (token switch) or the chart leaves the
   // screen, so a timer armed for the OLD token/selection can't fire a render for it after we've moved on.
   _teardownTransient() {
+    this._renderGen = (this._renderGen || 0) + 1;
+    if (this._cancelBuild) this._cancelBuild();
     try { if (this._bgTimer) { clearTimeout(this._bgTimer); this._bgTimer = null; } } catch {}
     try { if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; } } catch {}
     this._forceFresh = false; this._bgBusy = false; this._retryPending = false; this._renderDirty = false;
@@ -5568,15 +5686,17 @@ const Chart = {
     try { DBG.warn('Chart._panicRecover: cleared markers/price-lines after a lightweight-charts paint error'); } catch {}
   },
   async _liveTick() {
-    if (this._liveBusy || this._rendering || document.hidden) return;
+    if (this._liveBusy || this._rendering || document.hidden || XRPL.shouldDeferBackground()) return;
     if (!document.body.classList.contains('cockpit')) return;
     if (!this.series || !this._rows || !this._rows.length || this._candleSource === 'demo') return;
+    const generation = this._renderGen, tokenKey = TK().issuer + '|' + curCode(TK().currency);
     this._liveBusy = true;
     try {
       let price = null;
-      try { if (Data.pool) await Data.getPool(true); } catch {}  // force-refresh the live AMM price (skip the variant-probe loop for order-book-only tokens, so rapid token-switching can't flood the socket)
+      try { if (Data.pool) await Data.getPool(true, { timeoutMs: 5000 }); } catch {}  // force-refresh the live AMM price (skip the variant-probe loop for order-book-only tokens, so rapid token-switching can't flood the socket)
       let src = null;
-      try { const sp = await Data.spotXRP(); price = sp && sp.price; src = sp && sp.src; } catch {}
+      try { const sp = await XRPL._readDeadline(Data.spotXRP(), { command: 'chart_spot' }, 5000); price = sp && sp.price; src = sp && sp.src; } catch {}
+      if (generation !== this._renderGen || tokenKey !== TK().issuer + '|' + curCode(TK().currency) || !document.body.classList.contains('cockpit')) return;
       if (!(price > 0)) return;
       // On an AMM token, ignore a transient ORDER-BOOK fallback read. When the AMM read momentarily fails
       // (node hiccup) spotXRP returns the order-book mid instead — a slightly different price — and flipping
@@ -5676,8 +5796,9 @@ const Chart = {
     // the OTHER tabs from the ledger — which is free and already cached after one scan — avoids the throttle.
     let data = opts.ledgerOnly ? null : await Data.ohlc(tf);
     let src = (data && data.length) ? 'live' : null;
-    const sp = await Data.spotXRP();
-    const spot = sp && sp.price;
+    // Cleaning/display must not wait for a governed AMM read. Execution quotes still fetch fresh data.
+    const cachedPool = Data._poolFallback(tkey);
+    const spot = cachedPool && cachedPool.price;
     // PRIMARY = aggregator OHLC. Supplement with deep on-ledger AMM history only when OHLC is THIN (micro-caps,
     // whose daily/weekly is near-empty). A RICH aggregator series is authoritative & clean — do NOT merge noisy
     // AMM reconstruction into it (that re-introduces spike bars). Long tabs still KICK the deep scan so the
@@ -5691,10 +5812,10 @@ const Chart = {
       // switch may have replaced — so we never reconstruct another token's history into this token's cache.
       const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
       const acct = pj && pj.account;
-      const haveCache = acct && (Data['_ammtr_' + acct] || (lsGet('ammhist_' + acct, null) || {}).data);
+      const haveCache = acct && ((Data['_ammtr_' + acct] || {}).data || (lsGet('ammhist_' + acct, null) || {}).data);
       if (haveCache) {
         try {
-          const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur } });
+          const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, cachedOnly: true });
           if (b && b.length >= 2) {
             ledgerData = b;
             if (!data || !data.length) { data = b; src = 'computed'; }
@@ -5706,9 +5827,16 @@ const Chart = {
         try {
           const meta = lsGet('ammhist_' + acct, null);
           const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker);
-          if (resumable && !Data['_scan_' + acct]) Data.ammTrades();
+          if (!opts.ledgerOnly && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+            this._historyJobs = this._historyJobs || {};
+            if (!this._historyJobs[acct]) {
+              const job = resumable && !Data['_scan_' + acct] ? Data.ammTrades() : Data.freshenFront(acct, haveCache, { acct, code: tokCur, iss: tokIss });
+              this._historyJobs[acct] = job;
+              Promise.resolve(job).catch(() => {}).finally(() => { if (this._historyJobs[acct] === job) delete this._historyJobs[acct]; });
+            }
+          }
         } catch (e) {}
-      } else if (acct && !Data['_scan_' + acct]) {
+      } else if (!opts.ledgerOnly && acct && !Data['_scan_' + acct] && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
         // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
         Data.ammTrades();
@@ -5726,18 +5854,16 @@ const Chart = {
         const acct = pj && pj.account;
         if (acct) {
           try {
-            const tail = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, allowShort: true });
+            const tail = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, allowShort: true, cachedOnly: true });
             const fresh = (tail || []).filter(c => c && c.time > lastT);   // ONLY newer-than-aggregator bars → never overwrite Gecko's clean history
             if (fresh.length) { data = this._mergeCandles(data, fresh); DBG.info('Chart ' + tf + ': bridged stale aggregator tail (last ' + new Date(lastT * 1000).toISOString().slice(0, 10) + ') with ' + fresh.length + ' fresher ledger bar(s)'); }
           } catch (e) { DBG.warn('stale-tail bridge failed: ' + (e && e.message)); }
         }
       }
     }
-    if (!opts.ledgerOnly && (!data || !data.length) && spot) {   // preload never fabricates a flat demo series (would cache junk for a tab that just has no ledger yet)
-      const t = Math.floor(now() / 1000);
-      data = []; for (let i = 30; i >= 0; i--) data.push({ time: t - i * 3600, open: spot, high: spot, low: spot, close: spot, volume: 0 });
-      src = 'demo';
-      DBG.info('Chart: no OHLC history and no trades → flat line at spot', spot, '(' + (sp.src) + ')');
+    if (!data || !data.length) {
+      const fallback = this._cachedCandles(tf, { issuer: tokIss, currency: tokCur });
+      if (fallback.data && (fallback.src !== 'demo' || !opts.ledgerOnly)) return fallback;
     }
     if (!data || !data.length) return { data: null, src: null };
     if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
@@ -5838,9 +5964,17 @@ const Chart = {
       coverage = cc.coverage || null;                // load THIS cache entry's coverage, not the last computed one
       if (!this._bgBusy && document.body.classList.contains('cockpit') && (now() - cc.ts) > 90000) { this._bgBusy = true; this._bgTimer = setTimeout(() => { this._bgTimer = null; this._forceFresh = true; Promise.resolve(this.render()).catch(() => {}).finally(() => { this._bgBusy = false; }); }, 60); }   // cockpit-guard: never full-refresh an off-screen chart; _forceFresh is consumed inside _render, not reset here
     } else {
-      const built = await this._computeCandles(tf, { token: { issuer: tokIss, currency: tokCur }, gen });   // token-pure: cache key from the snapshot, not the live TK()
+      const built = await this._waitForCandles(tf, { issuer: tokIss, currency: tokCur }, gen);   // token-pure: cache key from the snapshot, not the live TK()
       if (stale()) { dropStale('after compute'); return; }
-      if (!built.data) { DBG.warn('Chart: no data and no spot price → nothing to draw (token has no market yet).'); return; }
+      if (!built.data) {
+        DBG.warn('Chart ' + tf + ': history unavailable; navigation remains available');
+        if (this.series) this.series.setData([]); if (this.vol) this.vol.setData([]);
+        this._rows = []; this._clearOverlays(); this._clearPriceLines(); this._applyMarkers();
+        if (this.lastLine && this.series) { try { this.series.removePriceLine(this.lastLine); } catch {} } this.lastLine = null;
+        this._viewKey = null; this._candleSource = null;
+        const note = $('lowact'); if (note) { note.textContent = t('History temporarily unavailable — retrying.'); note.classList.remove('hidden'); }
+        this.startLive(); this._retrySource(); return;
+      }
       data = built.data; src = built.src; coverage = built.coverage || null;
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
@@ -5854,8 +5988,9 @@ const Chart = {
     const low = !data || data.length < 6;
     const la = $('lowact');
     if (la) {
-      la.classList.toggle('hidden', !(low || sparse));
-      if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
+      la.classList.toggle('hidden', !(low || sparse || src === 'demo'));
+      if (src === 'demo') { la.textContent = t('History temporarily unavailable — showing last known price.'); }
+      else if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
         const d = Data._ohlcDiag || {};
         la.innerHTML = '⚠ Limited history · ' + tf +
           '<br><span style="opacity:.8">src ' + (src || 'none') + ' · ' + (data ? data.length : 0) + ' bars</span>' +
@@ -5989,10 +6124,10 @@ const Chart = {
       const tok = tokIss + '|' + tokCur;
       if (this._preloadTok !== tok) { this._preloadTok = tok; setTimeout(() => { try { this.preload(); } catch (e) {} }, 700); }
     }
-    // If xrpl.to is briefly backed off (a burst 429 on the shared key), this render drew from the on-ledger
-    // data only. Schedule ONE forced re-render right when the backoff clears so the richer aggregator data
-    // loads on its own within a few seconds — instead of waiting for the slow full-refresh timer or a tap.
-    if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending && (src !== 'live')) {
+    if (src !== 'live') this._retrySource();
+  },
+  _retrySource() {
+    if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending) {
       const remain = Data._xrpltoBackoff - now();
       if (remain <= 90000) {   // ONLY a short burst backoff — a long daily-quota pause (up to an hour) must NOT arm a tight retry that re-fires every few seconds and manufactures its own rate-limit churn
         this._retryPending = true;
@@ -6147,17 +6282,17 @@ const Adapters = {
       // This reads the cache DIRECTLY and only falls through to ammTrades() when it is empty, so this is
       // the line that decides how old the newest candle is. Catch the front up here or a page-capped
       // history serves the same frozen newest bar to every timeframe, forever. Throttled inside.
-      if (trades.length) {
+      if (trades.length && !opts.cachedOnly) {
         const tIss = (opts.token && opts.token.issuer) || TK().issuer;
         const tCur = (opts.token && opts.token.currency) || TK().currency;
         try { trades = await Data.freshenFront(opts.account, trades, { acct: opts.account, code: curCode(tCur), iss: tIss }); } catch (e) {}
       }
-      if (!trades.length) { try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); } }   // nothing cached for this exact account yet → let the scanner populate it
-    } else {
+      if (!trades.length && !opts.cachedOnly) { try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); } }   // nothing cached for this exact account yet → let the scanner populate it
+    } else if (!opts.cachedOnly) {
       try { trades = await Data.ammTrades(); } catch (e) { DBG.warn('ammTrades: ' + e.message); }
     }
     const issuer = (opts.token && opts.token.issuer) || TK().issuer;
-    if (!trades.length) { try { trades = await Data.accountTrades(issuer, 400); } catch {} }   // DEX fallback
+    if (!trades.length && !opts.cachedOnly) { try { trades = await Data.accountTrades(issuer, 400); } catch {} }   // DEX fallback
     // Intraday tabs only use recent trades so short-interval charts stay tight (not sparse islands
     // smeared across the token's whole life). The long tabs use the full deep history.
     const recentDays = { '1m': 2, '5m': 5, '15m': 14, '1h': 45 }[tf];
@@ -9526,8 +9661,23 @@ const LimitUI = {
     (this._ooRoot || document).querySelectorAll('.lim-oo.q').forEach(r => { r.classList.remove('q'); const c = r.querySelector('.oo-check'); if (c) c.textContent = '☐'; });
     this._renderBar();
   },
+  _cancelProgress(message) {
+    this._cancelMessage = message;
+    this._renderBar();
+  },
+  _cancelFinished() {
+    this._busy = false; this._stopCancel = false; this._cancelMessage = null;
+    for (const seq of Object.keys(this._offers || {})) this._markOO(seq, false);
+    this._renderBar();
+  },
   _renderBar() {
     const bar = this._ooRoot && this._ooRoot.querySelector('.lim-oo-bar'); if (!bar) return;
+    if (this._busy && this._cancelMessage) {
+      bar.innerHTML = '<div role="status" aria-live="polite"><span class="btn-spin" aria-hidden="true"></span> <span class="lim-cancel-status"></span></div>'
+        + (Wallet.walletType === 'local' ? '<button class="btn btn-ghost" style="margin-top:6px" onclick="LimitUI._stopCancel=true">' + t('Stop') + '</button>' : '');
+      const msg = bar.querySelector('.lim-cancel-status'); if (msg) msg.textContent = this._cancelMessage;
+      return;
+    }
     const n = this._queue ? this._queue.size : 0, total = this._openTotal || 0;
     let h = '';
     if (n > 0) h += '<button class="btn btn-neon lim-oo-cancelq" onclick="LimitUI.cancelQueued()">' + t('Cancel selected') + ' (' + n + ')</button>'
@@ -9540,8 +9690,9 @@ const LimitUI = {
     if (this._busy) return;
     const seqs = this._queue ? Array.from(this._queue) : [];
     if (!seqs.length) return;
-    const local = Wallet.walletType === 'local', total = seqs.length, btn = (this._ooRoot || document).querySelector('.lim-oo-cancelq');
+    const local = Wallet.walletType === 'local', total = seqs.length;
     this._busy = true; this._stopCancel = false;
+    this._cancelProgress(t('Preparing cancellation…'));
     let done = 0;
     try {
       // FAST PATH: loaded seed + more than one → batch-sign every OfferCancel and fire them into one ledger
@@ -9549,10 +9700,10 @@ const LimitUI = {
       if (local && seqs.length > 1) {
         const live = seqs.filter(seq => this._offers[seq]);
         live.forEach(seq => this._markOO(seq, true));
-        if (btn) btn.innerHTML = 'Sending ' + live.length + ' cancels… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>';   // fast send phase — the countdown runs during confirm
+        this._cancelProgress(t('Sending {n} cancellations…').replace('{n}', live.length));
         batched = await LocalAdapter.signSubmitBatch(live.map(seq => ({ seq, tx: { TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq } })), {
           isCancel: true, stop: () => this._stopCancel,
-          onProgress: (d) => { if (btn) btn.innerHTML = 'Cancelling ' + d + ' of ' + total + '… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; }
+          onProgress: (d) => this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', d).replace('{total}', total))
         });
         if (batched) { batched.done.forEach(it => { this._queue.delete(it.seq); this._removeOO(it.seq); done++; }); batched.failed.forEach(it => this._markOO(it.seq, false));
           (batched.unresolved || []).forEach(it => this._markOO(it.seq, false));
@@ -9565,14 +9716,14 @@ const LimitUI = {
       if (!batched) for (const seq of seqs) {
         if (this._stopCancel) break;
         if (!this._offers[seq]) { this._queue.delete(seq); continue; }
-        if (btn) btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : '');
+        this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', done + 1).replace('{total}', total));
         this._markOO(seq, true);
         const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + seq });
         if (res && res.signed) { done++; this._queue.delete(seq); this._removeOO(seq); } else { this._markOO(seq, false); }
         if (!local) break;   // Xaman round-trips per signature — do one and let the user tap again
       }
     } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
-    const stopped = this._stopCancel; this._busy = false; this._stopCancel = false;
+    const stopped = this._stopCancel; this._cancelFinished();
     if (local) { if (done) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok'); }
     else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel selected again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
     try { Wallet.refresh(); } catch {}
@@ -9584,7 +9735,7 @@ const LimitUI = {
     const row = this._ooRow(seq); if (!row) return;
     row.style.opacity = working ? '.45' : '';
     const b = row.querySelector('.lim-cancel');
-    if (b) { b.disabled = !!working; b.textContent = working ? '⋯' : '✕'; }
+    if (b) { b.disabled = !!working; b.innerHTML = working ? '<span class="btn-spin" aria-hidden="true"></span>' : '✕'; }
   },
   _removeOO(seq) {
     const row = this._ooRow(seq); if (!row) return;
@@ -9595,39 +9746,44 @@ const LimitUI = {
   },
   async cancel(seq) {
     if (this._busy) return;
-    this._busy = true;
+    this._busy = true; this._stopCancel = false;
+    this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', 1).replace('{total}', 1));
     this._markOO(seq, true);
-    const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
-    this._busy = false;
-    if (res && res.signed) {
-      toast(I18N.t('Order #{seq} cancelled ✓').replace('{seq}', () => seq), 'ok');
-      this._removeOO(seq);
-      try { Wallet.refresh(); } catch {}
-      setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);   // reconcile against the ledger
-    } else {
-      this._markOO(seq, false);   // declined/failed — leave it in the list, restore the ✕
-    }
+    try {
+      const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel limit order #' + seq });
+      if (res && res.signed) {
+        toast(I18N.t('Order #{seq} cancelled ✓').replace('{seq}', () => seq), 'ok');
+        this._removeOO(seq);
+        try { Wallet.refresh(); } catch {}
+        setTimeout(() => { try { this.loadOpen(); } catch {} }, 700);
+      }
+    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
+    finally { this._cancelFinished(); }
   },
   async cancelAll() {
     if (this._busy) return;
+    // Lock and show progress BEFORE the first read so repeated taps cannot start parallel cancellations.
+    this._busy = true; this._stopCancel = false;
+    this._cancelProgress(t('Preparing cancellation…'));
+    const account = Wallet.addr, walletType = Wallet.walletType;
     let offers;
     try {
-      const r = await XRPL.req({ command: 'account_offers', account: Wallet.addr });
+      const r = await XRPL.req({ command: 'account_offers', account }, { foreground: true, timeoutMs: 12000 });
       offers = (r.result && r.result.offers) || [];
-    } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); return; }
-    if (!offers.length) return;
-    const local = Wallet.walletType === 'local', total = offers.length, btn = $('limCancelAll');
-    this._busy = true; this._stopCancel = false;
+      if (Wallet.addr !== account || Wallet.walletType !== walletType) throw new Error(t('Wallet changed or locked — review and try again'));
+    } catch (e) { this._cancelFinished(); toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); return; }
+    if (!offers.length || this._stopCancel) { this._cancelFinished(); return; }
+    const local = walletType === 'local', total = offers.length;
     let done = 0;
     try {
       // FAST PATH: loaded seed + more than one → batch-sign every OfferCancel and fire them into one ledger
       let batched = null;
       if (local && offers.length > 1) {
         offers.forEach(o => this._markOO(o.seq, true));
-        if (btn) { btn.disabled = true; btn.innerHTML = 'Sending ' + offers.length + ' cancels… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; }   // fast send phase — the countdown runs during confirm
+        this._cancelProgress(t('Sending {n} cancellations…').replace('{n}', offers.length));
         batched = await LocalAdapter.signSubmitBatch(offers.map(o => ({ seq: o.seq, tx: { TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq } })), {
           isCancel: true, stop: () => this._stopCancel,
-          onProgress: (d) => { if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + d + ' of ' + total + '… <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>'; } }
+          onProgress: (d) => this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', d).replace('{total}', total))
         });
         if (batched) { batched.done.forEach(it => { this._removeOO(it.seq); done++; }); batched.failed.forEach(it => this._markOO(it.seq, false));
           (batched.unresolved || []).forEach(it => this._markOO(it.seq, false));
@@ -9639,7 +9795,7 @@ const LimitUI = {
       }
       if (!batched) for (const o of offers) {
         if (this._stopCancel) break;
-        if (btn) { btn.disabled = true; btn.innerHTML = 'Cancelling ' + (done + 1) + ' of ' + total + '…' + (local ? ' <span style="color:#ff8888;text-decoration:underline;cursor:pointer" onclick="LimitUI._stopCancel=true">Stop</span>' : ''); }
+        this._cancelProgress(t('Cancelling {n} of {total}…').replace('{n}', done + 1).replace('{total}', total));
         this._markOO(o.seq, true);
         const res = await Wallet.signAndSubmit({ TransactionType: 'OfferCancel', Account: Wallet.addr, OfferSequence: o.seq }, { cid: Xaman.newCid('cancel'), label: 'Cancel #' + o.seq });
         if (res && res.signed) { done++; this._removeOO(o.seq); } else { this._markOO(o.seq, false); }
@@ -9647,7 +9803,7 @@ const LimitUI = {
       }
     } catch (e) { toast(I18N.t('Cancel failed: {msg}').replace('{msg}', () => e.message), 'err'); }
     const stopped = this._stopCancel;
-    this._busy = false; this._stopCancel = false;
+    this._cancelFinished();
     if (local) { if (done) toast(done + ' order' + (done !== 1 ? 's' : '') + ' cancelled' + (stopped ? ' · stopped' : '') + ' ✓', 'ok'); }
     else toast(done ? (total > 1 ? 'Cancelled one — tap Cancel all again for the next' : 'Order cancelled ✓') : 'Cancel declined', done && total > 1 ? 'work' : (done ? 'ok' : 'work'));
     try { Wallet.refresh(); } catch {}
@@ -10083,6 +10239,11 @@ const Swap = {
       this._lastEst = null;
     }
     const readOpts = { foreground: true, timeoutMs: 12000, strict: !!opts.fresh };
+    if (opts.fresh && XRPL._readReadyAt() > now()) {
+      const error = XRPL._cooldownError();
+      if (paint()) { this._lastEst = null; $('estRoute').textContent = t(error.message); }
+      throw error;
+    }
     const started = now();
     const [poolResult, bookResult] = await Promise.allSettled([
       Data.getPool(!!opts.fresh, readOpts), Data.bookQuote(mode, amt, readOpts)
@@ -10090,8 +10251,9 @@ const Swap = {
     if (!current()) { try { DBG.info('Quote discarded: trade inputs changed'); } catch {} return null; }
     // Never replace an executable quote with a stale fallback after a failed fresh read.
     if (opts.fresh && (poolResult.status === 'rejected' || bookResult.status === 'rejected')) {
-      if (paint()) { this._lastEst = null; $('estRoute').textContent = t('Quote unavailable — tap Trade to retry'); }
-      throw new Error('Quote unavailable — tap Trade to retry');
+      const error = XRPL._readReadyAt() > now() ? XRPL._cooldownError() : new Error('Quote unavailable — tap Trade to retry');
+      if (paint()) { this._lastEst = null; $('estRoute').textContent = t(error.message); }
+      throw error;
     }
     const pool = poolResult.status === 'fulfilled' ? poolResult.value : null;
     let out, impact, route, fee = 0;
@@ -10199,6 +10361,7 @@ const Swap = {
     const amt = Number($('amtInput').value);
     if (!amt || amt <= 0) { toast('Enter an amount', 'work'); return; }
     const mode = this.mode, orderType = this.otype, account = Wallet.addr, walletType = Wallet.walletType;
+    if (XRPL._readReadyAt() > now()) throw XRPL._cooldownError();
     if (walletType === 'local') TXPL.warm();
     const tokenKey = TK().issuer + '|' + curCode(TK().currency);
     const valid = () => this.mode === mode && this.otype === orderType && Number($('amtInput').value) === amt && Wallet.addr === account && Wallet.walletType === walletType && TK().issuer + '|' + curCode(TK().currency) === tokenKey;
@@ -12190,9 +12353,13 @@ Object.assign(I18N.dict.fr, {"previous writes confirmed — review Transactions"
 Object.assign(I18N.dict.es, {"previous writes confirmed — review Transactions": "operaciones anteriores confirmadas — revisa Transacciones", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "La creación de Tickets sigue sin resolverse. No se enviaron cancelaciones alternativas. Revisa Transacciones y Tickets sin usar antes de reintentar.", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "Cancelación en pausa — algunos resultados siguen sin resolverse. Revisa Transacciones antes de reintentar.", "Previous NFT write reconciled. Review Transactions before starting another action.": "La operación NFT anterior se ha conciliado. Revisa Transacciones antes de iniciar otra acción.", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "La operación NFT anterior sigue sin resolverse. Reemplazo bloqueado; revisa Transacciones."});
 Object.assign(I18N.dict.ja, {"previous writes confirmed — review Transactions": "以前の書き込みを確認済み — 取引履歴を確認してください", "Ticket setup is unresolved. No cancellation fallback was sent. Check Transactions and Unused Tickets before retrying.": "Ticketの作成結果は未確定です。代替のキャンセルは送信していません。再試行前に取引履歴と未使用Ticketsを確認してください。", "Cancellation paused — some transaction results are unresolved. Check Transactions before retrying.": "キャンセルを一時停止しました。一部の取引結果が未確定です。再試行前に取引履歴を確認してください。", "Previous NFT write reconciled. Review Transactions before starting another action.": "以前のNFT書き込み結果を確認しました。別の操作を始める前に取引履歴を確認してください。", "Previous NFT write is unresolved. Replacement blocked; check Transactions.": "以前のNFT書き込みは未確定です。再送信はブロック中です。取引履歴を確認してください。"});
 
-Object.assign(I18N.dict.fr, {"Updating quote…": "Actualisation de l’estimation…", "Quoting…": "Estimation…", "Quote unavailable — tap Trade to retry": "Estimation indisponible — appuyez sur Trader pour réessayer", "Trade inputs changed — review and tap Trade again": "Les détails ont changé — vérifiez puis appuyez à nouveau sur Trader", "Wallet changed or locked — review and try again": "Portefeuille modifié ou verrouillé — vérifiez puis réessayez"});
-Object.assign(I18N.dict.es, {"Updating quote…": "Actualizando estimación…", "Quoting…": "Calculando…", "Quote unavailable — tap Trade to retry": "Estimación no disponible — pulsa Operar para reintentar", "Trade inputs changed — review and tap Trade again": "Los datos cambiaron — revísalos y vuelve a pulsar Operar", "Wallet changed or locked — review and try again": "La cartera cambió o se bloqueó — revisa y vuelve a intentar"});
-Object.assign(I18N.dict.ja, {"Updating quote…": "見積もりを更新中…", "Quoting…": "見積もり中…", "Quote unavailable — tap Trade to retry": "見積もりを取得できません。「取引」を押して再試行してください", "Trade inputs changed — review and tap Trade again": "取引内容が変更されました。確認して再度「取引」を押してください", "Wallet changed or locked — review and try again": "ウォレットが変更またはロックされました。確認して再試行してください"});
+Object.assign(I18N.dict.fr, {"Network is recovering — please wait before retrying.": "Le réseau se rétablit — veuillez patienter avant de réessayer.", "Updating quote…": "Actualisation de l’estimation…", "Quoting…": "Estimation…", "Quote unavailable — tap Trade to retry": "Estimation indisponible — appuyez sur Trader pour réessayer", "Trade inputs changed — review and tap Trade again": "Les détails ont changé — vérifiez puis appuyez à nouveau sur Trader", "Wallet changed or locked — review and try again": "Portefeuille modifié ou verrouillé — vérifiez puis réessayez"});
+Object.assign(I18N.dict.es, {"Network is recovering — please wait before retrying.": "La red se está recuperando — espera antes de reintentar.", "Updating quote…": "Actualizando estimación…", "Quoting…": "Calculando…", "Quote unavailable — tap Trade to retry": "Estimación no disponible — pulsa Operar para reintentar", "Trade inputs changed — review and tap Trade again": "Los datos cambiaron — revísalos y vuelve a pulsar Operar", "Wallet changed or locked — review and try again": "La cartera cambió o se bloqueó — revisa y vuelve a intentar"});
+Object.assign(I18N.dict.ja, {"Network is recovering — please wait before retrying.": "ネットワークは復旧中です。しばらく待ってから再試行してください。", "Updating quote…": "見積もりを更新中…", "Quoting…": "見積もり中…", "Quote unavailable — tap Trade to retry": "見積もりを取得できません。「取引」を押して再試行してください", "Trade inputs changed — review and tap Trade again": "取引内容が変更されました。確認して再度「取引」を押してください", "Wallet changed or locked — review and try again": "ウォレットが変更またはロックされました。確認して再試行してください"});
+
+Object.assign(I18N.dict.fr, {"History temporarily unavailable — retrying.": "Historique temporairement indisponible — nouvelle tentative en cours.", "History temporarily unavailable — showing last known price.": "Historique temporairement indisponible — dernier prix connu affiché.", "Preparing cancellation…": "Préparation de l’annulation…", "Sending {n} cancellations…": "Envoi de {n} annulations…", "Cancelling {n} of {total}…": "Annulation {n} sur {total}…"});
+Object.assign(I18N.dict.es, {"History temporarily unavailable — retrying.": "Historial no disponible temporalmente — reintentando.", "History temporarily unavailable — showing last known price.": "Historial no disponible temporalmente — mostrando el último precio conocido.", "Preparing cancellation…": "Preparando cancelación…", "Sending {n} cancellations…": "Enviando {n} cancelaciones…", "Cancelling {n} of {total}…": "Cancelando {n} de {total}…"});
+Object.assign(I18N.dict.ja, {"History temporarily unavailable — retrying.": "履歴を一時的に取得できません。再試行中です。", "History temporarily unavailable — showing last known price.": "履歴を一時的に取得できません。最後に確認した価格を表示しています。", "Preparing cancellation…": "キャンセルを準備中…", "Sending {n} cancellations…": "{n}件のキャンセルを送信中…", "Cancelling {n} of {total}…": "{total}件中{n}件をキャンセル中…"});
 
 const NFT = {
   // Raced against each other in _raceFetch — first OK response wins, losers are aborted. Keep them on
