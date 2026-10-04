@@ -90,3 +90,38 @@ test('an OHLC request queued behind a new 429 observes backoff before fetching',
  const start=source.indexOf('  async _fetchOHLC('),end=source.indexOf('  // PRIMARY OHLC source',start);const data=vm.runInContext('({'+source.slice(start,end)+'})',c);
  Object.assign(data,{_ohlcRaw:{},_xrpltoSlot:()=>new Promise(r=>release=r)});const p=data._fetchOHLC('1m',2000);data._xrpltoBackoff=c.now()+8000;release();assert.equal(await p,null);assert.equal(fetches,0);
 });
+
+function ohlcContext(){
+ const c=context(),a=source.indexOf('  _resampleSixHour(rows) {'),start=a>=0?a:source.indexOf('  _resampleWeekly(rows) {'),end=source.indexOf('  // multi-year high/low',start);
+ const d=vm.runInContext('({'+source.slice(start,end)+'})',c);
+ const intervalStart=source.indexOf('  _intervalOK(rows, sec) {'),intervalEnd=source.indexOf('  // Serialize xrpl.to',intervalStart);
+ Object.assign(d,vm.runInContext('({'+source.slice(intervalStart,intervalEnd)+'})',c),{ohlcCache:{},_ivSec:x=>c.TF_SEC[x]||86400,_fetchOHLC:async()=>null,_fetchOTD:async()=>null,_fetchGecko:async()=>null});
+ return {c,d};
+}
+function hourly(n=96){const t=Math.floor(1791000000/21600)*21600;return Array.from({length:n},(_,i)=>({time:t+i*3600,open:10+i,high:12+i,low:9+i,close:11+i,volume:2}));}
+test('6h rollup uses UTC boundaries, first open, extrema, final close and deduplicated volume',()=>{
+ const {d}=ohlcContext(),h=hourly(12),out=d._resampleSixHour([...h].reverse().concat(h[0]));assert.equal(out.length,2);assert.deepEqual(JSON.parse(JSON.stringify(out[0])),{time:h[0].time,open:10,high:17,low:9,close:16,volume:12});assert.equal(out[1].time-out[0].time,21600);
+});
+test('6h rollup rejects misaligned hourly payloads and leaves empty intervals empty',()=>{
+ const {d}=ohlcContext();assert.equal(d._resampleSixHour([{...hourly(1)[0],time:hourly(1)[0].time+300}]).length,0);
+ const h=hourly(19),out=d._resampleSixHour([h[0],h[18]]);assert.equal(out.length,2);assert.equal(out[1].time-out[0].time,64800);
+});
+test('6h mismatched primary data falls back to correctly aggregated Gecko hourly candles',async()=>{
+ const {d}=ohlcContext();let gecko=0;d._fetchOHLC=async()=>candles(300);d._fetchGecko=async tf=>{gecko++;assert.equal(tf,'1h');return hourly();};
+ const out=await d.ohlc('6h');assert.equal(out?.length,16);assert(out.every(x=>x.time%21600===0));assert.equal(gecko,1);assert.equal((await d.ohlc('6h')).length,16);assert.equal(gecko,1);
+});
+test('valid deep native 6h history remains authoritative without extra fallback calls',async()=>{
+ const {d}=ohlcContext();const rows=hourly(9).map((x,i)=>({...x,time:hourly(1)[0].time+i*21600}));d._fetchOHLC=async()=>rows;d._fetchGecko=async()=>{throw new Error('unexpected fallback');};assert.equal(await d.ohlc('6h'),rows);
+});
+test('6h can reuse same-token hourly cache during Gecko outage without another primary request',async()=>{
+ const {c,d}=ohlcContext();let requests=0;d.ohlcCache['1h']={slug:'issuer-A_TOK',data:hourly(),ts:c.now()};d._fetchOHLC=async()=>{requests++;return null;};const out=await d.ohlc('6h');assert.equal(out?.length,16);assert.equal(requests,1);
+});
+test('6h refuses another token hourly cache and malformed short hourly fallback',async()=>{
+ const {d}=ohlcContext();d.ohlcCache['1h']={slug:'issuer-B_OTHER',data:hourly(),ts:0};d._fetchGecko=async()=>hourly(2).map(x=>({...x,time:x.time+300}));assert.equal(await d.ohlc('6h'),null);
+});
+test('6h rejects wrong 5m or 4h native spacing even in short provider responses',async()=>{
+ for(const seconds of [300,14400]){const {d}=ohlcContext();d._fetchOHLC=async()=>hourly(3).map((x,i)=>({...x,time:hourly(1)[0].time+i*seconds}));assert.equal(await d.ohlc('6h'),null);}
+});
+test('6h rejects old malformed memory and persisted caches',async()=>{
+ const {c,d}=ohlcContext(),bad=hourly(3);d.ohlcCache['6h']={slug:'issuer-A_TOK',data:bad,ts:c.now()};c.storage['ohlc_6h_issuer-A_TOK']={data:bad,ts:c.now()};assert.equal(await d.ohlc('6h'),null);
+});
