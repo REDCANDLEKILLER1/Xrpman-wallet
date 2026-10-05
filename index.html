@@ -2018,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.128-inbox-loading-recovery';
+const APP_VERSION = 'v2.6.129-inbox-offer-decline';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -2100,6 +2100,8 @@ const txResultMsg = (code, tx) => {
       return 'That wallet can’t receive this token yet — it needs to add the token’s trustline first. Nothing was sent (the small network fee still applies).';
     }
   } catch (e) {}
+  if (code === 'tecNO_PERMISSION' && tx && tx.TransactionType === 'NFTokenAcceptOffer') return 'This wallet cannot accept that NFT offer. Check that it is the named recipient and that the seller still owns the NFT. You can decline an offer addressed to you.';
+  if (code === 'tecNO_PERMISSION' && tx && tx.TransactionType === 'NFTokenCancelOffer') return 'This wallet cannot cancel that NFT offer. Use its creator or named recipient; anyone may cancel an expired offer.';
   const map = {
     tecPATH_DRY: 'Price moved past your slippage, or liquidity is too thin — try again, raise Max slippage, or use a smaller amount.',
     tecPATH_PARTIAL: 'Only part of the order could fill within your slippage — raise Max slippage or reduce the amount.',
@@ -2107,7 +2109,8 @@ const txResultMsg = (code, tx) => {
     tecUNFUNDED: 'Not enough spendable balance after the network reserve.',
     tecINSUF_RESERVE_LINE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
     tecNO_LINE_INSUF_RESERVE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
-    tecNO_PERMISSION: 'The token issuer doesn’t permit this transfer.',
+    tecNO_PERMISSION: 'This account does not have permission for this transaction. Check the wallet, destination and object permissions.',
+    tefNFTOKEN_IS_NOT_TRANSFERABLE: 'This NFT was minted with transfer restrictions. It can only be transferred to or from its issuer.',
     tecKILLED: 'Order killed — it couldn’t fill at your price/slippage.',
     tecDST_TAG_NEEDED: 'That wallet requires a destination tag — it is almost certainly an exchange deposit address, and the tag is specific to one account holder. It cannot be paid without one.',
     tecUNFUNDED_OFFER: 'Not enough balance left to fund this order — the earlier rungs of the ladder used it up. Reduce the amount or the number of rungs.',
@@ -7454,8 +7457,9 @@ const Xaman = {
     return r.json();
   },
 
-  async signAndWait(txjson, { cid, label, noVerify } = {}) {
+  async signAndWait(txjson, { cid, label, noVerify, onCreated } = {}) {
     const p = await this.create(txjson, { cid, label });
+    if (onCreated) { try { onCreated(p); } catch (e) { DBG.warn('Signing session checkpoint failed:', e.message); } }
     this.showOverlay(p, label || txjson.TransactionType);
     const setWait = t => { const el = $('xWait'); if (el) el.textContent = t; };
     // Claim this request so the focus/resume path won't ALSO resolve it (avoids double toasts).
@@ -7553,7 +7557,7 @@ const Xaman = {
         const r = await XRPL.req({ command: 'tx', transaction: txid });
         if (r.result && r.result.validated) {
           const ok = r.result.meta?.TransactionResult === 'tesSUCCESS';
-          toast(ok ? 'Confirmed on ledger ✔' : txResultMsg(r.result.meta?.TransactionResult), ok ? 'ok' : 'err', ok ? 3500 : 6000);
+          toast(ok ? 'Confirmed on ledger ✔' : txResultMsg(r.result.meta?.TransactionResult, r.result.tx_json || r.result), ok ? 'ok' : 'err', ok ? 3500 : 6000);
           return ok;
         }
       } catch {}
@@ -11985,7 +11989,7 @@ const Inbox = {
     if (i.kind === 'nft') {
       const price = (i.amount && i.amount !== '0') ? (' · ' + t('costs') + ' ' + this._amt(i.amount)) : ' · ' + t('free gift');
       return `<div class="tokrow"><div class="nm"><div class="t">🖼 ${t('NFT transfer')}</div><div class="s">${this._who(i.from, 'from')} · ${short(i.nft)}${price}</div></div>
-        <div class="amt"><button class="btn btn-buy" style="width:auto;padding:7px 14px" onclick="Inbox.acceptNFT('${i.id}')">${t('Accept')}</button></div></div>`;
+        <div class="amt" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-buy" style="width:auto;padding:7px 12px" onclick="Inbox.acceptNFT('${i.id}')">${t('Accept')}</button><button class="btn btn-ghost" style="width:auto;padding:7px 12px" onclick="Inbox.declineNFT('${i.id}')">${t('Decline')}</button></div></div>`;
     }
     if (i.kind === 'escrow') {
       if (i.conditional) return `<div class="tokrow"><div class="nm"><div class="t">⏳ ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('needs the sender’s secret to release')}</div></div><div class="amt"><span class="note" style="font-size:.78em">${t('Locked')}</span></div></div>`;
@@ -12033,6 +12037,107 @@ const Inbox = {
     const tx = { TransactionType: 'NFTokenAcceptOffer', Account: Wallet.addr, NFTokenSellOffer: id };
     Confirm.show('Accept NFT transfer', [['Action', 'Accept NFT'], ['NFT', short(i.nft)], ['From', short(i.from)], (i.amount && i.amount !== '0') ? ['You pay', this._amt(i.amount)] : ['Cost', 'Free']],
       async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Accept NFT' }); if (r && r.signed) { toast('NFT accepted ✔ — see the NFTs tab', 'ok', 4000); this._after(); } });
+  },
+  _declineKey(addr, id) { return addr + ':' + id; },
+  _declinePending() { return this._declineMemory || (this._declineMemory = lsGet('inboxDeclinePending', {})); },
+  _saveDecline(addr, id, record) {
+    const pending = this._declinePending(), key = this._declineKey(addr, id);
+    if (record) pending[key] = record; else delete pending[key];
+    lsSet('inboxDeclinePending', pending);
+  },
+  _declineDone(addr, id) {
+    this._saveDecline(addr, id, null);
+    if (Wallet.addr === addr) { this._run = null; this._scanning = false; this._lastScan = 0; this.items = this.items.filter(i => i.id !== id); this._paint(); }
+  },
+  async _declinable(addr, item) {
+    let r;
+    try { r = (await XRPL.req({ command: 'ledger_entry', index: item.id, ledger_index: 'validated' }, { foreground: true, timeoutMs: 8000 })).result; }
+    catch (e) { if (this._errorCode(e) === 'entryNotFound') return false; throw e; }
+    const o = r && r.node;
+    if (!r || r.error || r.validated === false || !o || (r.index || o.index) !== item.id || o.LedgerEntryType !== 'NFTokenOffer') throw new Error('Could not verify this NFT offer. Refresh Inbox and try again.');
+    if (o.Destination !== addr || o.Owner !== item.from || o.NFTokenID !== item.nft || !(Number(o.Flags) & 1)) throw new Error('This offer is not addressed to the connected wallet. Refresh Inbox and check the wallet address.');
+    return true;
+  },
+  async _declineResult(addr, id, record) {
+    if (!record.txid) {
+      const session = record.uuid ? record : Xaman.pending()[record.cid];
+      if (!session || !session.uuid) return 'pending';
+      try {
+        const status = await XRPL._readDeadline(Xaman.status(session.uuid), { command: 'signing session' }, 8000);
+        if (status && status.meta && status.meta.signed === false && status.meta.resolved) { this._saveDecline(addr, id, null); return 'rejected'; }
+        if (!status || !status.meta || !status.meta.signed || !status.response || !status.response.txid) return 'pending';
+        record = { ...record, uuid: session.uuid, txid: status.response.txid }; this._saveDecline(addr, id, record);
+      } catch (_) { return 'pending'; }
+    }
+    try {
+      const r = (await XRPL.req({ command: 'tx', transaction: record.txid }, { foreground: true, timeoutMs: 8000 })).result;
+      const tx = r && (r.tx_json || r), ids = tx && tx.NFTokenOffers;
+      if (!r || r.validated !== true || r.hash !== record.txid || !r.meta || !r.meta.TransactionResult) return 'pending';
+      if (tx.Account !== addr || tx.TransactionType !== 'NFTokenCancelOffer' || !Array.isArray(ids) || ids.length !== 1 || ids[0] !== id) {
+        if (r.meta.TransactionResult !== 'tesSUCCESS') { this._saveDecline(addr, id, null); return 'mismatch-failed'; }
+        return 'mismatch';
+      }
+      if (r.meta.TransactionResult !== 'tesSUCCESS') { this._saveDecline(addr, id, null); return r.meta.TransactionResult; }
+      this._declineDone(addr, id); return 'success';
+    } catch (_) { return 'pending'; }
+  },
+  async declineNFT(id) {
+    const item = this._find(id), addr = Wallet.addr, type = Wallet.walletType;
+    if (!item || item.kind !== 'nft' || !item.incoming || !/^[0-9A-F]{64}$/i.test(id)) return;
+    if (!addr || type === 'watch' || !type) { toast('Connect the receiving wallet to decline this offer.', 'work'); return; }
+    if (Busy.isBusy('inbox-decline')) return;
+    const sameWallet = () => Wallet.addr === addr && Wallet.walletType === type;
+    try {
+      if (!await this._declinable(addr, item)) { this._declineDone(addr, id); toast('This offer is already gone. Nothing to decline.', 'work'); return; }
+      if (!sameWallet()) { toast('Wallet changed — open Inbox again before declining.', 'work'); return; }
+      const previous = this._declinePending()[this._declineKey(addr, id)];
+      if (previous) {
+        const state = await this._declineResult(addr, id, previous);
+        toast(state === 'success' ? 'NFT offer declined ✔' : state === 'pending' || state === 'mismatch'
+          ? 'A previous decline is still unresolved for this wallet. Check Transactions before retrying.'
+          : state === 'mismatch-failed' ? 'The previous transaction failed with a different wallet or offer. Select the correct wallet and review again.'
+          : state === 'rejected' ? 'The previous decline was rejected. You can review it again.' : txResultMsg(state, { TransactionType: 'NFTokenCancelOffer' }), state === 'success' ? 'ok' : 'work', 7000);
+        return;
+      }
+      Confirm.show('Decline NFT offer', [
+        ['Action', 'Cancel this incoming offer'], ['NFT', item.nft], ['Offer', id], ['From', item.from],
+        ['Signing wallet', addr], ['Result', 'The offer is removed. The NFT stays with its current owner.'],
+        ['Cost', 'Only the network transaction fee. No NFT purchase or transfer.'],
+        ['Check in Xaman', 'The signing address must match the wallet above.']
+      ], async () => Busy.run('inbox-decline', null, null, async () => {
+        if (!sameWallet()) { toast('Wallet changed — review this offer again.', 'work'); return; }
+        if (this._declinePending()[this._declineKey(addr, id)]) { toast('Decline already pending. Check Transactions.', 'work'); return; }
+        try {
+          if (!await this._declinable(addr, item)) { this._declineDone(addr, id); toast('This offer is already gone. Nothing to decline.', 'work'); return; }
+          if (!sameWallet()) { toast('Wallet changed — review this offer again.', 'work'); return; }
+          const tx = { TransactionType: 'NFTokenCancelOffer', Account: addr, NFTokenOffers: [id] };
+          const cid = this._cid('nftdecline');
+          // Keep a hold through reload/ambiguous signing results. Never automatically retry a cancellation.
+          this._saveDecline(addr, id, { cid, created: now() });
+          const result = await Wallet.signAndSubmit(tx, {
+            cid, label: 'Decline NFT offer · ' + short(addr), noVerify: true,
+            onCreated: p => this._saveDecline(addr, id, { cid, uuid: p.uuid, created: now() }),
+            onSigned: p => this._saveDecline(addr, id, { cid, txid: p.hash, proof: p.proof, created: now() })
+          });
+          if (result && result.verified && result.code === 'tesSUCCESS' && type === 'local') {
+            this._declineDone(addr, id); toast('NFT offer declined ✔ — the NFT was not moved.', 'ok', 5000); return;
+          }
+          if (result && result.txid) {
+            const record = { cid, txid: result.txid, created: now() }; this._saveDecline(addr, id, record);
+            const state = await this._declineResult(addr, id, record);
+            if (state === 'success') toast('NFT offer declined ✔ — the NFT was not moved.', 'ok', 5000);
+            else if (state === 'mismatch') toast('The signed transaction does not match this wallet and offer. Check Transactions; no automatic retry.', 'err', 9000);
+            else if (state === 'mismatch-failed') toast('The transaction failed with a different wallet or offer. Select the correct wallet and review again.', 'err', 9000);
+            else if (state === 'pending') toast('Decline awaiting ledger confirmation. Check Transactions; do not sign it again.', 'work', 8000);
+            else toast(txResultMsg(state, tx), 'err', 8000);
+          } else if (result && (result.rejected || type === 'local' && result.retrySafe)) {
+            this._saveDecline(addr, id, null); toast('Decline was not completed.', 'work');
+          } else {
+            toast('Decline status is unresolved. Check pending signing sessions and Transactions before retrying.', 'work', 9000);
+          }
+        } catch (e) { toast(e.message || 'Could not decline this offer. Refresh Inbox.', 'err', 7000); }
+      }, 300000));
+    } catch (e) { toast(e.message || 'Could not verify this offer. Refresh Inbox.', 'err', 7000); }
   },
   async cashCheck(id) {
     const i = this._find(id); if (!i) return;
