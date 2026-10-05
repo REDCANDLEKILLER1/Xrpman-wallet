@@ -1597,6 +1597,11 @@ body.cockpit .dock-body{padding:4px 12px 12px}
     <div id="holdingsList"><p class="note" data-i18n="Connect or view a wallet to see the tokens it holds.">Connect or view a wallet to see the tokens it holds.</p></div>
   </div>
 
+  <div class="card lockable" id="walletLPCard">
+    <h3 data-i18n="Your Liquidity Positions">Your Liquidity Positions</h3>
+    <div id="walletLPList"><p class="note" data-i18n="Loading LP positions…">Loading LP positions…</p></div>
+  </div>
+
   <div class="card">
     <h3 data-i18n="Pending Signing Sessions">Pending Signing Sessions</h3>
     <div id="pendingList"><p class="note" data-i18n="No pending sessions.">No pending sessions.</p></div>
@@ -2013,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.126-six-hour-chart-fallback';
+const APP_VERSION = 'v2.6.127-lp-position-recovery';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3996,7 +4001,7 @@ const XRPL = {
     // Bound this caller's wait without cancelling another caller's shared read. A late response
     // can warm the cache, but cannot resume a trade whose quote already timed out.
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Quote request timed out: ' + r.command)), ms);
+      const timer = setTimeout(() => reject(new Error('Read request timed out: ' + r.command)), ms);
       promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
     });
   },
@@ -4499,8 +4504,8 @@ const Data = {
     catch (e) { DBG.warn('poolFor failed: ' + ((e.data && e.data.error) || e.message)); return null; }
   },
   // Resolve a pool from its AMM account (the issuer of an LP token you hold).
-  async poolByAccount(acct) {
-    try { const r = await XRPL.req({ command: 'amm_info', amm_account: acct }); return this._parseAmm(r.result.amm); }
+  async poolByAccount(acct, opts = {}) {
+    try { const r = await XRPL.req({ command: 'amm_info', amm_account: acct, ledger_index: 'validated' }, opts); return this._parseAmm(r.result.amm); }
     catch (e) { DBG.warn('poolByAccount failed: ' + ((e.data && e.data.error) || e.message)); return null; }
   },
 
@@ -4564,10 +4569,56 @@ const Data = {
     }
   },
 
+  // One bounded, paginated trustline snapshot per wallet. Never cache an incomplete scan as empty.
+  _lineFlights: new Map(), _lineSnapshots: new Map(),
+  accountLines(addr) {
+    if (this._lineFlights.has(addr)) return this._lineFlights.get(addr);
+    const run = (async () => {
+      const deadline = now() + 12000, lines = [], seen = new Set(), markers = new Set();
+      let marker, ledgerHash, ledgerIndex;
+      for (let page = 0; page < 50; page++) {
+        const remaining = deadline - now();
+        if (remaining <= 0) throw new Error('Trustline loading timed out');
+        const q = { command: 'account_lines', account: addr, limit: 400 };
+        if (ledgerHash) q.ledger_hash = ledgerHash;
+        else q.ledger_index = ledgerIndex || 'validated';
+        if (marker != null) q.marker = marker;
+        let r;
+        try { r = await XRPL.req(q, { foreground: true, timeoutMs: remaining }); }
+        catch (e) {
+          const code = e && e.data && e.data.error;
+          if (page === 0 && code === 'actNotFound') { const empty = { lines: [], ts: now() }; this._lineSnapshots.set(addr, empty); return empty; }
+          throw e;
+        }
+        const result = r && r.result;
+        if (!result || !Array.isArray(result.lines) || result.error || result.validated === false) throw new Error('Trustline response incomplete');
+        if (page === 0) { ledgerHash = result.ledger_hash; ledgerIndex = result.ledger_index; }
+        else if ((ledgerHash && result.ledger_hash && ledgerHash !== result.ledger_hash) || (ledgerIndex && result.ledger_index && ledgerIndex !== result.ledger_index)) throw new Error('Trustline ledger changed during scan');
+        for (const l of result.lines) { const key = l.account + '|' + l.currency; if (!seen.has(key)) { seen.add(key); lines.push(l); } }
+        marker = result.marker;
+        if (marker == null) {
+          const snapshot = { lines, ts: now(), ledgerHash, ledgerIndex };
+          this._lineSnapshots.set(addr, snapshot);
+          DBG.info('LP trustlines ready ' + short(addr) + ' · ' + lines.length + ' lines · ' + (page + 1) + ' page(s)');
+          return snapshot;
+        }
+        if (!ledgerHash && !ledgerIndex) throw new Error('Trustline pagination missing ledger identity');
+        const key = JSON.stringify(marker);
+        if (markers.has(key)) throw new Error('Trustline pagination repeated marker');
+        markers.add(key);
+      }
+      throw new Error('Trustline scan limit reached — positions are incomplete');
+    })();
+    this._lineFlights.set(addr, run);
+    const clear = () => { if (this._lineFlights.get(addr) === run) this._lineFlights.delete(addr); };
+    run.then(clear, clear);
+    return run;
+  },
+
   async account(addr) {
     const [infoR, linesR] = await Promise.all([
-      XRPL.req({ command: 'account_info', account: addr, ledger_index: 'validated' }).catch(e => ({ __err: e })),
-      XRPL.req({ command: 'account_lines', account: addr, ledger_index: 'validated', limit: 400 }).catch(e => ({ __err: e }))
+      XRPL.req({ command: 'account_info', account: addr, ledger_index: 'validated' }, { foreground: true, timeoutMs: 12000 }).catch(e => ({ __err: e })),
+      this.accountLines(addr).then(s => ({ result: { lines: s.lines } })).catch(e => ({ __err: e }))
     ]);
     const infoError = (infoR && infoR.__err && (infoR.__err.data && infoR.__err.data.error || infoR.__err.message)) || null;
     const linesError = (linesR && linesR.__err && (linesR.__err.data && linesR.__err.data.error || linesR.__err.message)) || null;
@@ -8016,7 +8067,7 @@ const LocalAdapter = {
 const WalletAdapters = { xaman: XamanAdapter, watch: WatchAdapter, local: LocalAdapter, get active() { return (typeof Wallet !== 'undefined' && Wallet.walletType) || 'xaman'; } };
 
 const Wallet = {
-  addr: null, walletType: null,
+  addr: null, walletType: null, _balanceGen: 0,
   init() {
     let addr = lsGet('addr', null);
     let type = lsGet('walletType', addr ? 'xaman' : null);   // local/watch aren't persisted; only xaman restores
@@ -8264,6 +8315,7 @@ const Wallet = {
       this.refresh();
     }
     this.renderPending();
+    try { if (Pools.mineVisible()) Pools.renderMine(); } catch {}
     try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
     try { Tickets.scan(); } catch {}
     try { Skyfall.refreshCard(); } catch {}
@@ -8271,7 +8323,8 @@ const Wallet = {
   },
   async refresh(_attempt) {
     if (!this.addr) return;
-    const attempt = _attempt || 0;
+    const attempt = _attempt || 0, addr = this.addr, generation = this._balanceGen;
+    const tokenKey = TK().issuer + '|' + curCode(TK().currency);
     // One snapshot in flight at a time. The poll, the tab switch and the post-trade settle-watch can all
     // fire together; three concurrent account_info/account_lines round-trips only get a public node to
     // rate-limit us, and whichever returns last wins anyway. A dropped call raises a flag so the newest
@@ -8280,7 +8333,8 @@ const Wallet = {
     this._busy = true; this._lastRefresh = now();
     try {
       DBG.info('Wallet.refresh: fetching balances for', this.addr, '(' + (this.walletType || '?') + ')' + (attempt ? ' · retry ' + attempt : ''));
-      const { info, lines, infoError, linesError, unfunded, partial } = await Data.account(this.addr);
+      const { info, lines, infoError, linesError, unfunded, partial } = await Data.account(addr);
+      if (this.addr !== addr || this._balanceGen !== generation) return;
 
       // ── XRP balance (from account_info) ──
       // On a transient node error we KEEP the last good number rather than wiping it to "—";
@@ -8301,7 +8355,7 @@ const Wallet = {
       // ── token + LP + holdings (from account_lines) ──
       // Same rule: if the lines request failed, leave whatever is already shown in place so the
       // tokens don't flash to 0 / disappear on a flaky node.
-      if (!linesError) {
+      if (!linesError && TK().issuer + '|' + curCode(TK().currency) === tokenKey) {
         const code = curCode(TK().currency);
         const tl = lines.find(l => l.currency === code && l.account === TK().issuer);
         $('bal_token').textContent = tl ? fmt(Number(tl.balance), 4) + ' ' + TKSYM() : '0 ' + TKSYM();
@@ -8313,19 +8367,11 @@ const Wallet = {
           : 'None';
         this._applyTrustlineUI();
 
-        let lpBal = null;   // null = UNKNOWN (couldn't reach the pool) — never render that as a confident 0
-        try {
-          const pool = await Data.getPool();
-          if (pool && pool.lpToken) {
-            const lp = lines.find(l => l.currency === pool.lpToken.currency && l.account === pool.lpToken.issuer);
-            lpBal = lp ? Number(lp.balance) : 0;   // pool known → confident (0 only when there's genuinely no LP line)
-          }
-        } catch {}
-        $('bal_lp').textContent = lpBal == null ? '—' : fmt(lpBal, 6);
-        this._lpBal = lpBal;   // may be null (unknown) — callers coerce with `|| 0` for math but the UI shows —
+        this._refreshLPBalance(lines, addr, generation, tokenKey); // never block wallet holdings on AMM metadata
 
         this._lines = lines;   // raw trustlines, reused by the Skyfall token picker
         this._renderHoldings(lines);
+        if (Pools.mineVisible()) Pools.renderMine();
         try { Portfolio.update(lines); } catch {}   // enrich rows with XRP values + headline total (non-blocking)
       } else if (this._tokBal == null) {
         $('bal_token').textContent = 'Loading…'; $('w_trustline').textContent = '…';
@@ -8401,6 +8447,21 @@ const Wallet = {
       try { DBG.warn('balance did not move within ' + n + ' checks — leaving it to the poll'); } catch (e) {}
       return false;
     } finally { this._settling = false; }
+  },
+
+  async _refreshLPBalance(lines, addr, generation, tokenKey) {
+    const valid = () => this.addr === addr && this._balanceGen === generation && TK().issuer + '|' + curCode(TK().currency) === tokenKey;
+    let lpBal = null;
+    try {
+      const pool = await XRPL._readDeadline(Data.getPool(false, { foreground: true, timeoutMs: 8000 }), { command: 'amm_info' }, 8000);
+      if (pool && pool.lpToken) {
+        const lp = lines.find(l => l.currency === pool.lpToken.currency && l.account === pool.lpToken.issuer);
+        lpBal = lp ? Number(lp.balance) : 0;
+      }
+    } catch (e) { DBG.warn('Wallet LP balance unavailable: ' + e.message); }
+    if (!valid()) return;
+    this._lpBal = lpBal;
+    $('bal_lp').textContent = lpBal == null ? '—' : fmt(lpBal, 6);
   },
 
   _renderHoldings(lines) {
@@ -8494,6 +8555,8 @@ const Wallet = {
   // classification fixed there would be a window where the new wallet wore the old one's numbers
   // until the first refresh landed. Clear them the moment the address changes.
   _forgetBalances() {
+    this._balanceGen++;
+    try { Pools.resetMine(); } catch {}
     this._xrpBal = null; this._ownerCount = 0; this._unfunded = false;
     this._tokBal = null; this._tokBalRaw = null; this._hasTrust = false; this._trustNoRipple = null;
     this._lpBal = null; this._lines = null;
@@ -10794,43 +10857,103 @@ const Pools = {
       toast(I18N.t('Loaded {x} / XRP pool').replace('{x}', () => '$' + (t.ticker || curDisplay(t.currency)).replace(/^\$+/, '')), 'ok');
     } catch (e) { DBG.warn('openPool: ' + e.message); }
   },
-  async renderMine() {
-    const el = $('poolsMine'); if (!el) return;
-    if (!Wallet.addr) { el.innerHTML = '<p class="note" data-i18n="Connect a wallet to see the pools you’re providing liquidity to.">Connect a wallet to see the pools you’re providing liquidity to.</p>'; return; }
-    el.innerHTML = '<div class="spinner"></div>';
-    try {
-      // partial = a request failed transiently. Data.account no longer throws, so without this the
-      // empty `lines` below reads as "you have no LP positions" — said confidently, to someone who
-      // does. An unfunded account is NOT partial, so a genuinely empty wallet still says so.
-      const { lines, partial } = await Data.account(Wallet.addr);
-      if (partial) { el.innerHTML = '<p class="note">' + t(POOL_OFFLINE) + '</p>'; return; }
-      const lps = (lines || []).filter(l => isLPCurrency(l.currency) && Number(l.balance) > 0);
-      if (!lps.length) { el.innerHTML = '<p class="note">No LP positions yet — when you add liquidity to a pool it’ll show here.</p>'; return; }
-      const rows = []; this._positions = [];
-      for (const lp of lps) {
-        const info = await Data.poolByAccount(lp.account);
-        const share = info && info.lpSupply ? (Number(lp.balance) / info.lpSupply) : 0;   // fraction of the pool
-        const pair = info ? (info.aLabel + ' / ' + info.bLabel) : ('Pool ' + short(lp.account));
-        const sub = info ? ('Fee ' + (info.fee / 1000).toFixed(3) + '%' + (share ? ' · ' + fmt(share * 100, 4) + '% share' : '')) : short(lp.account);
-        // figure out which side is XRP so the sheet can value the position and the actions can target the token
-        let xrpSide = null, tokSide = null;
-        if (info) { if (info.a.xrp) { xrpSide = info.a; tokSide = info.b; } else if (info.b.xrp) { xrpSide = info.b; tokSide = info.a; } else { tokSide = info.a; } }
-        const canAct = !!(xrpSide && tokSide && !tokSide.xrp);
-        const idx = this._positions.length;
-        this._positions.push({
-          acct: lp.account, bal: Number(lp.balance), pair, fee: info ? info.fee : 0, share,
-          xrpLabel: xrpSide ? xrpSide.label : 'XRP', tokLabel: tokSide ? tokSide.label : (info ? info.bLabel : '?'),
-          xrpRes: xrpSide ? xrpSide.amount : 0, tokRes: tokSide ? tokSide.amount : 0, canAct,
-          tok: (tokSide && !tokSide.xrp) ? { currency: tokSide.currency, issuer: tokSide.issuer, ticker: tokSide.label } : null
-        });
-        rows.push(`<div class="tokrow tap" onclick="Pools.openPosition(${idx})"><div class="nm"><div class="t">${pair}</div><div class="s">${sub}</div></div><div class="amt"><div class="t">${fmt(Number(lp.balance), 6)}</div><div class="s">LP ›</div></div></div>`);
+  _mineState: null, _positionsOwner: null,
+  mineVisible() { return App.tab === 'wallet' || (App.tab === 'amm' && this.view === 'mine'); },
+  resetMine() {
+    this._mineState = null; this._positions = []; this._positionsOwner = null;
+    ['poolsMine', 'walletLPList'].forEach(id => { const el = $(id); if (el) el.innerHTML = ''; });
+  },
+  _lpPosition(lp, info) {
+    // A 03-prefixed currency is only a candidate until the AMM confirms the exact issuer/currency.
+    if (info && (!info.lpToken || info.lpToken.issuer !== lp.account || info.lpToken.currency !== lp.currency)) info = null;
+    let xrpSide = null, tokSide = null;
+    if (info) { if (info.a.xrp) { xrpSide = info.a; tokSide = info.b; } else if (info.b.xrp) { xrpSide = info.b; tokSide = info.a; } else tokSide = info.a; }
+    return {
+      acct: lp.account, currency: lp.currency, bal: Number(lp.balance),
+      pair: info ? info.aLabel + ' / ' + info.bLabel : 'Pool ' + short(lp.account),
+      infoReady: !!info, fee: info ? info.fee : null,
+      share: info && info.lpSupply > 0 ? Number(lp.balance) / info.lpSupply : null,
+      xrpLabel: xrpSide ? xrpSide.label : 'XRP', tokLabel: tokSide ? tokSide.label : '?',
+      xrpRes: xrpSide ? xrpSide.amount : 0, tokRes: tokSide ? tokSide.amount : 0,
+      canAct: !!(xrpSide && tokSide && !tokSide.xrp && info.lpSupply > 0),
+      tok: tokSide && !tokSide.xrp ? { currency: tokSide.currency, issuer: tokSide.issuer, ticker: tokSide.label } : null
+    };
+  },
+  _paintMine(state) {
+    if (this._mineState !== state || Wallet.addr !== state.addr) return;
+    const esc = s => Tape._e(String(s == null ? '' : s));
+    this._positionsOwner = state.addr; this._positions = state.positions;
+    let html = '';
+    if (state.loading) html += '<p class="note" role="status"><span class="btn-spin"></span> ' + t(state.lines ? 'Refreshing LP positions…' : 'Loading LP positions…') + '</p>';
+    if (state.error) html += '<p class="note" role="status">' + t(state.lines ? 'Couldn’t refresh — showing last-known LP positions.' : 'Couldn’t load LP positions. Please retry.') + '</p>';
+    if (state.lines && state.ts) html += '<p class="note">' + t('Last checked') + ': ' + esc(new Date(state.ts).toLocaleTimeString()) + '</p>';
+    if (state.lines && !state.positions.length && !state.error && !state.loading) html += '<p class="note">' + t('No LP positions yet — when you add liquidity to a pool it’ll show here.') + '</p>';
+    html += state.positions.map((p, i) => '<div class="tokrow tap" onclick="Pools.openPosition(' + i + ')"><div class="nm"><div class="t">' + esc(p.pair) + '</div><div class="s">'
+      + (p.infoReady ? t('Fee') + ' ' + fmt(p.fee / 1000, 3) + '%' + (p.share != null ? ' · ' + fmt(p.share * 100, 4) + '% ' + t('share') : '') : t('Pool details unavailable — LP balance is shown'))
+      + '</div></div><div class="amt"><div class="t">' + fmt(p.bal, 6) + '</div><div class="s">LP ›</div></div></div>').join('');
+    if (!state.loading) html += '<button class="btn btn-ghost" onclick="Pools.renderMine(true)">' + t('Refresh LP positions') + '</button>';
+    ['poolsMine', 'walletLPList'].forEach(id => { const el = $(id); if (el) el.innerHTML = html; });
+  },
+  renderMine(force = false) {
+    const addr = Wallet.addr;
+    if (!addr) {
+      this.resetMine();
+      ['poolsMine', 'walletLPList'].forEach(id => { const el = $(id); if (el) el.innerHTML = '<p class="note">' + t('Connect a wallet to see the pools you’re providing liquidity to.') + '</p>'; });
+      return Promise.resolve();
+    }
+    let state = this._mineState;
+    if (!state || state.addr !== addr) {
+      const cached = Data._lineSnapshots.get(addr);
+      state = this._mineState = { addr, lines: cached ? cached.lines : null, ts: cached ? cached.ts : 0, positions: [], loading: false, error: false, lastAttempt: 0 };
+      if (state.lines) state.positions = state.lines.filter(l => isLPCurrency(l.currency) && Number(l.balance) > 0).map(lp => this._lpPosition(lp, null));
+    }
+    this._paintMine(state);
+    if (state.promise) return state.promise;
+    const latest = Data._lineSnapshots.get(addr);
+    if (!force && state.lastAttempt && now() - state.lastAttempt < 15000 && (!latest || latest.ts <= state.ts)) return Promise.resolve();
+    state.lastAttempt = now(); state.loading = true; state.error = false; this._paintMine(state);
+    const current = () => this._mineState === state && Wallet.addr === addr;
+    const run = (async () => {
+      DBG.info('LP positions loading ' + short(addr));
+      try {
+        const cached = Data._lineSnapshots.get(addr);
+        const snapshot = !force && cached && now() - cached.ts < 10000 ? cached : await Data.accountLines(addr);
+        if (!current()) return;
+        state.lines = snapshot.lines; state.ts = snapshot.ts;
+        const lps = snapshot.lines.filter(l => isLPCurrency(l.currency) && Number(l.balance) > 0);
+        state.positions = lps.map(lp => this._lpPosition(lp, null));
+        this._paintMine(state); // balances first — never hide them behind slow pool metadata
+        let i = 0, missing = 0;
+        const deadline = now() + 12000;
+        const worker = async () => {
+          while (i < lps.length && current()) {
+            const idx = i++, left = deadline - now();
+            let info = null;
+            if (left > 0) info = await Data.poolByAccount(lps[idx].account, { foreground: true, timeoutMs: Math.min(8000, left) });
+            if (!current()) return;
+            state.positions[idx] = this._lpPosition(lps[idx], info);
+            if (!state.positions[idx].infoReady) missing++;
+            this._paintMine(state);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(2, lps.length) }, worker));
+        if (current()) DBG.info('LP positions ready ' + short(addr) + ' · ' + lps.length + ' position(s) · ' + missing + ' detail(s) unavailable');
+      } catch (e) {
+        if (current()) { state.error = true; DBG.warn('LP positions unavailable ' + short(addr) + ': ' + e.message); }
+      } finally {
+        state.loading = false;
+        if (current()) this._paintMine(state);
       }
-      el.innerHTML = rows.join('');
-    } catch (e) { el.innerHTML = '<p class="note">Couldn’t load positions: ' + e.message + '</p>'; }
+    })();
+    state.promise = run;
+    const clear = () => { if (state.promise === run) state.promise = null; };
+    run.then(clear, clear);
+    return run;
   },
   // Tap a position → a detail sheet: what the pool is, what your slice is worth, and Add / Remove / Vote actions.
   openPosition(i) {
-    const p = this._positions && this._positions[i]; if (!p) return;
+    const p = this._positions && this._positions[i]; if (!p || this._positionsOwner !== Wallet.addr) return;
+    if (!p.infoReady) { toast(t('Pool details unavailable — refresh LP positions to retry.'), 'work'); return; }
     const xu = (typeof Chart !== 'undefined' && Chart._xrpUsd) || 0;
     const yourXrp = p.xrpRes * p.share, yourTok = p.tokRes * p.share;
     const valXrp = yourXrp * 2;   // balanced XRP/token pool → total value ≈ 2× the XRP side
@@ -10857,7 +10980,7 @@ const Pools = {
         : '<p class="note" style="margin-top:12px">This is a token/token pool. The built-in engine manages XRP-paired pools, so add/remove/vote here isn’t available yet.</p>')
       + '</div></div>';
   },
-  actOnPosition(i, tab) { const p = this._positions && this._positions[i]; if (!p || !p.tok) return; this.openPoolToken(p.tok, tab); },
+  actOnPosition(i, tab) { const p = this._positions && this._positions[i]; if (!p || !p.tok || this._positionsOwner !== Wallet.addr) return; this.openPoolToken(p.tok, tab); },
   // Load a position's token into the AMM engine and jump straight to the requested action tab.
   openPoolToken(tok, tab) {
     try {
@@ -13329,25 +13452,42 @@ const AMM = {
   },
   async render() {
     this._applyLabels();
-    const pool = await Data.getPool(true);
-    if (!pool) { $('amm_liq').textContent = 'No active pool for ' + TKSYM() + ' / XRP'; return; }
-    $('amm_xrp').textContent = fmt(pool.xrp, 4) + ' XRP';
-    $('amm_tok').textContent = fmt(pool.tok, 2) + ' ' + TKSYM();
-    $('amm_liq').textContent = fmt(pool.xrp * 2, 2) + ' XRP (≈)';
-    $('amm_fee').textContent = (pool.fee / 1000).toFixed(3) + '%';
-    $('voteCurrent').textContent = (pool.fee / 1000).toFixed(3) + '%';
-    const totalLp = pool.lpToken ? Number(pool.lpToken.value) : 0;
-    if (Wallet.addr) await Wallet.refresh();
-    const lpKnown = Wallet._lpBal != null;   // null = couldn't read the pool → show "—", not a false 0
-    const myLp = Wallet._lpBal || 0;
-    $('amm_lp').textContent = lpKnown ? fmt(myLp, 6) : '—';
-    $('voteLp').textContent = lpKnown ? fmt(myLp, 6) : '—';
-    $('amm_share').textContent = (lpKnown && totalLp) ? fmt(myLp / totalLp * 100, 4) + '%' : '—';
-    $('voteBtn').disabled = !(myLp > 0);
-    if (!lpKnown) $('voteBtn').textContent = 'Reconnecting — refresh to load';
-    else if (!(myLp > 0)) $('voteBtn').textContent = 'Hold LP tokens to vote';
-    else $('voteBtn').textContent = 'Submit Fee Vote';
-    this._totalLp = totalLp;
+    const gen = this._renderGen = (this._renderGen || 0) + 1, addr = Wallet.addr;
+    const issuer = TK().issuer, currency = curCode(TK().currency);
+    const current = () => this._renderGen === gen && Wallet.addr === addr && TK().issuer === issuer && curCode(TK().currency) === currency;
+    const retry = () => { $('amm_liq').innerHTML = t('Pool data unavailable. Please retry.') + ' <button class="btn-mini" onclick="AMM.render()">' + t('Retry') + '</button>'; };
+    ['amm_xrp', 'amm_tok', 'amm_liq', 'amm_fee', 'voteCurrent', 'amm_lp', 'voteLp', 'amm_share'].forEach(id => { const el = $(id); if (el) el.textContent = '—'; });
+    $('voteBtn').disabled = true; $('voteBtn').textContent = t('Loading LP positions…'); this._totalLp = null;
+    if (addr) Wallet._lpBal = null;
+    try {
+      const pool = await XRPL._readDeadline(Data.getPool(true, { foreground: true, timeoutMs: 12000, strict: true }), { command: 'amm_info' }, 12000);
+      if (!current()) return;
+      if (!pool) { $('amm_liq').textContent = 'No active pool for ' + TKSYM() + ' / XRP'; return; }
+      $('amm_xrp').textContent = fmt(pool.xrp, 4) + ' XRP';
+      $('amm_tok').textContent = fmt(pool.tok, 2) + ' ' + TKSYM();
+      $('amm_liq').textContent = fmt(pool.xrp * 2, 2) + ' XRP (≈)';
+      $('amm_fee').textContent = (pool.fee / 1000).toFixed(3) + '%';
+      $('voteCurrent').textContent = (pool.fee / 1000).toFixed(3) + '%';
+      const totalLp = this._totalLp = pool.lpToken ? Number(pool.lpToken.value) : 0;
+      if (!addr) { $('voteBtn').textContent = t('Connect wallet first'); return; }
+      try {
+        const { lines } = await Data.accountLines(addr);
+        if (!current()) return;
+        const lp = pool.lpToken && lines.find(l => l.currency === pool.lpToken.currency && l.account === pool.lpToken.issuer);
+        const myLp = lp ? Number(lp.balance) : 0;
+        Wallet._lpBal = pool.lpToken ? myLp : null;
+        $('amm_lp').textContent = pool.lpToken ? fmt(myLp, 6) : '—';
+        $('voteLp').textContent = $('amm_lp').textContent;
+        $('amm_share').textContent = totalLp > 0 ? fmt(myLp / totalLp * 100, 4) + '%' : '—';
+        $('voteBtn').disabled = !(myLp > 0);
+        $('voteBtn').textContent = myLp > 0 ? 'Submit Fee Vote' : 'Hold LP tokens to vote';
+      } catch (e) {
+        if (!current()) return;
+        $('amm_lp').innerHTML = '— <button class="btn-mini" onclick="AMM.render()">' + t('Retry') + '</button>';
+        $('voteBtn').textContent = t('Reconnecting — refresh to load');
+        DBG.warn('AMM LP balance unavailable: ' + e.message);
+      }
+    } catch (e) { if (current()) { retry(); DBG.warn('AMM screen unavailable: ' + e.message); } }
   },
   onDepMode() {
     const m = $('depMode').value;
@@ -15032,7 +15172,7 @@ const Alerts = {
 const Portfolio = {
   _busy: false,
   fmtXRP(v) { return (v >= 1000 ? fmt(v, 2) : fmt(v, 4)) + ' XRP'; },
-  reset() { const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
+  reset() { this._lines = null; const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
   // Run async work with a small concurrency cap (instead of one big Promise.all burst) so valuing a wallet
   // with many tokens doesn't hammer the price API all at once and trip its rate limit (429).
   async _mapLimit(arr, limit, fn) {
@@ -15047,6 +15187,7 @@ const Portfolio = {
   // Value the wallet from a fresh account_lines snapshot: render per-asset XRP values into the
   // holdings rows and the big total at the top of the Balances card.
   async update(lines) {
+    const addr = Wallet.addr, generation = Wallet._balanceGen;
     this._lines = lines;   // cache for an instant Portfolio-screen snapshot (no re-fetch)
     if (App.tab === 'portfolio') { try { await this._snapshot(Wallet.addr, lines); } catch {} }
     if (this._busy) return; this._busy = true;
@@ -15070,6 +15211,7 @@ const Portfolio = {
       const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
       for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
 
+      if (Wallet.addr !== addr || Wallet._balanceGen !== generation) return;
       // re-render holdings WITH their XRP values now that prices are in (value-sorted)
       const hl = $('holdingsList');
       if (hl && valued.length) {
@@ -15108,14 +15250,10 @@ const Portfolio = {
 
   // XRP value of one LP trustline = ownership share × (XRP reserve × 2). XRP-paired pools only.
   async _lpValue(lpLine) {
-    const r = await XRPL.req({ command: 'amm_info', amm_account: lpLine.account });
-    const amm = r && r.result && r.result.amm; if (!amm) return 0;
-    const supply = Number(amm.lp_token && amm.lp_token.value) || 0;
-    if (!supply) return 0;
-    const xrpSide = [amm.amount, amm.amount2].find(a => typeof a === 'string');  // a drops string = XRP side
-    if (!xrpSide) return 0;
-    const share = Number(lpLine.balance) / supply;
-    return share * (Number(xrpSide) / 1e6) * 2;
+    const p = await Data.poolByAccount(lpLine.account, { foreground: ['wallet', 'portfolio', 'amm'].includes(App.tab), timeoutMs: 8000 });
+    if (!p || !p.lpToken || p.lpToken.issuer !== lpLine.account || p.lpToken.currency !== lpLine.currency || !(p.lpSupply > 0)) return 0;
+    const xrp = p.a.xrp ? p.a : p.b.xrp ? p.b : null;
+    return xrp ? Number(lpLine.balance) / p.lpSupply * xrp.amount * 2 : 0;
   },
 
   // ══════════════════ FULL PORTFOLIO SCREEN — holdings · cost basis · PnL · activity · history ══════════════════
