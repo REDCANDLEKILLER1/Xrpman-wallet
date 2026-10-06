@@ -2018,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.127-lp-position-recovery';
+const APP_VERSION = 'v2.6.129-inbox-offer-decline';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -2100,6 +2100,8 @@ const txResultMsg = (code, tx) => {
       return 'That wallet can’t receive this token yet — it needs to add the token’s trustline first. Nothing was sent (the small network fee still applies).';
     }
   } catch (e) {}
+  if (code === 'tecNO_PERMISSION' && tx && tx.TransactionType === 'NFTokenAcceptOffer') return 'This wallet cannot accept that NFT offer. Check that it is the named recipient and that the seller still owns the NFT. You can decline an offer addressed to you.';
+  if (code === 'tecNO_PERMISSION' && tx && tx.TransactionType === 'NFTokenCancelOffer') return 'This wallet cannot cancel that NFT offer. Use its creator or named recipient; anyone may cancel an expired offer.';
   const map = {
     tecPATH_DRY: 'Price moved past your slippage, or liquidity is too thin — try again, raise Max slippage, or use a smaller amount.',
     tecPATH_PARTIAL: 'Only part of the order could fill within your slippage — raise Max slippage or reduce the amount.',
@@ -2107,7 +2109,8 @@ const txResultMsg = (code, tx) => {
     tecUNFUNDED: 'Not enough spendable balance after the network reserve.',
     tecINSUF_RESERVE_LINE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
     tecNO_LINE_INSUF_RESERVE: 'Not enough XRP for the trustline reserve (~0.2 XRP per line) — add a little XRP and retry.',
-    tecNO_PERMISSION: 'The token issuer doesn’t permit this transfer.',
+    tecNO_PERMISSION: 'This account does not have permission for this transaction. Check the wallet, destination and object permissions.',
+    tefNFTOKEN_IS_NOT_TRANSFERABLE: 'This NFT was minted with transfer restrictions. It can only be transferred to or from its issuer.',
     tecKILLED: 'Order killed — it couldn’t fill at your price/slippage.',
     tecDST_TAG_NEEDED: 'That wallet requires a destination tag — it is almost certainly an exchange deposit address, and the tag is specific to one account holder. It cannot be paid without one.',
     tecUNFUNDED_OFFER: 'Not enough balance left to fund this order — the earlier rungs of the ladder used it up. Reduce the amount or the number of rungs.',
@@ -7454,8 +7457,9 @@ const Xaman = {
     return r.json();
   },
 
-  async signAndWait(txjson, { cid, label, noVerify } = {}) {
+  async signAndWait(txjson, { cid, label, noVerify, onCreated } = {}) {
     const p = await this.create(txjson, { cid, label });
+    if (onCreated) { try { onCreated(p); } catch (e) { DBG.warn('Signing session checkpoint failed:', e.message); } }
     this.showOverlay(p, label || txjson.TransactionType);
     const setWait = t => { const el = $('xWait'); if (el) el.textContent = t; };
     // Claim this request so the focus/resume path won't ALSO resolve it (avoids double toasts).
@@ -7553,7 +7557,7 @@ const Xaman = {
         const r = await XRPL.req({ command: 'tx', transaction: txid });
         if (r.result && r.result.validated) {
           const ok = r.result.meta?.TransactionResult === 'tesSUCCESS';
-          toast(ok ? 'Confirmed on ledger ✔' : txResultMsg(r.result.meta?.TransactionResult), ok ? 'ok' : 'err', ok ? 3500 : 6000);
+          toast(ok ? 'Confirmed on ledger ✔' : txResultMsg(r.result.meta?.TransactionResult, r.result.tx_json || r.result), ok ? 'ok' : 'err', ok ? 3500 : 6000);
           return ok;
         }
       } catch {}
@@ -11679,7 +11683,7 @@ const Skyfall = {
 };
 
 const Inbox = {
-  items: [], _scanning: false, _lastScan: 0,
+  items: [], _scanning: false, _lastScan: 0, _addr: null, _run: null, _errors: [], _loaded: false, _historyNext: null,
   count() { return this.items.filter(i => i.incoming && (i.kind !== 'escrow' || (i.ready && !i.conditional))).length; },
   // Checks YOU sent that nobody has cashed yet. The ledger hands these back from the same
   // account_objects query as incoming ones, and CheckCancel takes them back — but nothing counted them,
@@ -11695,6 +11699,7 @@ const Inbox = {
     return !!i.expired || (i.sell && !!i.to);
   },
   refreshCard() {
+    this._syncWallet();
     const card = $('inboxCard'); if (!card) return;
     if (!Wallet.addr) { card.style.display = 'none'; this.items = []; return; }
     card.style.display = '';
@@ -11704,15 +11709,29 @@ const Inbox = {
     if (o > 0) parts.push(`<b>${o}</b> ${t('sent, not claimed yet')}`);
     const mk = this.items.filter(i => !i.incoming && !this._nudge(i)).length;
     if (mk > 0) parts.push(`<b>${mk}</b> ${t('listed / bid')}`);
-    const sum = $('inboxSummary'); if (sum) sum.innerHTML = parts.length ? parts.join(' · ') : t('Nothing waiting right now');
+    if (this._scanning) parts.push(t('Checking Inbox…'));
+    else if (this._errors.length || this.items.some(i => i.stale)) parts.push(t('Inbox incomplete — open to retry'));
+    else if (!this._loaded) parts.push(t('Inbox not checked yet'));
+    else if (this._historyNext) parts.push(t('Older activity available'));
+    const sum = $('inboxSummary'); if (sum) sum.innerHTML = parts.length ? parts.join(' · ') : t('Nothing found in available activity');
     // The badge counts BOTH, so an unclaimed check you sent is reason enough to open the card — that is
     // the only place it can be cancelled from.
     const b = $('inboxBadge'); if (b) { b.textContent = n + o; b.classList.toggle('hidden', (n + o) === 0); }
   },
+  _syncWallet() {
+    const addr = Wallet.addr || null;
+    if (this._addr === addr) return;
+    this._addr = addr; this._run = null; this._scanning = false; this._lastScan = 0;
+    this.items = []; this._errors = []; this._loaded = false; this._historyNext = null; this._historySeen = new Set();
+    this._sel = {}; this.selMode = false;
+  },
+  _current(run) { return this._run === run && Wallet.addr === run.addr; },
+  _paint() { this.render(); this.refreshCard(); this._paintSel(); },
   async scanQuiet() {
+    this._syncWallet();
     if (!Wallet.addr || this._scanning) return;
-    if (now() - this._lastScan < 45000) { this.refreshCard(); return; }   // throttle background scans
-    try { await this._doScan(); } catch {} this.refreshCard();
+    if (now() - this._lastScan < 45000) { this.refreshCard(); return; }
+    await this._doScan(false);
   },
   async open() {
     if (!Wallet.addr) { toast('Connect a wallet first', 'work'); App.go('wallet'); return; }
@@ -11737,84 +11756,183 @@ const Inbox = {
     </div>`;
     this.scan();
   },
-  async scan() {
-    const body = $('inboxBody'); if (body && !this.items.length) body.innerHTML = '<div class="spinner"></div>';
-    try { await this._doScan(); } catch (e) { DBG.warn('inbox scan: ' + (e && e.message)); }
-    this.render(); this.refreshCard();
+  async scan(older = false) {
+    this._syncWallet();
+    if (!Wallet.addr) { this._paint(); return; }
+    await this._doScan(true, older);
   },
-  async _doScan() {
-    if (this._scanning) return; this._scanning = true;
-    const addr = Wallet.addr, found = [];
+  _section(i) { return i.kind === 'check' ? 'checks' : i.kind === 'nftout' ? 'offers' : 'history'; },
+  _publish(run, section, found, complete = false) {
+    if (!this._current(run)) return;
+    const keep = this.items.filter(i => this._section(i) !== section || (!complete && !found.some(f => f.id === i.id)));
+    this.items = keep.concat(found); this._paint();
+  },
+  _errorCode(e) { return String(e && (e.data && e.data.error || e.error) || ''); },
+  async _read(run, q) {
+    if (!this._current(run) || now() >= run.deadline) throw new Error('Inbox scan timed out');
+    const ms = Math.min(8000, run.deadline - now());
+    run.pending.add(q);
     try {
-      // Checks — direct query. Incoming = I'm the Destination; also surface ones I sent (can cancel).
+      const reply = await XRPL.req(q, { foreground: run.foreground, timeoutMs: ms });
+      if (!this._current(run) || now() >= run.deadline) throw new Error('Inbox scan superseded or timed out');
+      const r = reply && reply.result;
+      if (!r || r.error || r.status === 'error') {
+        const e = new Error(r && (r.error_message || r.error) || 'Incomplete Inbox response'); e.data = r; throw e;
+      }
+      if (r.validated === false || r.account && r.account !== run.addr) throw new Error('Unverified Inbox response');
+      return r;
+    } finally { run.pending.delete(q); }
+  },
+  _doScan(foreground = false, older = false) {
+    this._syncWallet();
+    if (!Wallet.addr) return Promise.resolve();
+    if (this._run) {
+      const run = this._run;
+      if (foreground && !run.foreground) {
+        run.foreground = true;
+        // Join and promote the queued shared reads; do not open a second connection or skip cooldowns.
+        for (const q of run.pending) XRPL.req(q, { foreground: true, timeoutMs: Math.max(1, run.deadline - now()) }).catch(() => {});
+      }
+      this._paint(); return run.promise;
+    }
+    const cursor = older && this._historyNext;
+    const run = { addr: Wallet.addr, foreground, deadline: now() + 15000, pending: new Set(), cursor, errors: cursor ? this._errors.filter(name => name !== 'history') : [] };
+    this._run = run; this._scanning = true; this._errors = run.errors.slice();
+    if (!cursor) this._historySeen = new Set();
+    this.items = this.items.map(i => cursor ? i : { ...i, stale: true });
+    this._paint(); DBG.info('Inbox scan start ' + short(run.addr) + (cursor ? ' · older activity' : ''));
+    const section = async (name, work) => {
+      try { await work(); }
+      catch (e) {
+        if (!this._current(run)) return;
+        run.errors.push(name); this._errors = run.errors.slice();
+        DBG.warn('Inbox ' + name + ' unavailable: ' + (e && e.message)); this._paint();
+      }
+    };
+    run.promise = (async () => {
       try {
-        const r = await XRPL.req({ command: 'account_objects', account: addr, type: 'check', ledger_index: 'validated', limit: 200 });
-        for (const c of ((r.result && r.result.account_objects) || [])) {
-          found.push({ kind: 'check', incoming: c.Destination === addr, id: c.index, from: c.Account, to: c.Destination, sendMax: c.SendMax });
+        const jobs = [section('history', () => this._scanHistory(run))];
+        if (!cursor) jobs.push(section('checks', () => this._scanObjects(run, 'checks')), section('offers', () => this._scanObjects(run, 'offers')));
+        await Promise.all(jobs);
+      } finally {
+        if (this._current(run)) {
+          this._run = null; this._scanning = false; this._loaded = true;
+          this._lastScan = now(); this._errors = run.errors.slice(); this._paint();
+          DBG.info('Inbox scan ' + (run.errors.length ? 'partial' : 'ready') + ' ' + short(run.addr) + ' · ' + this.items.filter(i => !i.stale).length + ' verified item(s) · ' + run.errors.length + ' section(s) unavailable');
         }
-      } catch (e) { DBG.warn('inbox checks: ' + (e && e.message)); }
-      // NFT offers YOU created — the same idea as an unclaimed Check. The ledger hands them straight
-      // back from account_objects, each holds ~0.2 XRP until it is accepted or withdrawn, and until now
-      // the only way to reach one was to already know which of your NFTs it sat on. So an NFT gifted to
-      // someone who never accepted it was invisible, with its reserve locked, forever.
-      try {
-        let objs = [], typed = true;
-        const page = async (marker) => {
-          const q = { command: 'account_objects', account: addr, ledger_index: 'validated', limit: 400 };
-          if (typed) q.type = 'nft_offer';
-          if (marker) q.marker = marker;
-          const r = await XRPL.req(q);
-          const got = ((r.result && r.result.account_objects) || []).filter(o => !typed ? o.LedgerEntryType === 'NFTokenOffer' : true);
-          objs = objs.concat(got);
-          return r.result && r.result.marker;
-        };
-        let marker, guard = 0;
-        try { do { marker = await page(marker); } while (marker && ++guard < 20); }
-        catch (e1) {
-          // Older nodes reject the type filter outright rather than ignoring it, and the rotation can
-          // land on one — ask for everything and pick these out instead of losing the section.
-          typed = false; objs = []; marker = undefined; guard = 0;
-          do { marker = await page(marker); } while (marker && ++guard < 20);
-        }
-        if (marker) DBG.warn('inbox nft offers: page cap reached — showing the first ' + objs.length);
-        for (const o of objs) {
-          if (o.LedgerEntryType && o.LedgerEntryType !== 'NFTokenOffer') continue;
-          if (o.Owner && o.Owner !== addr) continue;                 // only ever ours; belt and braces
-          const sell = !!((Number(o.Flags) || 0) & 1);               // tfSellNFToken — offering to GIVE it
+      }
+    })();
+    return run.promise;
+  },
+  async _scanObjects(run, section) {
+    let marker, ledger, typed = true, pages = 0;
+    const seen = new Set(), found = [];
+    while (true) {
+      const q = { command: 'account_objects', account: run.addr, limit: 400, ...(ledger || { ledger_index: 'validated' }) };
+      if (typed) q.type = section === 'checks' ? 'check' : 'nft_offer';
+      if (marker != null) q.marker = marker;
+      let r;
+      try { r = await this._read(run, q); }
+      catch (e) {
+        // Only a rejected type filter justifies asking for all objects. Retrying an overload doubles load.
+        if (typed && !pages && this._errorCode(e) === 'invalidParams') { typed = false; continue; }
+        if (!pages && /^(actNotFound|accountNotFound)$/.test(this._errorCode(e))) { this._publish(run, section, [], true); return; }
+        throw e;
+      }
+      if (!Array.isArray(r.account_objects)) throw new Error('Missing account_objects');
+      if (ledger && ((ledger.ledger_hash && r.ledger_hash !== ledger.ledger_hash) || (ledger.ledger_index && r.ledger_index !== ledger.ledger_index))) throw new Error('Inbox ledger changed during pagination');
+      if (!ledger) ledger = r.ledger_hash ? { ledger_hash: r.ledger_hash } : Number.isInteger(r.ledger_index) ? { ledger_index: r.ledger_index } : null;
+      for (const o of r.account_objects) {
+        if (!o || !o.index || found.some(i => i.id === o.index)) continue;
+        if (section === 'checks') {
+          if (o.LedgerEntryType !== 'Check' || (o.Account !== run.addr && o.Destination !== run.addr)) continue;
+          found.push({ kind: 'check', incoming: o.Destination === run.addr, id: o.index, from: o.Account, to: o.Destination, sendMax: o.SendMax });
+        } else {
+          if (o.LedgerEntryType !== 'NFTokenOffer' || o.Owner !== run.addr) continue;
           const exp = o.Expiration != null ? this._rippleUnix(o.Expiration) : null;
-          found.push({ kind: 'nftout', incoming: false, id: o.index, nft: o.NFTokenID,
-            to: o.Destination || '', amount: o.Amount, sell,
-            expiration: exp, expired: !!(exp && exp <= Date.now()) });
+          found.push({ kind: 'nftout', incoming: false, id: o.index, nft: o.NFTokenID, to: o.Destination || '', amount: o.Amount,
+            sell: !!(Number(o.Flags) & 1), expiration: exp, expired: !!(exp && exp <= Date.now()) });
         }
-      } catch (e) { DBG.warn('inbox nft offers: ' + (e && e.message)); }
-      // NFT transfers + Escrows sent to me — one scan of recent activity, each verified still on-ledger.
-      try {
-        const r = await XRPL.req({ command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false });
-        const seen = {};
-        for (const t of ((r.result && r.result.transactions) || [])) {
-          const tx = t.tx || t.tx_json || {}, meta = t.meta || {};
-          if (tx.Destination !== addr || tx.Account === addr) continue;
-          if (tx.TransactionType === 'NFTokenCreateOffer') {
-            if (!((tx.Flags || 0) & 1)) continue;   // tfSellNFToken — a transfer/sale directed at me
-            const offerId = this._createdOfferId(meta);
-            if (!offerId || seen[offerId]) continue; seen[offerId] = 1;
-            if (await this._exists(offerId)) found.push({ kind: 'nft', incoming: true, id: offerId, from: tx.Account, nft: tx.NFTokenID, amount: tx.Amount });
-          } else if (tx.TransactionType === 'EscrowCreate') {
-            const key = 'esc:' + tx.Account + ':' + tx.Sequence; if (seen[key]) continue; seen[key] = 1;
-            if (await this._escrowLive(tx.Account, tx.Sequence)) {
-              const ready = !tx.FinishAfter || (this._rippleUnix(tx.FinishAfter) <= Date.now());
-              found.push({ kind: 'escrow', incoming: true, id: key, owner: tx.Account, seq: tx.Sequence, from: tx.Account, amount: tx.Amount, finishAfter: tx.FinishAfter, conditional: !!tx.Condition, condition: tx.Condition || null, ready });
-            }
+      }
+      marker = r.marker; pages++;
+      this._publish(run, section, found, marker == null);
+      if (marker != null) {
+        const key = JSON.stringify(marker);
+        if (!ledger || seen.has(key) || pages >= 20) throw new Error('Inbox pagination incomplete');
+        seen.add(key);
+      }
+      if (marker == null) break;
+    }
+    DBG.info('Inbox ' + section + ' ready · ' + found.length + ' item(s) · ' + pages + ' page(s)');
+  },
+  async _scanHistory(run) {
+    const q = { command: 'account_tx', account: run.addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false, ...(run.cursor || {}) };
+    let r;
+    try { r = await this._read(run, q); }
+    catch (e) { if (/^(actNotFound|accountNotFound)$/.test(this._errorCode(e))) { this._publish(run, 'history', [], true); this._historyNext = null; return; } throw e; }
+    if (!Array.isArray(r.transactions)) throw new Error('Missing transaction history');
+    const candidates = [], seen = new Set(), found = []; let failed = false;
+    for (const t of r.transactions) {
+      const tx = t.tx || t.tx_json || {}, meta = t.meta || {};
+      if (t.validated === false || meta.TransactionResult !== 'tesSUCCESS' || tx.Destination !== run.addr || tx.Account === run.addr) continue;
+      if (tx.TransactionType === 'NFTokenCreateOffer' || tx.TransactionType === 'NFTokenMint') {
+        const id = this._createdOfferId(meta);
+        if (id && !seen.has(id)) { seen.add(id); candidates.push({ id, tx, nft: true }); }
+      } else if (tx.TransactionType === 'EscrowCreate') {
+        const id = 'esc:' + tx.Account + ':' + tx.Sequence;
+        if (!seen.has(id)) { seen.add(id); candidates.push({ id, tx }); }
+      }
+    }
+    let next = 0;
+    const worker = async () => {
+      while (next < candidates.length) {
+        const c = candidates[next++], tx = c.tx;
+        try {
+          const node = await this._liveNode(run, c.nft ? { index: c.id } : { escrow: { owner: tx.Account, seq: tx.Sequence } });
+          if (!node) {
+            if (this._current(run)) this.items = this.items.filter(i => i.id !== c.id);
+            continue;
           }
+          if (node.Destination !== run.addr) throw new Error('Offer destination changed');
+          if (c.nft) {
+            if (node.LedgerEntryType !== 'NFTokenOffer' || node.Owner !== tx.Account || !(Number(node.Flags) & 1)) continue;
+            if (node.Expiration != null && this._rippleUnix(node.Expiration) <= Date.now()) {
+              if (this._current(run)) this.items = this.items.filter(i => i.id !== c.id);
+              continue;
+            }
+            found.push({ kind: 'nft', incoming: true, id: c.id, from: node.Owner, nft: node.NFTokenID, amount: node.Amount });
+          } else {
+            if (node.LedgerEntryType !== 'Escrow' || node.Account !== tx.Account) throw new Error('Escrow identity mismatch');
+            found.push({ kind: 'escrow', incoming: true, id: c.id, owner: node.Account, seq: tx.Sequence, from: node.Account, amount: node.Amount,
+              finishAfter: node.FinishAfter, conditional: !!node.Condition, condition: node.Condition || null,
+              ready: !node.FinishAfter || this._rippleUnix(node.FinishAfter) <= Date.now() });
+          }
+          this._publish(run, 'history', found);
+        } catch (e) {
+          if (!this._current(run)) return;
+          failed = true; DBG.warn('Inbox offer verification unavailable: ' + (e && e.message));
+          if (now() >= run.deadline) break;
         }
-      } catch (e) { DBG.warn('inbox tx scan: ' + (e && e.message)); }
-      this.items = found; this._lastScan = now();
-    } finally { this._scanning = false; }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (failed) throw new Error('Some incoming offers could not be verified; retry');
+    if (!this._current(run)) return;
+    if (r.marker != null && (this._historySeen.has(JSON.stringify(r.marker)) || JSON.stringify(r.marker) === JSON.stringify(q.marker) || !Number.isInteger(r.ledger_index_min) || !Number.isInteger(r.ledger_index_max))) throw new Error('History pagination incomplete');
+    if (r.marker != null) this._historySeen.add(JSON.stringify(r.marker));
+    this._historyNext = r.marker != null ? { marker: r.marker, ledger_index_min: r.ledger_index_min, ledger_index_max: r.ledger_index_max } : null;
+    this._publish(run, 'history', found, !run.cursor && !this._historyNext);
+    DBG.info('Inbox history ready · ' + found.length + ' verified item(s)' + (this._historyNext ? ' · older activity available' : ''));
+  },
+  async _liveNode(run, query) {
+    try {
+      const r = await this._read(run, { command: 'ledger_entry', ...query, ledger_index: 'validated' });
+      if (!r.node || query.index && (r.index || r.node.index) !== query.index) throw new Error('Incomplete ledger entry');
+      return r.node;
+    } catch (e) { if (this._errorCode(e) === 'entryNotFound') return null; throw e; }
   },
   _createdOfferId(meta) { try { for (const n of (meta.AffectedNodes || [])) { const c = n.CreatedNode; if (c && c.LedgerEntryType === 'NFTokenOffer') return c.LedgerIndex; } } catch {} return null; },
-  async _exists(id) { try { const r = await XRPL.req({ command: 'ledger_entry', index: id, ledger_index: 'validated' }); return !!(r.result && (r.result.node || r.result.index)); } catch { return false; } },
   _rippleUnix(rt) { return (Number(rt) + 946684800) * 1000; },
-  async _escrowLive(owner, seq) { try { const r = await XRPL.req({ command: 'ledger_entry', escrow: { owner, seq }, ledger_index: 'validated' }); return !!(r.result && (r.result.node || r.result.index)); } catch { return false; } },
   _e(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
   _amt(a) { if (a == null) return ''; if (typeof a === 'string') return fmt(Number(a) / 1e6, 6) + ' XRP'; return fmt(Number(a.value), 6) + ' ' + this._e(curDisplay(a.currency)); },
   // Free means zero, whether the ledger expressed it as the drops string '0' or as an IOU amount whose
@@ -11824,15 +11942,20 @@ const Inbox = {
   _who(addr, prep) { if (!addr) return ''; return (prep ? t(prep) + ' ' : '') + '<span class="maker" onclick="event.stopPropagation();WalletScan.open(\'' + addr + '\')" title="' + t('Scan this wallet — read-only') + '">' + short(addr) + ' 🕵️</span>'; },
   _scanBtn(mt) { return '<button class="btn btn-neon wbtn" style="margin-top:' + (mt || 14) + 'px" onclick="WalletScan.open()">🕵️ ' + t('Scan any wallet') + '</button>'; },
   render() {
+    this._syncWallet();
     const el = $('inboxBody'); if (!el) return;
-    if (!this.items.length) { el.innerHTML = '<p class="note" style="text-align:center">📭 ' + t('Nothing to claim right now.') + '<br>' + t('NFT transfers and Checks people send you show up here — and so does anything you sent that is still waiting to be claimed.') + '</p><div style="text-align:center">' + this._scanBtn(4) + '</div>'; return; }
+    if (!Wallet.addr) { el.innerHTML = '<p class="note">' + t('Connect a wallet first') + '</p>'; return; }
+    const status = this._statusHtml();
+    if (!this.items.length) {
+      el.innerHTML = status + (this._scanning || this._errors.length ? '' : '<p class="note" style="text-align:center">' + t('No offers found in the activity checked so far.') + '</p>') + '<div style="text-align:center">' + this._scanBtn(4) + '</div>'; return;
+    }
     const inc = this.items.filter(i => i.incoming), out = this.items.filter(i => !i.incoming);
     // A conditional escrow only opens with the sender's release secret — you'll rarely have it, and these are
     // almost always spam. Fold them out of the actionable list into a muted, collapsed section (with an
     // advanced "claim with secret" path for the rare legit case) so the inbox isn't a confusing dead-end.
     const locked = inc.filter(i => i.kind === 'escrow' && i.conditional);
     const active = inc.filter(i => !(i.kind === 'escrow' && i.conditional));
-    let h = '';
+    let h = status;
     if (active.length) h += '<div class="disco-h">' + t('To claim') + '</div>' + active.map(i => this._row(i)).join('');
     if (locked.length) h += this._lockedSection(locked);
     // Two different things were being sent out. Something nobody has claimed is stuck and belongs in
@@ -11848,16 +11971,25 @@ const Inbox = {
     h += '<div style="text-align:center">' + this._scanBtn(16) + '</div>';
     el.innerHTML = h;
   },
+  _statusHtml() {
+    let h = this._scanning ? '<p class="note" role="status">' + t('Checking Inbox… Verified offers appear below as they load.') + '</p>' : '';
+    if (this._errors.length) h += '<p class="note" role="status">' + t('Could not finish loading Inbox. Some offers may be missing. Please retry.') + '</p>';
+    if (this.items.some(i => i.stale)) h += '<p class="note">' + t('Last-known offers are shown below. Refresh to verify them before taking action.') + '</p>';
+    if (this._historyNext) h += '<p class="note">' + t('Older activity has not been checked yet.') + '</p><button class="btn btn-ghost" onclick="Inbox.scan(true)"' + (this._scanning ? ' disabled' : '') + '>' + t('Load older activity') + '</button>';
+    if (!this._scanning) h += '<button class="btn btn-neon" onclick="Inbox.scan()">' + t('Refresh Inbox') + '</button>';
+    return h;
+  },
   _lockedSection(locked) {
-    const rows = locked.map(i => `<div class="tokrow"><div class="nm"><div class="t">🔒 ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('needs the sender’s secret')}</div></div><div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 11px;font-size:.72em" onclick="Inbox.claimWithSecret('${i.id}')">${t('Claim with secret')}</button></div></div>`).join('');
+    const rows = locked.map(i => i.stale ? this._row(i) : `<div class="tokrow"><div class="nm"><div class="t">🔒 ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('needs the sender’s secret')}</div></div><div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 11px;font-size:.72em" onclick="Inbox.claimWithSecret('${i.id}')">${t('Claim with secret')}</button></div></div>`).join('');
     return `<details style="margin-top:14px"><summary style="cursor:pointer;color:var(--text-dim);font-size:.82em;letter-spacing:.4px;padding:5px 0">🔒 ${locked.length} ${t('locked — can’t claim (usually spam)')}</summary>
       <p class="note" style="font-size:.72em;margin:6px 2px 8px">${t('These escrows only open with the sender’s release secret. If they didn’t hand you one, you can’t claim it — locked escrows like this are almost always spam. Safe to ignore.')}</p>${rows}</details>`;
   },
   _row(i) {
+    if (i.stale) return '<div class="tokrow"><div class="nm"><div class="t">' + t(i.kind === 'check' ? 'Check' : i.kind === 'escrow' ? 'Escrow' : 'NFT offer') + '</div><div class="s">' + this._e(short(i.nft || i.id)) + ' · ' + t('Last known — verification needed') + '</div></div></div>';
     if (i.kind === 'nft') {
       const price = (i.amount && i.amount !== '0') ? (' · ' + t('costs') + ' ' + this._amt(i.amount)) : ' · ' + t('free gift');
       return `<div class="tokrow"><div class="nm"><div class="t">🖼 ${t('NFT transfer')}</div><div class="s">${this._who(i.from, 'from')} · ${short(i.nft)}${price}</div></div>
-        <div class="amt"><button class="btn btn-buy" style="width:auto;padding:7px 14px" onclick="Inbox.acceptNFT('${i.id}')">${t('Accept')}</button></div></div>`;
+        <div class="amt" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-buy" style="width:auto;padding:7px 12px" onclick="Inbox.acceptNFT('${i.id}')">${t('Accept')}</button><button class="btn btn-ghost" style="width:auto;padding:7px 12px" onclick="Inbox.declineNFT('${i.id}')">${t('Decline')}</button></div></div>`;
     }
     if (i.kind === 'escrow') {
       if (i.conditional) return `<div class="tokrow"><div class="nm"><div class="t">⏳ ${t('Escrow')} · ${this._amt(i.amount)}</div><div class="s">${this._who(i.from, 'from')} · ${t('needs the sender’s secret to release')}</div></div><div class="amt"><span class="note" style="font-size:.78em">${t('Locked')}</span></div></div>`;
@@ -11898,13 +12030,114 @@ const Inbox = {
     return `<div class="tokrow"><div class="nm"><div class="t">🧾 ${t('Check you sent')} · ${this._amt(i.sendMax)}</div><div class="s">${this._who(i.to, 'to')}</div></div>
       <div class="amt"><button class="btn btn-ghost" style="width:auto;padding:7px 12px" onclick="Inbox.cancelCheck('${i.id}')">${t('Cancel')}</button></div></div>`;
   },
-  _find(id) { return this.items.find(x => x.id === id); },
+  _find(id) { this._syncWallet(); return this.items.find(x => x.id === id && !x.stale); },
   _cid(k) { try { return Xaman.newCid(k); } catch { return undefined; } },
   async acceptNFT(id) {
     const i = this._find(id); if (!i) return;
     const tx = { TransactionType: 'NFTokenAcceptOffer', Account: Wallet.addr, NFTokenSellOffer: id };
     Confirm.show('Accept NFT transfer', [['Action', 'Accept NFT'], ['NFT', short(i.nft)], ['From', short(i.from)], (i.amount && i.amount !== '0') ? ['You pay', this._amt(i.amount)] : ['Cost', 'Free']],
       async () => { const r = await Wallet.signAndSubmit(tx, { cid: this._cid('claim'), label: 'Accept NFT' }); if (r && r.signed) { toast('NFT accepted ✔ — see the NFTs tab', 'ok', 4000); this._after(); } });
+  },
+  _declineKey(addr, id) { return addr + ':' + id; },
+  _declinePending() { return this._declineMemory || (this._declineMemory = lsGet('inboxDeclinePending', {})); },
+  _saveDecline(addr, id, record) {
+    const pending = this._declinePending(), key = this._declineKey(addr, id);
+    if (record) pending[key] = record; else delete pending[key];
+    lsSet('inboxDeclinePending', pending);
+  },
+  _declineDone(addr, id) {
+    this._saveDecline(addr, id, null);
+    if (Wallet.addr === addr) { this._run = null; this._scanning = false; this._lastScan = 0; this.items = this.items.filter(i => i.id !== id); this._paint(); }
+  },
+  async _declinable(addr, item) {
+    let r;
+    try { r = (await XRPL.req({ command: 'ledger_entry', index: item.id, ledger_index: 'validated' }, { foreground: true, timeoutMs: 8000 })).result; }
+    catch (e) { if (this._errorCode(e) === 'entryNotFound') return false; throw e; }
+    const o = r && r.node;
+    if (!r || r.error || r.validated === false || !o || (r.index || o.index) !== item.id || o.LedgerEntryType !== 'NFTokenOffer') throw new Error('Could not verify this NFT offer. Refresh Inbox and try again.');
+    if (o.Destination !== addr || o.Owner !== item.from || o.NFTokenID !== item.nft || !(Number(o.Flags) & 1)) throw new Error('This offer is not addressed to the connected wallet. Refresh Inbox and check the wallet address.');
+    return true;
+  },
+  async _declineResult(addr, id, record) {
+    if (!record.txid) {
+      const session = record.uuid ? record : Xaman.pending()[record.cid];
+      if (!session || !session.uuid) return 'pending';
+      try {
+        const status = await XRPL._readDeadline(Xaman.status(session.uuid), { command: 'signing session' }, 8000);
+        if (status && status.meta && status.meta.signed === false && status.meta.resolved) { this._saveDecline(addr, id, null); return 'rejected'; }
+        if (!status || !status.meta || !status.meta.signed || !status.response || !status.response.txid) return 'pending';
+        record = { ...record, uuid: session.uuid, txid: status.response.txid }; this._saveDecline(addr, id, record);
+      } catch (_) { return 'pending'; }
+    }
+    try {
+      const r = (await XRPL.req({ command: 'tx', transaction: record.txid }, { foreground: true, timeoutMs: 8000 })).result;
+      const tx = r && (r.tx_json || r), ids = tx && tx.NFTokenOffers;
+      if (!r || r.validated !== true || r.hash !== record.txid || !r.meta || !r.meta.TransactionResult) return 'pending';
+      if (tx.Account !== addr || tx.TransactionType !== 'NFTokenCancelOffer' || !Array.isArray(ids) || ids.length !== 1 || ids[0] !== id) {
+        if (r.meta.TransactionResult !== 'tesSUCCESS') { this._saveDecline(addr, id, null); return 'mismatch-failed'; }
+        return 'mismatch';
+      }
+      if (r.meta.TransactionResult !== 'tesSUCCESS') { this._saveDecline(addr, id, null); return r.meta.TransactionResult; }
+      this._declineDone(addr, id); return 'success';
+    } catch (_) { return 'pending'; }
+  },
+  async declineNFT(id) {
+    const item = this._find(id), addr = Wallet.addr, type = Wallet.walletType;
+    if (!item || item.kind !== 'nft' || !item.incoming || !/^[0-9A-F]{64}$/i.test(id)) return;
+    if (!addr || type === 'watch' || !type) { toast('Connect the receiving wallet to decline this offer.', 'work'); return; }
+    if (Busy.isBusy('inbox-decline')) return;
+    const sameWallet = () => Wallet.addr === addr && Wallet.walletType === type;
+    try {
+      if (!await this._declinable(addr, item)) { this._declineDone(addr, id); toast('This offer is already gone. Nothing to decline.', 'work'); return; }
+      if (!sameWallet()) { toast('Wallet changed — open Inbox again before declining.', 'work'); return; }
+      const previous = this._declinePending()[this._declineKey(addr, id)];
+      if (previous) {
+        const state = await this._declineResult(addr, id, previous);
+        toast(state === 'success' ? 'NFT offer declined ✔' : state === 'pending' || state === 'mismatch'
+          ? 'A previous decline is still unresolved for this wallet. Check Transactions before retrying.'
+          : state === 'mismatch-failed' ? 'The previous transaction failed with a different wallet or offer. Select the correct wallet and review again.'
+          : state === 'rejected' ? 'The previous decline was rejected. You can review it again.' : txResultMsg(state, { TransactionType: 'NFTokenCancelOffer' }), state === 'success' ? 'ok' : 'work', 7000);
+        return;
+      }
+      Confirm.show('Decline NFT offer', [
+        ['Action', 'Cancel this incoming offer'], ['NFT', item.nft], ['Offer', id], ['From', item.from],
+        ['Signing wallet', addr], ['Result', 'The offer is removed. The NFT stays with its current owner.'],
+        ['Cost', 'Only the network transaction fee. No NFT purchase or transfer.'],
+        ['Check in Xaman', 'The signing address must match the wallet above.']
+      ], async () => Busy.run('inbox-decline', null, null, async () => {
+        if (!sameWallet()) { toast('Wallet changed — review this offer again.', 'work'); return; }
+        if (this._declinePending()[this._declineKey(addr, id)]) { toast('Decline already pending. Check Transactions.', 'work'); return; }
+        try {
+          if (!await this._declinable(addr, item)) { this._declineDone(addr, id); toast('This offer is already gone. Nothing to decline.', 'work'); return; }
+          if (!sameWallet()) { toast('Wallet changed — review this offer again.', 'work'); return; }
+          const tx = { TransactionType: 'NFTokenCancelOffer', Account: addr, NFTokenOffers: [id] };
+          const cid = this._cid('nftdecline');
+          // Keep a hold through reload/ambiguous signing results. Never automatically retry a cancellation.
+          this._saveDecline(addr, id, { cid, created: now() });
+          const result = await Wallet.signAndSubmit(tx, {
+            cid, label: 'Decline NFT offer · ' + short(addr), noVerify: true,
+            onCreated: p => this._saveDecline(addr, id, { cid, uuid: p.uuid, created: now() }),
+            onSigned: p => this._saveDecline(addr, id, { cid, txid: p.hash, proof: p.proof, created: now() })
+          });
+          if (result && result.verified && result.code === 'tesSUCCESS' && type === 'local') {
+            this._declineDone(addr, id); toast('NFT offer declined ✔ — the NFT was not moved.', 'ok', 5000); return;
+          }
+          if (result && result.txid) {
+            const record = { cid, txid: result.txid, created: now() }; this._saveDecline(addr, id, record);
+            const state = await this._declineResult(addr, id, record);
+            if (state === 'success') toast('NFT offer declined ✔ — the NFT was not moved.', 'ok', 5000);
+            else if (state === 'mismatch') toast('The signed transaction does not match this wallet and offer. Check Transactions; no automatic retry.', 'err', 9000);
+            else if (state === 'mismatch-failed') toast('The transaction failed with a different wallet or offer. Select the correct wallet and review again.', 'err', 9000);
+            else if (state === 'pending') toast('Decline awaiting ledger confirmation. Check Transactions; do not sign it again.', 'work', 8000);
+            else toast(txResultMsg(state, tx), 'err', 8000);
+          } else if (result && (result.rejected || type === 'local' && result.retrySafe)) {
+            this._saveDecline(addr, id, null); toast('Decline was not completed.', 'work');
+          } else {
+            toast('Decline status is unresolved. Check pending signing sessions and Transactions before retrying.', 'work', 9000);
+          }
+        } catch (e) { toast(e.message || 'Could not decline this offer. Refresh Inbox.', 'err', 7000); }
+      }, 300000));
+    } catch (e) { toast(e.message || 'Could not verify this offer. Refresh Inbox.', 'err', 7000); }
   },
   async cashCheck(id) {
     const i = this._find(id); if (!i) return;
@@ -11930,10 +12163,10 @@ const Inbox = {
   _sel: null,
   MAXCANCEL: 200,          // rippled rejects above 500 and the bundled client will not catch it
   sel() { if (!this._sel) this._sel = {}; return this._sel; },
-  selIds() { return Object.keys(this.sel()); },
+  selIds() { this._syncWallet(); const valid = new Set(this._pickable().map(i => i.id)); return Object.keys(this.sel()).filter(id => valid.has(id)); },
   // Only outgoing NFT offers can be folded into one cancel — both the "Outbox" and "On the market"
   // blocks, since _nudge only splits them by urgency and both take the same handler.
-  _pickable() { return this.items.filter(i => i.kind === 'nftout'); },
+  _pickable() { return this.items.filter(i => i.kind === 'nftout' && !i.stale); },
   toggleSelMode() {
     this.selMode = !this.selMode;
     if (!this.selMode) this._sel = {};
