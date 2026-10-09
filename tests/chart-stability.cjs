@@ -19,7 +19,7 @@ function context(){
  vm.runInContext(source.slice(source.indexOf('const Chart = {'),source.indexOf('const Adapters = {'))+'\nglobalThis.Chart=Chart;',c);
  vm.runInContext(source.slice(source.indexOf('const Adapters = {'),source.indexOf('const Intel = {'))+'\nglobalThis.Adapters=Adapters;',c);
  vm.runInContext(source.slice(source.indexOf('const LimitUI = {'),source.indexOf('const Swap = {'))+'\nglobalThis.LimitUI=LimitUI;',c);
- const series={setData:d=>c.drawn=d,seriesType:()=> 'Candlestick',applyOptions(){},setMarkers(){},createPriceLine:()=>({}),removePriceLine(){}};
+ const series={setData:d=>c.drawn=d,update:d=>c.lastUpdate=d,seriesType:()=>c.Chart.type==='line'?'Line':'Candlestick',applyOptions(){},setMarkers(){},createPriceLine:opts=>{const line={...opts,applyOptions:o=>Object.assign(line,o)};c.lastLine=line;return line;},removePriceLine(){}};
  const scale={applyOptions(){},setVisibleLogicalRange(){},fitContent(){}};
  c.Chart.ensure=()=>{c.Chart.inst={applyOptions(){},priceScale:()=>scale,timeScale:()=>scale,removeSeries(){},addCandlestickSeries:()=>series,addLineSeries:()=>series};};
  c.Chart._drawOverlays=()=>{};c.Chart._drawFib=()=>{};c.Chart.startLive=()=>{};
@@ -124,4 +124,63 @@ test('6h rejects wrong 5m or 4h native spacing even in short provider responses'
 });
 test('6h rejects old malformed memory and persisted caches',async()=>{
  const {c,d}=ohlcContext(),bad=hourly(3);d.ohlcCache['6h']={slug:'issuer-A_TOK',data:bad,ts:c.now()};c.storage['ohlc_6h_issuer-A_TOK']={data:bad,ts:c.now()};assert.equal(await d.ohlc('6h'),null);
+});
+
+
+// Price presentation uses the chart's last value; live quotes still feed alerts and trading.
+function priceContext(){
+ const c=context();c.Data.ohlc=async()=>candles();c.Data.spotXRP=async()=>({price:1.004,src:'AMM'});
+ const start=source.indexOf('  async refreshHeaderPrice() {'),end=source.indexOf('  async refreshHeaderChange() {',start);
+ Object.assign(c.App,vm.runInContext('({'+source.slice(start,end)+'})',c));
+ c.alerts=[];c.Alerts.check=p=>c.alerts.push(p);return c;
+}
+test('header matches rendered candle and Last line even when pool quote differs',async()=>{
+ const c=priceContext();await c.App.refreshHeaderPrice();await c.Chart.render();
+ assert.equal(c.el('hdrPrice').textContent,'1.0000 XRP');assert.equal(c.el('ckptPrice').textContent,'1.0000 XRP');assert.equal(c.lastLine.price,1);assert.equal(c.el('hdrPriceKind').textContent,'Last');
+ await c.App.refreshHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'1.0000 XRP');assert.equal(c.alerts.at(-1),1.004);
+});
+test('header reuses the series formatter, including its exact precision',async()=>{
+ const c=priceContext();await c.Chart.render();c.Chart.series.priceFormatter=()=>({format:p=>'formatted:'+p.toFixed(7)});c.Chart.syncHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'formatted:1.0000000 XRP');
+});
+test('all timeframes and line/candle views use their displayed last close',async()=>{
+ for(const tf of ['1m','5m','15m','1h','6h','24h','7d'])for(const type of ['candle','line']){
+  const c=priceContext();c.Chart.tf=tf;c.Chart.type=type;c.Data.ohlc=async()=>candles(c.TF_SEC[tf]);await c.Chart.render();await c.App.refreshHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'1.0000 XRP',tf+' '+type);assert.equal(c.lastLine.price,1);
+ }
+});
+test('USD and market-cap headers use the same converted values as the series',async()=>{
+ for(const [pair,metric,expected,label] of [['XRP','price','1.0000 XRP','Last'],['USD','price','$1.5000','Last'],['XRP','mcap','1000.0000 XRP','Last MC'],['USD','mcap','$1500.0000','Last MC']]){
+  const c=priceContext();c.Chart.pair=pair;c.Chart.metric=metric;c.Chart._xrpUsd=1.5;c.Chart._supply=1000;await c.Chart.render();await c.App.refreshHeaderPrice();assert.equal(c.el('hdrPrice').textContent,expected);assert.equal(c.el('hdrPriceKind').textContent,label);assert.equal(c.lastLine.price,c.Chart._rows.at(-1).close);
+ }
+});
+test('missing conversion data never labels raw XRP candles as USD or market cap',async()=>{
+ const c=priceContext();c.Chart.pair='USD';c.Chart.metric='mcap';await c.Chart.render();assert.equal(c.el('hdrPrice').textContent,'1.0000 XRP');assert.equal(c.el('hdrPriceKind').textContent,'Last');
+});
+test('a quote-only tick cannot change last traded price or fabricate a price move',async()=>{
+ const c=priceContext();await c.Chart.render();c.XRPL.shouldDeferBackground=()=>false;c.XRPL._readDeadline=p=>p;await c.Chart._liveTick();assert.equal(c.el('hdrPrice').textContent,'1.0000 XRP');assert.equal(c.Chart._rows.at(-1).close,1);assert.equal(c.lastLine.price,1);assert.equal(c.alerts.at(-1),1.004);
+});
+test('a real live fill updates candle, price line, and both headers together',async()=>{
+ const c=priceContext();await c.Chart.render();c.XRPL.shouldDeferBackground=()=>false;c.XRPL._readDeadline=p=>p;c.Tape={_started:true,_key:'issuer-A|TOK',rows:[{ts:c.now(),priceXRP:1.002,amountXRP:2}]};await c.Chart._liveTick();assert.equal(c.lastUpdate.close,1.002);assert.equal(c.lastLine.price,1.002);assert.equal(c.el('hdrPrice').textContent,'1.0020 XRP');assert.equal(c.el('ckptPrice').textContent,'1.0020 XRP');
+});
+test('live trades retain the displayed USD conversion until the whole chart refreshes',async()=>{
+ const c=priceContext();c.Chart.pair='USD';c.Chart.metric='mcap';c.Chart._xrpUsd=1.5;c.Chart._supply=1000;await c.Chart.render();c.Chart._xrpUsd=1.6;c.Chart._supply=2000;c.XRPL.shouldDeferBackground=()=>false;c.XRPL._readDeadline=p=>p;c.Tape={_started:true,_key:'issuer-A|TOK',rows:[{ts:c.now(),priceXRP:1.002,amountXRP:2}]};await c.Chart._liveTick();assert.equal(c.Chart._rows.at(-1).close,1503);assert.equal(c.lastLine.price,1503);assert.equal(c.el('hdrPrice').textContent,'$1503.0000');
+ await c.Chart.render();assert.equal(c.el('hdrPrice').textContent,'$3200.0000');
+});
+test('demo fallback is explicitly Reference rather than a last executed trade',async()=>{
+ const c=priceContext();c.Data.ohlc=async()=>[];c.Data._poolFallback=()=>({price:1});await c.Chart.render();assert.equal(c.Chart._candleSource,'demo');assert.equal(c.el('hdrPriceKind').textContent,'Reference');assert.equal(c.lastLine.title,'Reference');
+});
+test('a failed quote refresh does not erase a valid chart price',async()=>{
+ const c=priceContext();await c.Chart.render();c.Data.spotXRP=async()=>null;await c.App.refreshHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'1.0000 XRP');
+});
+test('without chart data a spot value is explicitly labeled Quote',async()=>{
+ const c=priceContext();await c.App.refreshHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'1.004 XRP');assert.equal(c.el('hdrPriceKind').textContent,'Quote');
+});
+test('old-token and out-of-order header requests cannot overwrite current quote or trigger old alerts',async()=>{
+ const c=priceContext();let oldResolve;c.Data.spotXRP=()=>new Promise(r=>oldResolve=r);const old=c.App.refreshHeaderPrice();c.token={issuer:'issuer-B',currency:'NEW'};c.Data.spotXRP=async()=>({price:2,src:'DEX'});await c.App.refreshHeaderPrice();oldResolve({price:1,src:'AMM'});await old;assert.equal(c.el('hdrPrice').textContent,'2 XRP');assert.deepEqual(c.alerts,[2]);
+ let firstResolve;c.Data.spotXRP=()=>new Promise(r=>firstResolve=r);const first=c.App.refreshHeaderPrice();c.Data.spotXRP=async()=>({price:3,src:'DEX'});await c.App.refreshHeaderPrice();firstResolve({price:2.5,src:'DEX'});await first;assert.equal(c.el('hdrPrice').textContent,'3 XRP');assert.deepEqual(c.alerts,[2,3]);
+});
+test('switching tokens clears a previous chart price even before new data arrives',async()=>{
+ const c=priceContext();await c.Chart.render();c.token={issuer:'issuer-B',currency:'NEW'};c.Chart.syncHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'—');
+});
+test('leaving chart mode restores the separately labeled current market quote',async()=>{
+ const c=priceContext();await c.Chart.render();await c.App.refreshHeaderPrice();c.document.body.classList.contains=()=>false;c.Chart.syncHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'1.004 XRP');assert.equal(c.el('hdrPriceKind').textContent,'Quote');
 });
