@@ -10,7 +10,7 @@ function context(){
  const c=vm.createContext({now:()=>time,Date,console,Map,Set,Promise,Number,Math,JSON,
   setTimeout:(fn,ms)=>{timers.set(++id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>1,clearInterval(){},requestAnimationFrame:fn=>fn(),
   $:el,document:{hidden:false,body:el('body'),querySelectorAll:()=>[],querySelector:()=>null},window:{},
-  TK:()=>c.token,curCode:x=>x,curCanon:x=>x,short:x=>x,t:x=>x,I18N:{t:x=>x},fmt:String,toast:(...x)=>logs.push(x),
+  TK:()=>c.token,curCode:x=>x,short:x=>x,t:x=>x,I18N:{t:x=>x},fmt:String,toast:(...x)=>logs.push(x),
   lsGet:(k,d)=>storage[k]||d,lsSet:(k,v)=>storage[k]=v,TF_SEC:{'1m':60,'5m':300,'15m':900,'1h':3600,'6h':21600,'24h':86400,'7d':604800},
   DBG:Object.fromEntries(['info','warn','error'].map(k=>[k,(...x)=>logs.push(x)])),
   XRPL:{shouldDeferBackground:()=>true,req:never},Wallet:{addr:'wallet-A',walletType:'local',refresh(){},signAndSubmit:never},Xaman:{newCid:()=>''},LocalAdapter:{signSubmitBatch:never},LightweightCharts:{},App:{tab:'trades'},Cockpit:{onChartRendered(){}},Alerts:{check(){}},
@@ -21,7 +21,7 @@ function context(){
  vm.runInContext(source.slice(source.indexOf('const LimitUI = {'),source.indexOf('const Swap = {'))+'\nglobalThis.LimitUI=LimitUI;',c);
  const series={setData:d=>c.drawn=d,update:d=>c.lastUpdate=d,seriesType:()=>c.Chart.type==='line'?'Line':'Candlestick',applyOptions(){},setMarkers(){},createPriceLine:opts=>{const line={...opts,applyOptions:o=>Object.assign(line,o)};c.lastLine=line;return line;},removePriceLine(){}};
  const scale={applyOptions(){},setVisibleLogicalRange(){},fitContent(){}};
- c.Chart.ensure=()=>{c.Chart.inst={applyOptions(){},priceScale:()=>scale,timeScale:()=>scale,removeSeries(){},addCandlestickSeries:()=>series,addLineSeries:()=>series};};
+ c.Chart.ensure=()=>{c.Chart.inst={applyOptions(){},priceScale:()=>scale,timeScale:()=>scale,removeSeries(){},addCandlestickSeries:()=>series,addLineSeries:()=>series,addHistogramSeries:()=>({...series,priceScale:()=>scale,setData:d=>c.volumes=d})};};
  c.Chart._drawOverlays=()=>{};c.Chart._drawFib=()=>{};c.Chart.startLive=()=>{};
  c.Chart._preloadTok='issuer-A|TOK';
  const bar=el('bar');c.LimitUI._ooRoot={querySelector:s=>s==='.lim-oo-bar'?bar:null,querySelectorAll:()=>[]};c.LimitUI._openTotal=20;c.LimitUI._queue=new Set([1,2]);c.LimitUI._offers={1:{},2:{}};c.LimitUI.loadOpen=()=>{};
@@ -183,4 +183,58 @@ test('switching tokens clears a previous chart price even before new data arrive
 });
 test('leaving chart mode restores the separately labeled current market quote',async()=>{
  const c=priceContext();await c.Chart.render();await c.App.refreshHeaderPrice();c.document.body.classList.contains=()=>false;c.Chart.syncHeaderPrice();assert.equal(c.el('hdrPrice').textContent,'1.004 XRP');assert.equal(c.el('hdrPriceKind').textContent,'Quote');
+});
+
+// Reproduce the October 9 device log: exact currency identity, cold caches,
+// primary provider failures, short daily history, and rapid chart switches.
+function historyContext(){
+ const c=context();
+ vm.runInContext(source.slice(source.indexOf('function curCode(c)'),source.indexOf('function curDisplay(c)')),c);
+ vm.runInContext(source.slice(source.indexOf('const Data = {'),source.indexOf('const App = {'))+'\nglobalThis.Data=Data;',c);
+ const canon=source.match(/function curCanon\(c\) \{[^\n]+/);if(canon)vm.runInContext(canon[0],c);
+ const d=c.Data;d._fetchOHLC=async()=>null;d._fetchOTD=async()=>null;d._poolFallback=()=>null;
+ return {c,d};
+}
+const xrpmanToken={issuer:'rpCB8upQziQR6P5YbHnZZAqqTMePQ8pCTR',currency:'$XRPMAN'};
+const xmemeToken={issuer:'r4UPddYeGeZgDhSGPkooURsQtmGda4oYQW',currency:'XMEME'};
+function geckoResponse(rows){return {ok:true,json:async()=>({data:{attributes:{ohlcv_list:rows.map(r=>[r.time,r.open,r.high,r.low,r.close,r.volume])}}})};}
+test('featured XMEME uses the ledger code without a display dollar sign',()=>{
+ const {c}=historyContext();c.LOGO_XMEME='';c.LOGO_XRPMAN='';const a=source.indexOf('const FEATURED_EXTRA ='),b=source.indexOf('let ACTIVE_TOKEN',a);
+ const featured=vm.runInContext(source.slice(a,b)+'\nFEATURED_EXTRA;',c);assert.equal(featured.find(t=>t.issuer===xmemeToken.issuer).currency,'XMEME');
+});
+test('Gecko preserves dollar-prefixed, hex, and standard ledger currency identities',async()=>{
+ for(const [currency,expected] of [['$XRPMAN','245852504D414E00000000000000000000000000'],['245852504D414E00000000000000000000000000','245852504D414E00000000000000000000000000'],['XMEME','584D454D45000000000000000000000000000000'],['V4X','V4X']]){
+  const {c,d}=historyContext();c.token={issuer:'issuer-A',currency};let url;c.fetch=async u=>{url=u;return geckoResponse(candles(86400));};assert((await d._fetchGecko('24h')).length);assert(url.includes('/'+expected+'.issuer-A_XRP/ohlcv/day?'));
+ }
+});
+test('cold 1m, 5m and 15m charts recover through Gecko when primary APIs fail',async()=>{
+ for(const [tf,aggregate] of [['1m',1],['5m',5],['15m',15]]){
+  const {c,d}=historyContext();c.token=xmemeToken;let url;c.fetch=async u=>{url=u;return geckoResponse(candles(c.TF_SEC[tf]));};d._fetchOHLC=async()=>{throw new Error('HTTP 404');};d._fetchOTD=async()=>{throw new Error('Failed to fetch');};
+  const out=await d.ohlc(tf);assert.equal(out.length,25,tf);assert.equal(out[1].time-out[0].time,c.TF_SEC[tf]);assert(url.includes('/584D454D45000000000000000000000000000000.'+xmemeToken.issuer+'_XRP/ohlcv/minute?aggregate='+aggregate+'&'));assert.equal(d._ohlcDiag.gecko,25);
+ }
+});
+test('XRPMan thin daily/weekly charts recover deep history using its actual dollar currency',async()=>{
+ const {c,d}=historyContext();c.token=xrpmanToken;let fetches=0;d._fetchOHLC=async()=>candles(86400).slice(-2);
+ const daily=Array.from({length:183},(_,i)=>({...candles()[0],time:1775606400+i*86400}));c.fetch=async u=>{fetches++;assert(u.includes('/245852504D414E00000000000000000000000000.'));return geckoResponse(daily);};
+ assert.equal((await d.ohlc('24h')).length,183);assert((await d.ohlc('7d')).length>=26);assert.equal(fetches,1);
+});
+test('XRPMan rejects mislabeled 5m history and recovers six-hour candles from Gecko',async()=>{
+ const {c,d}=historyContext();c.token=xrpmanToken;d._fetchOHLC=async()=>candles(300);c.fetch=async()=>geckoResponse(hourly(96));const out=await d.ohlc('6h');assert.equal(out.length,16);assert(out.every(r=>r.time%21600===0));
+});
+test('daily and weekly switches share one pending Gecko request and clear it after completion',async()=>{
+ const {c,d}=historyContext();let resolve,fetches=0;c.fetch=()=>{fetches++;return new Promise(r=>resolve=r);};const a=d._fetchGecko('24h'),b=d._fetchGecko('7d');assert.equal(fetches,1);resolve(geckoResponse(candles(86400)));const [x,y]=await Promise.all([a,b]);assert.equal(x,y);assert.equal(Object.keys(d._gtPending).length,0);assert.equal(await d._fetchGecko('7d'),x);assert.equal(fetches,1);
+});
+test('Gecko failures clear pending requests so a later retry can recover',async()=>{
+ const {c,d}=historyContext();c.fetch=async()=>{throw new Error('Failed to fetch');};assert.equal(await d._fetchGecko('5m'),null);assert.equal(Object.keys(d._gtPending).length,0);c.fetch=async()=>geckoResponse(candles(300));assert.equal((await d._fetchGecko('5m')).length,25);
+});
+test('Gecko rate limits preserve same-token history and never reuse it for another token',async()=>{
+ const {c,d}=historyContext();let calls=0;c.fetch=async()=>{calls++;return geckoResponse(candles(300));};const first=await d._fetchGecko('5m');c.advance(46000);c.fetch=async()=>{calls++;return {ok:false,status:429};};assert.equal(await d._fetchGecko('5m'),first);assert.equal(await d._fetchGecko('5m'),first);c.token={issuer:'issuer-B',currency:'NEW'};assert.equal(await d._fetchGecko('5m'),null);assert.equal(calls,2);
+});
+test('healthy primary intraday history does not spend extra fallback requests',async()=>{
+ const {c,d}=historyContext();let requests=0;d._fetchOHLC=async()=>candles(60);c.fetch=async()=>{requests++;throw Error('unexpected');};assert.equal((await d.ohlc('1m')).length,25);assert.equal(requests,0);
+});
+test('rapid token switching drops a late fallback and retains the current chart and header',async()=>{
+ const {c,d}=historyContext();let resolve;const firstCurrency=c.token.currency;c.Chart.tf='5m';c.fetch=()=>new Promise(r=>resolve=r);const old=c.Chart.render();await flush();
+ c.token={issuer:'issuer-B',currency:'NEW'};d._fetchOHLC=async()=>candles(300).map(r=>({...r,open:2,high:2,low:2,close:2}));await c.Chart.render();await flush();assert.equal(c.Chart._rows.at(-1).close,2);assert.equal(c.el('hdrPrice').textContent,'2.0000 XRP');
+ resolve(geckoResponse(candles(300)));await old;await flush();assert.equal(c.Chart._rows.at(-1).close,2);assert.equal(c.el('hdrPrice').textContent,'2.0000 XRP');assert(Object.keys(d._gtCache).some(k=>k.startsWith(firstCurrency+'.issuer-A_XRP')));
 });

@@ -2018,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.130-chart-price-sync';
+const APP_VERSION = 'v2.6.131-chart-history-recovery';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3188,10 +3188,6 @@ function curDisplay(c) {
   return c;
 }
 
-// GeckoTerminal pool ids key on the BARE currency (strip a display '$') so $XMEME/$XRPMAN resolve the real
-// pool, not hex(0x24…), even before the AMM currency self-heal runs.
-function curCanon(c) { return curCode(String(c == null ? '' : c).replace(/^\$+/, '')); }
-
 // Format a token amount as a valid XRPL IOU value string: <=15 significant digits, NEVER exponential,
 // trimming only insignificant FRACTIONAL zeros (never integer zeros). The old one-liner emitted
 // exponential notation for large/small amounts (1e15 -> "1.00000000000000e+15"), corrupted the
@@ -3243,7 +3239,7 @@ function chartTickFmt(time, type, locale) {
 const DEFAULT_TOKEN = Object.assign({}, CONFIG.token);
 // Extra curated tokens pinned under $XRPMAN in the Featured row (Discover + Browse).
 const FEATURED_EXTRA = [
-  { currency: '$XMEME', issuer: 'r4UPddYeGeZgDhSGPkooURsQtmGda4oYQW', ticker: 'XMEME', display: '$XMEME',
+  { currency: 'XMEME', issuer: 'r4UPddYeGeZgDhSGPkooURsQtmGda4oYQW', ticker: 'XMEME', display: '$XMEME',
     icon: LOGO_XMEME, price: null, verified: true }
 ];
 let ACTIVE_TOKEN = Object.assign({}, CONFIG.token);
@@ -4970,31 +4966,37 @@ const Data = {
   // (which is what silently collapsed 284 "6h" rows into ~5 buckets). Detect: epoch-ms for a 2020s date is ~1.7e12,
   // epoch-sec ~1.7e9, so >1e12 = ms (÷1000), else already seconds.
   _toSec(raw) { const n = Number(raw); if (!Number.isFinite(n) || n <= 0) return null; return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n); },
-  // GeckoTerminal OHLCV — free, no key, deep XRPL AMM history back to pool creation. Keys an XRPL base token
-  // priced in the quote (XRP), matching our chart's units. Never touches the xrpl.to quota. Cached 45s; a 429
-  // backs it off 2 min. Used only as a deep-history fallback when the primary aggregators come up empty/thin.
+  // GeckoTerminal OHLCV is priced in the quote token (XRP). Keep the exact ledger currency:
+  // $XRPMAN includes '$'; XMEME does not. Display tickers cannot identify a pool.
   async _fetchGecko(tf) {
-    const tfmap = { '1h': ['hour', 1], '24h': ['day', 1], '7d': ['day', 1] };
+    const tfmap = { '1m': ['minute', 1, 60], '5m': ['minute', 5, 300], '15m': ['minute', 15, 900], '1h': ['hour', 1, 3600], '24h': ['day', 1, 86400], '7d': ['day', 1, 86400] };
     const spec = tfmap[tf]; if (!spec) return null;
-    const cur = curCanon(TK().currency), iss = TK().issuer;   // canonical (strip display '$') so $XMEME/$XRPMAN hit the real pool id, not hex(0x24…), even before the AMM self-heal runs
+    const cur = curCode(TK().currency), iss = TK().issuer;
     if (!cur || !iss) { DBG.info('Gecko ' + tf + ': no token id → skip'); return null; }
-    const poolId = cur + '.' + iss + '_XRP';   // GeckoTerminal XRPL pool id (base token vs native XRP)
-    const ck = poolId + '|' + tf;
-    this._gtCache = this._gtCache || {};
+    const poolId = cur + '.' + iss + '_XRP';
+    // Daily and weekly share a daily payload. Rapid switches share pending requests too.
+    const ck = poolId + '|' + spec[0] + '|' + spec[1];
+    this._gtCache = this._gtCache || {}; this._gtPending = this._gtPending || {};
     const hit = this._gtCache[ck]; if (hit && now() - hit.ts < 45000) return hit.data;
     if (this._gtBackoff && now() < this._gtBackoff) { DBG.info('Gecko ' + tf + ': skipped — paused ' + Math.round((this._gtBackoff - now()) / 1000) + 's'); return hit ? hit.data : null; }
-    try {
-      const url = 'https://api.geckoterminal.com/api/v2/networks/xrpl/pools/' + encodeURIComponent(poolId) + '/ohlcv/' + spec[0] + '?aggregate=' + spec[1] + '&limit=1000&currency=token';
-      const r = await fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
-      if (!r.ok) { DBG.warn('Gecko ' + tf + ': HTTP ' + r.status + ' pool=' + poolId + (r.status === 404 ? ' (pool not indexed)' : '')); if (r.status === 429) this._gtBackoff = now() + 120000; return null; }
-      const j = await r.json();
-      const list = j && j.data && j.data.attributes && j.data.attributes.ohlcv_list;
-      if (!list || !list.length) { DBG.warn('Gecko ' + tf + ': 200 but 0 candles pool=' + poolId); return null; }
-      const rows = this._normOHLC(list, { interval: 'gecko-' + tf, sec: (tf === '1h' ? 3600 : 86400) });
-      if (rows && rows.length) { this._gtCache[ck] = { data: rows, ts: now() }; this._capCache(this._gtCache, 40); try { DBG.info('Gecko ' + tf + ': ' + rows.length + ' candles pool=' + poolId + ' lastClose=' + rows[rows.length - 1].close + ' oldest=' + new Date(rows[0].time * 1000).toISOString().slice(0, 10) + ' newest=' + new Date(rows[rows.length - 1].time * 1000).toISOString().slice(0, 10)); } catch (e) {} }
-      return rows && rows.length ? rows : null;
-    } catch (e) { DBG.warn('Gecko ' + tf + ' fetch failed: ' + (e && e.message)); return null; }
+    if (this._gtPending[ck]) return this._gtPending[ck];
+    const job = (async () => {
+      try {
+        const url = 'https://api.geckoterminal.com/api/v2/networks/xrpl/pools/' + encodeURIComponent(poolId) + '/ohlcv/' + spec[0] + '?aggregate=' + spec[1] + '&limit=1000&currency=token';
+        const r = await fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
+        if (!r.ok) { DBG.warn('Gecko ' + tf + ': HTTP ' + r.status + ' pool=' + poolId + (r.status === 404 ? ' (pool not indexed)' : '')); if (r.status === 429) this._gtBackoff = now() + 120000; return hit ? hit.data : null; }
+        const j = await r.json();
+        const list = j && j.data && j.data.attributes && j.data.attributes.ohlcv_list;
+        if (!list || !list.length) { DBG.warn('Gecko ' + tf + ': 200 but 0 candles pool=' + poolId); return hit ? hit.data : null; }
+        const rows = this._normOHLC(list, { interval: 'gecko-' + tf, sec: spec[2] });
+        if (rows && rows.length) { this._gtCache[ck] = { data: rows, ts: now() }; this._capCache(this._gtCache, 40); try { DBG.info('Gecko ' + tf + ': ' + rows.length + ' candles pool=' + poolId + ' lastClose=' + rows[rows.length - 1].close + ' oldest=' + new Date(rows[0].time * 1000).toISOString().slice(0, 10) + ' newest=' + new Date(rows[rows.length - 1].time * 1000).toISOString().slice(0, 10)); } catch (e) {} }
+        return rows && rows.length ? rows : (hit ? hit.data : null);
+      } catch (e) { DBG.warn('Gecko ' + tf + ' fetch failed: ' + (e && e.message)); return hit ? hit.data : null; }
+    })();
+    this._gtPending[ck] = job;
+    try { return await job; } finally { if (this._gtPending[ck] === job) delete this._gtPending[ck]; }
   },
+
 
   _normOHLC(arr, meta) {
     const raw0 = (arr && arr.length) ? (Array.isArray(arr[0]) ? arr[0][0] : (arr[0].time != null ? arr[0].time : arr[0].t)) : null;
@@ -5176,17 +5178,14 @@ const Data = {
     if (norm && !this._intervalOK(norm, normSec)) { DBG.warn('ohlc(' + tf + '): xrpl.to series interval-mismatch (' + norm.length + ' rows → ' + new Set(norm.map(c => Math.round(c.time / normSec) * normSec)).size + ' buckets @' + normSec + 's) → rejecting'); normUse = null; }
     if (otd && !this._intervalOK(otd, otdSec)) { DBG.warn('ohlc(' + tf + '): onthedex series interval-mismatch (' + otd.length + ' rows → ' + new Set(otd.map(c => Math.round(c.time / otdSec) * otdSec)).size + ' buckets @' + otdSec + 's) → rejecting'); otdUse = null; }
     let best = (otdUse && otdUse.length && (!normUse || otdUse.length >= normUse.length)) ? otdUse : normUse;
-    // DEEP-HISTORY FALLBACK — GeckoTerminal (free, no API key, so it never touches our xrpl.to quota). Only on
-    // the deep tabs (1h/6h/24h/7d), and when the primary aggregators came up empty OR only a thin STUB (the common
-    // case: xrpl.to 429'd + OnTheDEX timed out, or a brand-new pool that xrpl.to answers with 1–2 bars). A 1-bar
-    // stub must NOT preempt Gecko's deep history — that left RLUSD 7d showing a single bar while Gecko had 181.
-    // GeckoTerminal indexes the XRPL AMM back to pool creation, so old tokens get a full-year chart the on-ledger
-    // scan can't page back to. Same interval guard; only ADOPTED when strictly richer, so a healthy series wins.
+    // All timeframes need an alternate history source when the primary APIs fail or return a stub.
+    // In particular, 1m/5m/15m must not go blank while the same token's daily chart works.
+    // Keep the interval guard and adopt only a richer series; never relabel daily bars as intraday.
     const GECKO_THIN = 8;
     let usedGecko = 0;
-    if (slug === TK().issuer + '_' + curCode(TK().currency) && (!best || best.length < GECKO_THIN) && (tf === '1h' || tf === '6h' || tf === '24h' || tf === '7d')) {
+    if (slug === TK().issuer + '_' + curCode(TK().currency) && (!best || best.length < GECKO_THIN)) {
       const g = await this._fetchGecko(tf === '6h' ? '1h' : tf).catch(() => null);
-      const gSec = (tf === '1h' || tf === '6h') ? 3600 : 86400;
+      const gSec = tf === '6h' ? 3600 : (tf === '7d' ? 86400 : TF_SEC[tf]);
       if (g && g.length && this._intervalOK(g, gSec)) {
         const candidate = tf === '6h' ? this._resampleSixHour(g) : g;
         if (candidate.length > (best ? best.length : 0)) {
