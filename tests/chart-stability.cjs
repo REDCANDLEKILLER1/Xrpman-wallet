@@ -238,3 +238,43 @@ test('rapid token switching drops a late fallback and retains the current chart 
  c.token={issuer:'issuer-B',currency:'NEW'};d._fetchOHLC=async()=>candles(300).map(r=>({...r,open:2,high:2,low:2,close:2}));await c.Chart.render();await flush();assert.equal(c.Chart._rows.at(-1).close,2);assert.equal(c.el('hdrPrice').textContent,'2.0000 XRP');
  resolve(geckoResponse(candles(300)));await old;await flush();assert.equal(c.Chart._rows.at(-1).close,2);assert.equal(c.el('hdrPrice').textContent,'2.0000 XRP');assert(Object.keys(d._gtCache).some(k=>k.startsWith(firstCurrency+'.issuer-A_XRP')));
 });
+
+
+test('rich recent daily history is extended back to launch without replacing provider candles',async()=>{
+ const c=context(),start=1737417600,day=86400;
+ const old=Array.from({length:600},(_,i)=>({time:start+i*day,open:1,high:1,low:1,close:1,volume:1}));
+ const recent=old.slice(-183).map(x=>({...x,open:1.1,high:1.1,low:1.1,close:1.1}));
+ c.Data.ohlc=async()=>recent;c.Data._poolByToken={'issuer-A|TOK':{pool:{account:'pool'}}};c.Data._ammtr_pool={data:[{}]};c.Adapters.loadChartCandlesFromTxHistory=async()=>old;
+ const out=await c.Chart._computeCandles('24h',{token:c.token});assert.equal(out.data[0].time,start);assert.equal(out.data.find(x=>x.time===recent[0].time).close,1.1);assert.equal(out.src,'merged');assert(out.data.length>=600);
+});
+function scanContext(){
+ const {c,d}=historyContext();const pool={account:'pool',_tkey:'issuer-A|TOK',price:1};d.getPool=async()=>pool;d._poolFallback=()=>pool;d.freshenFront=async(a,t)=>t;c.TKSYM=()=>'$TOK';c.XRPL.shouldDeferBackground=()=>false;
+ d.parseTxList=rows=>rows;c.renders=0;c.Chart.render=()=>{c.renders++;};return {c,d};
+}
+const historyTrade=(hash,ts)=>({hash,ts,priceXRP:1,amountXRP:1,amountTok:1,side:'buy',maker:'maker'});
+test('a failed first history page remains retryable and recovers after cooldown',async()=>{
+ const {c,d}=scanContext();c.XRPL.req=async()=>{throw Error('too much load');};await d.ammTrades();assert.equal(c.storage.ammhist_pool.state,'interrupted');assert.equal(d._scan_pool,false);assert.equal(d._resume_pool.marker,null);
+ let calls=0;c.XRPL.req=async q=>{calls++;assert.equal(q.limit,200);return {result:{transactions:[historyTrade('A',1791000000000)]}};};
+ await d.ammTrades();assert.equal(calls,0);c.advance(21000);await d.ammTrades();assert.equal(calls,1);assert.equal(c.storage.ammhist_pool.state,'complete');assert.equal(c.storage.ammhist_pool.data.length,1);assert.equal(d._resume_pool,undefined);
+});
+test('every history page invalidates warm chart caches and publishes progress before completion',async()=>{
+ const {c,d}=scanContext();c.Chart._cc={'24h|issuer-A|TOK':{ts:c.now()},'24h|issuer-B|NEW':{ts:c.now()}};
+ let calls=0;c.XRPL.req=async()=>{calls++;return {result:{transactions:[historyTrade(String(calls),1791000000000-calls*86400000)],marker:calls===1?{ledger:1}:undefined}};};
+ const job=d.ammTrades();await flush();assert.equal(calls,1);assert.equal(d._ammtr_pool.data.length,1);assert.equal(c.Chart._cc['24h|issuer-A|TOK'].ts,0);assert(c.Chart._cc['24h|issuer-B|NEW'].ts>0);assert.equal(c.renders,1);
+ c.fire(110);await job;assert.equal(c.storage.ammhist_pool.state,'complete');assert.equal(c.storage.ammhist_pool.data.length,2);
+});
+test('token switch during pagination retains cursor without redrawing or scanning the new token',async()=>{
+ const {c,d}=scanContext();let calls=0;c.XRPL.req=async()=>{calls++;return {result:{transactions:[historyTrade('A',1791000000000)],marker:{ledger:1}}};};
+ const job=d.ammTrades();await flush();const renders=c.renders;c.token={issuer:'issuer-B',currency:'NEW'};c.fire(110);await job;assert.equal(calls,1);assert.equal(c.renders,renders);assert.equal(c.storage.ammhist_pool.state,'interrupted');assert.equal(c.storage.ammhist_pool.marker.ledger,1);
+});
+test('history recovery waits through backpressure, resumes automatically and stops on completion',async()=>{
+ const c=context();c.Data._poolFallback=()=>({account:'pool'});let blocked=true,calls=0;c.XRPL.shouldDeferBackground=()=>blocked;c.Data.ammTrades=async()=>{calls++;c.storage.ammhist_pool={state:'complete'};};
+ c.Chart._queueHistoryRecovery();c.fire(30000);await flush();assert.equal(calls,0);assert(c.Chart._historyRetryTimer);blocked=false;c.fire(30000);await flush();assert.equal(calls,1);assert.equal(c.Chart._historyRetryTimer,null);
+});
+test('history recovery is canceled when leaving the chart or switching tokens',async()=>{
+ const c=context();let calls=0;c.Data.ammTrades=async()=>{calls++;};c.XRPL.shouldDeferBackground=()=>false;c.Chart._queueHistoryRecovery();c.Chart._teardownTransient();c.fire(30000);await flush();assert.equal(calls,0);
+ c.Chart._queueHistoryRecovery();c.token={issuer:'issuer-B',currency:'NEW'};c.fire(30000);await flush();assert.equal(calls,0);
+});
+test('partial deep history is labeled as incomplete even when it has many candles',async()=>{
+ const c=context();c.Chart.tf='24h';c.Data.ohlc=async()=>candles(86400);await c.Chart.render();assert.match(c.el('lowact').textContent,/Older history will resume/);
+});
