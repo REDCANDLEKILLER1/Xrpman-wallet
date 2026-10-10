@@ -2018,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.129-inbox-offer-decline';
+const APP_VERSION = 'v2.6.133-header-only';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -5321,11 +5321,13 @@ const App = {
     return Chart._xrpUsd || null;
   },
   async refreshHeaderPrice() {
+    const tokenKey = TK().issuer + '|' + curCode(TK().currency);
     try {
       const sp = await Data.spotXRP();
+      if (tokenKey !== TK().issuer + '|' + curCode(TK().currency)) return;
       const setP = (txt) => { const a = $('hdrPrice'); if (a) a.textContent = txt; const b = $('ckptPrice'); if (b) b.textContent = txt; };
-      if (sp && sp.price) { setP(fmt(sp.price, 8) + ' XRP'); Alerts.check(sp.price); }
-      else { setP(I18N.t('no market')); DBG.warn('No price source (no AMM pool and no DEX offers).'); }
+      if (sp && sp.price) { if (!Chart._syncHeaderFromChart()) setP(fmt(sp.price, 8) + ' XRP'); Alerts.check(sp.price); }
+      else { if (!Chart._syncHeaderFromChart()) setP(I18N.t('no market')); DBG.warn('No price source (no AMM pool and no DEX offers).'); }
     } catch (e) { DBG.error('refreshHeaderPrice failed:', e.message); }
   },
   async refreshHeaderChange() {
@@ -5359,6 +5361,21 @@ const Discover = {
 };
 
 const Chart = {
+  // Display only: read the existing chart line without changing candles or data loading.
+  _syncHeaderFromChart() {
+    const key = TK().issuer + '|' + curCode(TK().currency);
+    if (!this.series || !this.lastLine || this._headerToken !== key) return false;
+    if (this._headerPair !== this.pair || this._headerMetric !== this.metric) return false;
+    try {
+      const price = this.lastLine.options().price;
+      if (!(price > 0) || !Number.isFinite(price)) return false;
+      const value = this.series.priceFormatter().format(price);
+      const unit = this.pair === 'USD' && this._xrpUsd ? 'USD' : 'XRP';
+      const text = 'Last ' + (this.metric === 'mcap' ? 'MC ' : '') + value + ' ' + unit;
+      for (const id of ['hdrPrice', 'ckptPrice']) { const el = $(id); if (el) el.textContent = text; }
+      return true;
+    } catch { return false; }
+  },
   inst: null, series: null, vol: null, lastLine: null, overlays: [],
   tf: '1h', type: 'candle', pair: 'XRP', metric: 'price', scale: 'auto',
   ind: null, markers: null, _rows: null, _priceLines: [], _markerKey: null,
@@ -5760,7 +5777,7 @@ const Chart = {
       if (Data.pool && src && src !== 'AMM') return;
       if (this._rendering || !this.series) return;               // a full re-render may have started while we awaited
       // keep the banner / header price ticking in lock-step with the chart
-      try { const txt = fmt(price, 8) + ' XRP'; const a = $('hdrPrice'); if (a) a.textContent = txt; const b = $('ckptPrice'); if (b) b.textContent = txt; Alerts.check(price); } catch {}
+      try { Alerts.check(price); } catch {}
       // project the raw XRP price into whatever units the series is drawn in (USD / market-cap)
       let p = price;
       if (this.pair === 'USD' && this._xrpUsd) p = price * this._xrpUsd;
@@ -5819,8 +5836,9 @@ const Chart = {
       }
       // The Last line marks the last TRADED price, so it agrees with the candles drawn under it.
       // Pointing it at the quote put it a tick away from the series' own last-value label — two price
-      // labels on one chart, disagreeing. The live quote still drives the header, where it belongs.
+      // labels on one chart, disagreeing. The header reads this same Last line.
       try { if (this.lastLine) { const lr = rows[rows.length - 1], lc = lr && (lr.close != null ? lr.close : lr.value); if (lc > 0) this.lastLine.applyOptions({ price: lc }); } } catch {}
+      this._syncHeaderFromChart();
       // Keep the live price ON SCREEN: the axis was fitted then unlocked (autoScale off) so you can drag it,
       // but a live tick can drift the price out of that frozen window and get clipped (the "price stuck at the
       // bottom edge" bug). If the latest price leaves the visible pane, briefly re-fit, then unlock again so
@@ -6119,6 +6137,9 @@ const Chart = {
     this.lastLine = (last && this.series) ? this.series.createPriceLine({ price: last.close ?? last.value, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }) : null;
 
     this._rows = view;
+    this._headerToken = tokIss + '|' + curCode(tokCur);
+    this._headerPair = this.pair; this._headerMetric = this.metric;
+    this._syncHeaderFromChart();
     // Reconcile markers on EVERY render (not only when the 🧠 indicator is on) and do it right after the data
     // swap, BEFORE the overlay/fib/SR draws that could throw. _validMarkers() returns [] whenever markers are
     // off, invalid, or belong to another token/timeframe, so this unconditional call self-CLEARS orphaned
