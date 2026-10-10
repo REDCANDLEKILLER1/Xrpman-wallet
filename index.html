@@ -1217,6 +1217,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
       </div>
     </div>
     <div class="price-now">
+      <div style="font-size:11px;line-height:1.3;color:#a1a1aa">Market quote</div>
       <div class="p"><span id="hdrPrice">—</span></div>
       <div class="ch" id="hdrChange">—</div>
     </div>
@@ -1236,7 +1237,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   </div>
   <!-- ── price + micro-stats ── -->
   <div class="ckpt-price">
-    <span class="ckpt-bigprice" id="ckptPrice">—</span>
+    <span style="display:inline-flex;flex-direction:column"><span style="font-size:11px;line-height:1.3;color:#a1a1aa">Market quote</span><span class="ckpt-bigprice" id="ckptPrice">—</span></span>
     <span class="ckpt-change" id="ckptChange">—</span>
     <div class="ckpt-micro">
       <span>24h H <b id="ms_high">—</b></span><span>Vol <b id="ms_vol">—</b></span>
@@ -2018,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.129-inbox-offer-decline';
+const APP_VERSION = 'v2.6.135-price-labels-only';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6116,7 +6117,7 @@ const Chart = {
     this._clearPriceLines();   // fib / S-R price lines get re-drawn every render onto the SAME persistent series on the reuse path — remove last render's first so they can't pile up (each orphan repaints every frame → slow bleed after a while on one chart)
     const last = view[view.length - 1];
     try { if (this.lastLine && this.series) this.series.removePriceLine(this.lastLine); } catch {}
-    this.lastLine = (last && this.series) ? this.series.createPriceLine({ price: last.close ?? last.value, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }) : null;
+    this.lastLine = (last && this.series) ? this.series.createPriceLine({ price: last.close ?? last.value, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last trade' }) : null;
 
     this._rows = view;
     // Reconcile markers on EVERY render (not only when the 🧠 indicator is on) and do it right after the data
@@ -6540,7 +6541,7 @@ const ChartWin = {
       } catch {}
     }
     const last = rows[rows.length - 1];
-    if (last) { try { this.series.createPriceLine({ price: last.close, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last' }); } catch {} }
+    if (last) { try { this.series.createPriceLine({ price: last.close, color: '#ffcc00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Last trade' }); } catch {} }
     try { if (this.series.setMarkers) this.series.setMarkers((typeof Chart !== 'undefined' && Chart._validMarkers) ? Chart._validMarkers() : []); } catch {}   // only markers valid for the shown token+tf (else "Value is null" flood)
     // match the main chart: few bars → fixed window (no balloon); 24h/7d zoom OUT; intraday on recent bars
     try {
