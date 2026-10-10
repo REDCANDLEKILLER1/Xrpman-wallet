@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(process.argv[2],'utf8');
+for(const m of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) if(m[1].trim())new vm.Script(m[1]);
+const start=source.indexOf('  _syncHeaderFromChart() {'),end=source.indexOf('\n  inst:',start);
+const els={hdrPrice:{},ckptPrice:{}};
+const c=vm.createContext({TK:()=>({issuer:'i',currency:'T'}),curCode:x=>x,$:id=>els[id],Number});
+vm.runInContext('globalThis.Chart={'+source.slice(start,end)+'};',c);
+const C=c.Chart;C._headerToken='i|T';C.pair=C._headerPair='XRP';C.metric=C._headerMetric='price';
+C.series={priceFormatter:()=>({format:n=>n.toFixed(8)})};C.lastLine={options:()=>({price:0.00001886})};
+assert.equal(C._syncHeaderFromChart(),true);assert.equal(els.hdrPrice.textContent,'Last 0.00001886 XRP');assert.equal(els.ckptPrice.textContent,els.hdrPrice.textContent);
+C._headerToken='other';assert.equal(C._syncHeaderFromChart(),false);C._headerToken='i|T';
+C.pair=C._headerPair='USD';C._xrpUsd=1.4;C.metric=C._headerMetric='mcap';assert(C._syncHeaderFromChart());assert.match(els.hdrPrice.textContent,/Last MC .* USD/);
+C.lastLine={options:()=>({price:NaN})};assert.equal(C._syncHeaderFromChart(),false);
+console.log('Header display and script compilation PASS');
