@@ -2018,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.129-inbox-offer-decline';
+const APP_VERSION = 'v2.6.136-tape-startup-recovery';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6868,20 +6868,44 @@ const Tape = {
     this.stop();
     const run = ++this._run;
     this._key = key; this._code = curCode(TK().currency); this._started = true;
-    this._seedNeeded = true; this._lastSeedAt = 0;
+    this._seedNeeded = true; this._lastSeedAt = 0; this._seedError = false;
     this.rows = []; this._seen = new Set(); this._alerted = new Set();
-    this._paint();
     this._accts = [TK().issuer];
-    // The AMM pool account is where most swaps actually settle, and passing it to parseTxList is what
-    // lets the parser read the XRP leg (and therefore the SIDE) from ground truth instead of guessing.
-    try { const p = await Data.getPool(); if (p && p.account && p.account !== TK().issuer) { this._accts.push(p.account); this._acct = p.account; } } catch (e) {}
-    if (this._run !== run || !this._started) return;
-    await this._seed();
+    // Recovery must exist before any network wait, including pool discovery.
+    this._tick = setInterval(() => this._onTick(), this.TICK_MS);
+    this._paint();
+    DBG.info('tape: starting ' + key);
+    await this._resolvePool(run);
     if (this._run !== run || !this._started) return;
     this._subscribe();
-    this._tick = setInterval(() => this._onTick(), this.TICK_MS);
+    this._seed();
+  },
+  async _resolvePool(run = this._run) {
+    if (!this._started || this._poolResolving === run) return;
+    const key = this._key;
+    const adopt = p => {
+      if (!p || !p.account || this._run !== run || !this._started || this._key !== key || this._tokKey() !== key) return false;
+      if (this._acct === p.account) return true;
+      this._acct = p.account;
+      this._accts = [TK().issuer, p.account].filter((v, i, a) => a.indexOf(v) === i);
+      this._seedNeeded = true; this._lastSeedAt = 0; this._live = false;
+      // Use existing parsed history read-only; never scan, modify, or invalidate chart caches.
+      const cached = Data['_ammtr_' + p.account] || lsGet('ammhist_' + p.account, null);
+      if (cached && Array.isArray(cached.data)) cached.data.slice(-this.MAX).forEach(t => this._push(Object.assign({}, t), true));
+      this._paint();
+      return true;
+    };
+    if (adopt(Data._poolFallback(key))) return;
+    if (XRPL.shouldDeferBackground()) return;
+    this._poolResolving = run;
+    try {
+      const p = await XRPL._readDeadline(Data.getPool(false, { timeoutMs: 8000 }), { command: 'tape_pool' }, 8500);
+      adopt(p);
+    } catch (e) { if (this._run === run) DBG.warn('tape: pool lookup deferred — ' + e.message); }
+    finally { if (this._poolResolving === run) this._poolResolving = null; }
   },
   stop() {
+    ++this._run; // Invalidate every outstanding callback even before a new start.
     this._started = false; this._live = false;
     if (this._tick) { clearInterval(this._tick); this._tick = null; }
     if (this._poll) { clearInterval(this._poll); this._poll = null; }
@@ -6903,33 +6927,34 @@ const Tape = {
     const acct = this._acct || this._accts[0]; if (!acct) return;
     this._seeding = run; this._lastSeedAt = now();
     try {
-      const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 });
-      if (!this._started || this._run !== run || this._key !== key) return;
+      const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 }, { timeoutMs: 8000 });
+      if (!this._started || this._run !== run || this._key !== key || this._acct !== poolAccount) return;
       const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: poolAccount, code });
       list.forEach(t => this._push(t, true));
-      this._seedNeeded = false;
+      this._seedNeeded = false; this._seedError = false;
       DBG.info('tape: seeded ' + this.rows.length + ' recent trade(s) for ' + TKSYM());
-    } catch (e) { if (this._run === run) this._seedNeeded = true; DBG.warn('tape: seed failed — ' + ((e && e.message) || e)); }
+    } catch (e) { if (this._run === run) { this._seedNeeded = true; this._seedError = true; } DBG.warn('tape: seed failed — ' + ((e && e.message) || e)); }
     finally { if (this._seeding === run) this._seeding = null; }
     if (this._started && this._run === run) this._paint();
   },
 
   async _subscribe() {
-    const key = this._key, run = this._run;
+    const key = this._key, run = this._run, accounts = this._accts.slice();
     if (this._subscribing === run) return;
     if (XRPL.shouldDeferBackground()) { this._live = false; this._startPoll(); return; }
     this._subscribing = run;
     try {
-      const c = await XRPL.get();
+      const c = await XRPL._readDeadline(XRPL.get(), { command: 'tape_connect' }, 8000);
       if (this._key !== key || this._run !== run || !this._started) return;
       if (this._client) { try { this._client.off('transaction', this._handler); this._client.off('ledgerClosed', this._ledgerH); } catch (e) {} }
-      this._handler = m => { try { this._onTx(m); } catch (e) {} };
-      this._ledgerH = () => { this._lastLedger = now(); if (!this._live) { this._live = true; this._paint(); } };
+      this._handler = m => { if (this._run !== run || this._client !== c || this._key !== key) return; try { this._onTx(m); } catch (e) {} };
+      this._ledgerH = () => { if (this._run !== run || this._client !== c || this._key !== key) return; this._lastLedger = now(); };
       c.on('transaction', this._handler);
       c.on('ledgerClosed', this._ledgerH);
       this._client = c;
-      await c.request({ command: 'subscribe', accounts: this._accts.slice(), streams: ['ledger'] });
+      await XRPL._readDeadline(c.request({ command: 'subscribe', accounts, streams: ['ledger'] }), { command: 'tape_subscribe' }, 8000);
       if (this._key !== key || this._run !== run || !this._started) return;
+      if (accounts.join('|') !== this._accts.join('|')) return;
       this._lastLedger = now(); this._live = true;
       if (this._poll) { clearInterval(this._poll); this._poll = null; }
       DBG.info('tape: live on ' + this._accts.length + ' account(s) for ' + TKSYM());
@@ -6948,9 +6973,10 @@ const Tape = {
   },
   _onTick() {
     if (!this._started) return;
+    if (!this._acct && !XRPL.shouldDeferBackground()) this._resolvePool();
     if (this._seedNeeded && !XRPL.shouldDeferBackground()) this._seed();
     const c = this._client;
-    const dead = !c || !c.isConnected() || (now() - this._lastLedger > this.DEAD_MS);
+    const dead = !this._live || !c || !c.isConnected() || (now() - this._lastLedger > this.DEAD_MS);
     if (dead) {
       this._live = false;
       if (!XRPL.shouldDeferBackground()) { DBG.info('tape: stream went quiet — resubscribing'); this._subscribe(); }
@@ -7040,7 +7066,7 @@ const Tape = {
     const list = this.rows.filter(r => (r.amountXRP || 0) >= min);
     const cnt = $('tapeCount'); if (cnt) cnt.textContent = list.length ? String(list.length) : '';
     if (!list.length) {
-      host.innerHTML = '<div class="tape-empty">' + this._e(this.rows.length ? t('No trades this size yet — tap the size chip to widen it.') : t('Watching for the next trade…')) + '</div>';
+      host.innerHTML = '<div class="tape-empty">' + this._e(this.rows.length ? t('No trades this size yet — tap the size chip to widen it.') : (this._seedNeeded ? (this._seedError || XRPL.shouldDeferBackground() ? t('Trade history unavailable — retrying…') : t('Loading recent trades…')) : (this._live ? t('Watching for the next trade…') : t('Reconnecting trade feed…')))) + '</div>';
       return;
     }
     let max = 0; for (const r of list) max = Math.max(max, r.amountXRP || 0);
