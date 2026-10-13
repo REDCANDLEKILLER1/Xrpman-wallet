@@ -6874,14 +6874,14 @@ const Tape = {
     this._accts = [TK().issuer];
     // The AMM pool account is where most swaps actually settle, and passing it to parseTxList is what
     // lets the parser read the XRP leg (and therefore the SIDE) from ground truth instead of guessing.
-    try { const p = await Data.getPool(); if (p && p.account && p.account !== TK().issuer) { this._accts.push(p.account); this._acct = p.account; } } catch (e) {}
-    if (this._run !== run || !this._started) return;
-    await this._seed();
+    try { const p = await Data.getPool(); if (this._run !== run || !this._started) return; if (p && p.account && p.account !== TK().issuer) { this._accts.push(p.account); this._acct = p.account; } } catch (e) {}
     if (this._run !== run || !this._started) return;
     this._subscribe();
     this._tick = setInterval(() => this._onTick(), this.TICK_MS);
+    this._seed();
   },
   stop() {
+    ++this._run;
     this._started = false; this._live = false;
     if (this._tick) { clearInterval(this._tick); this._tick = null; }
     if (this._poll) { clearInterval(this._poll); this._poll = null; }
@@ -7024,7 +7024,21 @@ const Tape = {
     this._paintT = setTimeout(() => { this._paintT = null; try { this.render(); } catch (e) {} }, 90);
   },
   _age(ts) { const s = (now() - ts) / 1000; if (s < 60) return Math.max(0, Math.floor(s)) + 's'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; return Math.floor(s / 86400) + 'd'; },
+  _readLoadedTrades() {
+    if (!this._started || this._key !== this._tokKey()) return;
+    const p = (Data._poolByToken && Data._poolByToken[this._key] || {}).pool
+      || (Data.pool && Data.pool._tkey === this._key ? Data.pool : null);
+    if (!p || !p.account) return;
+    const mem = Data['_ammtr_' + p.account];
+    const rows = (mem && mem.data && mem.data.length ? mem.data : null)
+      || (lsGet('ammhist_' + p.account, null) || {}).data;
+    if (!Array.isArray(rows)) return;
+    // Copy before sorting or adding tape-only fields; shared chart history is read-only here.
+    rows.slice().sort((a, b) => b.ts - a.ts).slice(0, this.MAX)
+      .forEach(row => this._push(Object.assign({}, row), true));
+  },
   render() {
+    this._readLoadedTrades();
     const wrap = $('tapePanel'); if (!wrap) return;
     const open = this.isOpen();
     wrap.classList.toggle('collapsed', !open);
@@ -7040,7 +7054,7 @@ const Tape = {
     const list = this.rows.filter(r => (r.amountXRP || 0) >= min);
     const cnt = $('tapeCount'); if (cnt) cnt.textContent = list.length ? String(list.length) : '';
     if (!list.length) {
-      host.innerHTML = '<div class="tape-empty">' + this._e(this.rows.length ? t('No trades this size yet — tap the size chip to widen it.') : t('Watching for the next trade…')) + '</div>';
+      host.innerHTML = '<div class="tape-empty">' + this._e(this.rows.length ? t('No trades this size yet — tap the size chip to widen it.') : (this._live ? t('Watching for the next trade…') : t('Waiting for trade feed…'))) + '</div>';
       return;
     }
     let max = 0; for (const r of list) max = Math.max(max, r.amountXRP || 0);
