@@ -2018,7 +2018,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.129-inbox-offer-decline';
+const APP_VERSION = 'v2.6.138-loading-progress';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4502,8 +4502,8 @@ const Data = {
     };
   },
   // Look up a pool by its two assets.
-  async poolFor(aA, aB) {
-    try { const r = await XRPL.req({ command: 'amm_info', asset: this._ammAsset(aA), asset2: this._ammAsset(aB) }); return this._parseAmm(r.result.amm); }
+  async poolFor(aA, aB, opts = {}) {
+    try { const r = await XRPL.req({ command: 'amm_info', asset: this._ammAsset(aA), asset2: this._ammAsset(aB) }, opts); return this._parseAmm(r.result.amm); }
     catch (e) { DBG.warn('poolFor failed: ' + ((e.data && e.data.error) || e.message)); return null; }
   },
   // Resolve a pool from its AMM account (the issuer of an LP token you hold).
@@ -4801,7 +4801,7 @@ const Data = {
     const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
     do {
       let r;
-      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
+      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 100, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
       catch (e) {
         // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
         // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
@@ -4824,7 +4824,7 @@ const Data = {
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
-      if (guard % 6 === 0 && marker) { commitProgress(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
+      if ((guard === 1 || guard % 6 === 0) && marker) { commitProgress(); redraw(); }   // Publish the first page immediately; retain periodic updates for deeper history
       if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
     } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth)
 
@@ -6897,6 +6897,8 @@ const Tape = {
 
   async _seed() {
     if (!this._started) return;
+    this._readLoadedTrades(); this._paint();
+    if (this._acct && Data['_scan_' + this._acct]) { this._seedNeeded = true; return; }
     if (XRPL.shouldDeferBackground()) { this._seedNeeded = true; return; }
     const run = this._run, key = this._key, code = this._code, poolAccount = this._acct;
     if (this._seeding === run || (this._lastSeedAt && now() - this._lastSeedAt < this.POLL_MS)) return;
@@ -15483,7 +15485,7 @@ const Portfolio = {
     if (c && now() - c.ts < 45000) return c.p;
     let price = null;
     try {
-      const pool = await Data.poolFor({ currency, issuer }, { xrp: true });
+      const pool = await Data.poolFor({ currency, issuer }, { xrp: true }, { foreground: App.tab === 'portfolio', timeoutMs: 8000 });
       if (pool) {
         const xrpSide = pool.a.xrp ? pool.a : (pool.b.xrp ? pool.b : null);
         const tokSide = pool.a.xrp ? pool.b : pool.a;
@@ -15532,7 +15534,9 @@ const Portfolio = {
     (async () => {
       let lines = this._lines;
       if (!lines) { try { lines = (await Data.account(addr)).lines || []; } catch { lines = []; } this._lines = lines; }
+      if (Wallet.addr !== addr) return;
       await this._snapshot(addr, lines);
+      if (Wallet.addr !== addr) return;
       if (this.tracked().length) this._refreshTracked(); else this._applyGrandTotal();
       if (force || this._txAddr !== addr || !this._txRaw) { this._txAddr = addr; this._scan(addr); }
       else { this._renderHeat(); this._renderTxList(); }
@@ -15612,6 +15616,7 @@ const Portfolio = {
     const el = $('pfGrandLine'); if (!el) return;
     const list = this._trackedActive();
     if (!list.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+    if (this._valuationPending && Wallet.addr) { el.style.display = ''; el.textContent = t('Valuing holdings…'); return; }
     const primary = Wallet.addr ? (Number(this._total) || 0) : 0;
     const grand = primary + this._trackedTotal();
     const xu = (typeof Chart !== 'undefined' && Chart._xrpUsd) || 0;
@@ -15939,15 +15944,38 @@ const Portfolio = {
 
   // value every held token in XRP (cached, 4-at-a-time) → position rows + header + allocation bar
   async _snapshot(addr, lines) {
+    if (Wallet.addr !== addr) return;
+    const generation = this._snapshotGen = (this._snapshotGen || 0) + 1;
+    const active = () => Wallet.addr === addr && this._snapshotGen === generation;
     const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
+    // Holdings are known now; do not hide them behind market-price or LP requests.
+    const previous = this._positionsAddr === addr ? (this._positions || []) : [];
+    this._positionsAddr = addr;
+    this._positions = held.map(l => {
+      const code = curCode(l.currency), old = previous.find(p => p.issuer === l.account && p.code === code);
+      return { currency: l.currency, issuer: l.account, code, ticker: curDisplay(l.currency),
+        balance: Number(l.balance), price: old ? old.price : null,
+        value: old && old.price != null ? old.price * Number(l.balance) : null, cb: old ? old.cb : null };
+    });
+    this._valuationPending = true;
+    this._renderPositions(); this._renderHeader();
     const valued = await this._mapLimit(held, 4, async l => {
       let price = null; try { price = await this._priceXRP(l.currency, l.account); } catch {}
+      if (active()) {
+        const p = this._positions.find(p => p.issuer === l.account && p.code === curCode(l.currency));
+        if (p) { p.price = price; p.value = price != null ? price * p.balance : null; }
+        this._renderPositions();
+      }
       const bal = Number(l.balance);
       return { currency: l.currency, issuer: l.account, code: curCode(l.currency), ticker: curDisplay(l.currency),
                balance: bal, price, value: price != null ? price * bal : null, cb: null };
     });
+    if (!active()) return;
     let lpVal = 0; const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
     for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+    if (!active()) return;
+    this._valuationPending = false;
+    this._valuationIncomplete = valued.some(p => p.price == null);
     valued.sort((a, b) => (b.value || 0) - (a.value || 0) || b.balance - a.balance);
     if (this._positions) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot
     this._positions = valued; this._lpVal = lpVal;
@@ -15962,11 +15990,11 @@ const Portfolio = {
   _renderHeader() {
     const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
     const total = this._total || 0, usd = Chart._xrpUsd ? total * Chart._xrpUsd : null;
-    set('pfTotalXRP', this.fmtXRP(total));
-    set('pfTotalUSD', usd != null ? '≈ $' + fmt(usd, 2) : '');
+    set('pfTotalXRP', this._valuationPending ? t('Valuing holdings…') : this.fmtXRP(total) + (this._valuationIncomplete ? ' · ' + t('partial value') : ''));
+    set('pfTotalUSD', !this._valuationPending && usd != null ? '≈ $' + fmt(usd, 2) : '');
     const pe = $('pfTotalPnl');
     if (pe) {
-      if (this._totalPnl == null) { pe.textContent = ''; pe.className = 'pf-total-pnl'; }
+      if (this._valuationPending || this._totalPnl == null) { pe.textContent = ''; pe.className = 'pf-total-pnl'; }
       else { const pct = this._totalCost > 0 ? this._totalPnl / this._totalCost * 100 : 0, up = this._totalPnl >= 0;
         pe.textContent = (up ? '▲ +' : '▼ −') + this.fmtXRP(Math.abs(this._totalPnl)) + '  (' + (up ? '+' : '−') + fmt(Math.abs(pct), 1) + '%) ' + t('unrealized');
         pe.className = 'pf-total-pnl ' + (up ? 'up' : 'down'); }
@@ -17588,3 +17616,4 @@ Object.assign(I18N.dict.ja, {
 </script>
 </body>
 </html>
+
