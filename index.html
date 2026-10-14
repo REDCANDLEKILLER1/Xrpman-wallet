@@ -6016,6 +6016,26 @@ const Chart = {
         let ld = this._dropSpikeBars(ledgerData.slice(), spot); ld = this._gapFill(ld, sec, gcap); ld = this._despike(ld);
         if (ld.length > data.length) { DBG.info('Chart ' + tf + ': aggregator collapsed after clean → using exact-ledger candidate'); data = ld; src = 'computed'; }
       }
+      // Count is the wrong guard for a window that only slid forward. Losing 31 days of a
+      // 400-day chart is still over 60% of the bars, so the old check let February replace
+      // January. On 24h/7d, keep cached candles older than the new window and keep the
+      // provider's own candles inside the window it just returned. Six-hour and shorter
+      // charts stay on the count check below.
+      if ((tf === '24h' || tf === '7d') && data && data.length) {
+        const keptKey = tf + '|' + tokIss + '|' + tokCur;
+        const kept = this._cc && this._cc[keptKey];
+        if (kept && kept.data && kept.data.length) {
+          let first = data[0].time;
+          for (const c of data) if (c && c.time != null && c.time < first) first = c.time;
+          const firstBucket = Math.floor(first / sec) * sec;
+          const older = kept.data.filter(c => c && !c.synthetic && c.time != null && Math.floor(c.time / sec) * sec < firstBucket);
+          if (older.length) {
+            const before = data.length;
+            data = this._mergeCandles(older.map(c => ({ ...c })), data);
+            if (data.length > before) { src = 'merged'; DBG.info('Chart ' + tf + ': kept ' + (data.length - before) + ' cached candle(s) before a later provider window (' + new Date(first * 1000).toISOString().slice(0, 10) + ')'); }
+          }
+        }
+      }
       // OCCUPANCY / COVERAGE — computed from the FINAL chosen series (AFTER any ledger-fallback swap), never a
       // pre-fallback candidate, and occupiedBuckets is DISTINCT snapped real buckets (the same alignment _gapFill
       // uses), not a raw row count — so the counts can never contradict each other. Low occupancy on a ledger

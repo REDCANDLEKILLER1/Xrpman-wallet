@@ -114,6 +114,78 @@ function oldest(rows) { return rows.reduce((m, c) => c.time < m ? c.time : m, ro
 }
 console.log('PASS 24h reaches 2025-01-21 and 7d includes its week; 6h rich series unchanged');
 
+// A refresh that starts 31 days later, or has the same bar count but a later start, must not drop creation.
+{
+  const end = dayBucket + 399 * 86400;
+  const later = dayBucket + 31 * 86400;
+  const e = env(), { c } = e; e.loadChart();
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA', price: 2 } } };
+  c.Data._poolFallback = () => ({ price: 2 });
+  c.Data._ammtr_poolA = { data: [{ hash: 'h', ts: POOL * 1000, priceXRP: 2 }], ts: 1 };
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => [] };
+  c.Data.ohlc = async () => bars(dayBucket, end, 86400, 2);
+  const first = await c.Chart._computeCandles('24h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(first.data), dayBucket);
+  const full = first.data.length;
+  c.Data.ohlc = async () => bars(later, end, 86400, 5);
+  const slid = await c.Chart._computeCandles('24h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert(slid.data.length > full * 0.6, 'this loss is inside the old 60% count guard');
+  assert.equal(oldest(slid.data), dayBucket, 'daily chart must still include 2025-01-21');
+  assert.equal(slid.data.find(x => x.time === dayBucket).close, 2);
+  assert.equal(slid.data.find(x => x.time === later).close, 5, 'fresh provider candle inside the new window is kept');
+  const n = full;
+  const shift = later;
+  const shiftEnd = shift + (n - 1) * 86400;
+  c.Data.ohlc = async () => bars(shift, shiftEnd, 86400, 7);
+  const equal = await c.Chart._computeCandles('24h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(equal.data.filter(x => !x.synthetic).length >= n, true);
+  const freshCount = bars(shift, shiftEnd, 86400, 7).length;
+  assert.equal(freshCount, n);
+  assert.equal(oldest(equal.data), dayBucket, 'equal-count daily refresh must not move the start forward');
+  assert.equal(equal.data.find(x => x.time === shiftEnd).close, 7);
+  assert.equal(equal.data.find(x => x.time === shift).close, 7);
+}
+{
+  const end = weekBucket + 79 * 604800;
+  const later = Math.floor((weekBucket + 31 * 86400) / 604800) * 604800;
+  assert(later > weekBucket);
+  const e = env(), { c } = e; e.loadChart();
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA', price: 2 } } };
+  c.Data._poolFallback = () => ({ price: 2 });
+  c.Data._ammtr_poolA = { data: [{ hash: 'h', ts: POOL * 1000, priceXRP: 2 }], ts: 1 };
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => [] };
+  c.Data.ohlc = async () => bars(weekBucket, end, 604800, 2);
+  const first = await c.Chart._computeCandles('7d', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(first.data), weekBucket);
+  c.Data.ohlc = async () => bars(later, end, 604800, 5);
+  const slid = await c.Chart._computeCandles('7d', { token: { issuer: 'A', currency: 'AAA' } });
+  assert(slid.data.length > first.data.length * 0.6);
+  assert.equal(oldest(slid.data), weekBucket, 'weekly chart must keep the week containing 2025-01-21');
+  assert.equal(slid.data.find(x => x.time === later).close, 5);
+  const n = first.data.length;
+  const shiftEnd = later + (n - 1) * 604800;
+  c.Data.ohlc = async () => bars(later, shiftEnd, 604800, 7);
+  const equal = await c.Chart._computeCandles('7d', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(bars(later, shiftEnd, 604800, 7).length, n);
+  assert.equal(oldest(equal.data), weekBucket, 'equal-count weekly refresh must not move the start forward');
+  assert.equal(equal.data.find(x => x.time === shiftEnd).close, 7);
+}
+{
+  const sec = 21600, n = 80, start = Math.floor(Date.parse('2026-03-23T00:00:00Z') / 1000 / sec) * sec;
+  const later = Math.floor((start + 31 * 86400) / sec) * sec;
+  const e = env(), { c } = e; e.loadChart();
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA', price: 2 } } };
+  c.Data._poolFallback = () => ({ price: 2 });
+  c.Data._ammtr_poolA = { data: [{ hash: 'h', ts: 1, priceXRP: 2 }], ts: 1 };
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => [] };
+  c.Data.ohlc = async () => bars(start, start + (n - 1) * sec, sec, 2);
+  await c.Chart._computeCandles('6h', { token: { issuer: 'A', currency: 'AAA' } });
+  c.Data.ohlc = async () => bars(later, later + (n - 1) * sec, sec, 5);
+  const out = await c.Chart._computeCandles('6h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(out.data), later, '6h still follows the count guard and may move forward');
+}
+console.log('PASS a later 24h/7d window keeps creation; equal-count shift does too; 6h unchanged');
+
 // Resume waits for Charts and for cooldown, then continues with the saved marker and the existing page size.
 {
   const e = env(), { c } = e;
