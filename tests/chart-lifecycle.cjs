@@ -55,4 +55,108 @@ console.log('PASS late candle render rejected after wallet change');
 // Offscreen cache warming must not continue to the next timeframe.
 {const e=env(),{c}=e;e.loadChart();let builds=0;c.Chart._computeCandles=async()=>{builds++};const job=c.Chart.preload();await tick();assert.equal(builds,1);e.navigate('wallet');await e.timer(250);await job;assert.equal(builds,1);}
 console.log('PASS timeframe preloading pauses when Charts closes');
+
+// Acceptance: history is measured from pool creation, not from bar count or occupancy.
+const POOL = Math.floor(Date.parse('2025-01-21T23:24:50Z') / 1000);
+const GECKO = Math.floor(Date.parse('2026-03-23T00:00:00Z') / 1000);
+const dayBucket = Math.floor(POOL / 86400) * 86400;
+const weekBucket = Math.floor(POOL / 604800) * 604800;
+function bars(from, to, sec, close) {
+  const start = Math.floor(from / sec) * sec, end = Math.floor(to / sec) * sec, out = [];
+  for (let t = start; t <= end; t += sec) out.push({ time: t, open: close, high: close, low: close, close, volume: 1 });
+  return out;
+}
+function oldest(rows) { return rows.reduce((m, c) => c.time < m ? c.time : m, rows[0].time); }
+{
+  const e = env(), { c } = e; e.loadChart();
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA', price: 2 } } };
+  c.Data._poolFallback = () => ({ price: 2 });
+  c.Data._ammtr_poolA = { data: [{ hash: 'h', ts: POOL * 1000, priceXRP: 2 }], ts: 1 };
+  const provider = bars(GECKO, Date.parse('2026-10-13T00:00:00Z') / 1000, 86400, 3);
+  const ledger = bars(POOL, Date.parse('2026-10-13T00:00:00Z') / 1000, 86400, 2);
+  assert(provider.length >= 40);
+  c.Data.ohlc = async () => provider.map(x => ({ ...x }));
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => ledger.map(x => ({ ...x })) };
+  const out = await c.Chart._computeCandles('24h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(out.data), dayBucket, 'daily chart must include 2025-01-21');
+  const sameDay = out.data.find(x => x.time === Math.floor(GECKO / 86400) * 86400);
+  assert.equal(sameDay.close, 3, 'provider candles inside its own window stay authoritative');
+  c.Data.ohlc = async () => bars(GECKO, Date.parse('2026-10-13T00:00:00Z') / 1000, 86400, 3);
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => [] };
+  const kept = await c.Chart._computeCandles('24h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(kept.data), dayBucket, 'a later short provider fetch must not erase the creation day');
+}
+{
+  const e = env(), { c } = e; e.loadChart();
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA', price: 2 } } };
+  c.Data._poolFallback = () => ({ price: 2 });
+  c.Data._ammtr_poolA = { data: [{ hash: 'h', ts: POOL * 1000, priceXRP: 2 }], ts: 1 };
+  const end = Date.parse('2026-10-13T00:00:00Z') / 1000;
+  const provider = bars(end - 59 * 604800, end, 604800, 3);
+  assert(provider.length >= 40, '7d fixture must be past the 40-bar rule');
+  c.Data.ohlc = async () => provider.map(x => ({ ...x }));
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => bars(POOL, end, 604800, 2) };
+  const out = await c.Chart._computeCandles('7d', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(out.data), weekBucket, 'weekly chart must include the week containing 2025-01-21');
+}
+{
+  const e = env(), { c } = e; e.loadChart();
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA', price: 2 } } };
+  c.Data._poolFallback = () => ({ price: 2 });
+  c.Data._ammtr_poolA = { data: [{ hash: 'h', ts: 1, priceXRP: 2 }], ts: 1 };
+  const end = Date.parse('2026-10-13T00:00:00Z') / 1000;
+  const provider = bars(GECKO, end, 21600, 3);
+  assert(provider.length >= 40);
+  c.Data.ohlc = async () => provider.map(x => ({ ...x }));
+  c.Adapters = { loadChartCandlesFromTxHistory: async () => bars(POOL, end, 21600, 2) };
+  const out = await c.Chart._computeCandles('6h', { token: { issuer: 'A', currency: 'AAA' } });
+  assert.equal(oldest(out.data), oldest(provider), '6h still does not prepend older ledger bars onto a rich provider');
+}
+console.log('PASS 24h reaches 2025-01-21 and 7d includes its week; 6h rich series unchanged');
+
+// Resume waits for Charts and for cooldown, then continues with the saved marker and the existing page size.
+{
+  const e = env(), { c } = e;
+  c.XRPL.req = async q => { e.calls.push(q); return { result: { transactions: [trade(q.marker || 'first', q.marker ? 10 : 20)], ...(q.marker ? {} : { marker: 'm1' }) } }; };
+  const job = c.Data.ammTrades(); await tick(); e.navigate('wallet'); await e.timer(110); await job;
+  assert.equal(e.calls.length, 1);
+  c.Data._poolByToken = { 'A|AAA': { pool: { account: 'poolA', _tkey: 'A|AAA' } } };
+  c.Data.resumePausedScan();
+  assert.equal(e.calls.length, 1);
+  assert.equal(e.timers.some(t => !t.cancel && t.ms === 1000), false, 'offscreen pause must not arm a resume');
+  e.navigate('trades');
+  c.XRPL.shouldDeferBackground = () => true;
+  c.Data.resumePausedScan();
+  assert.equal(e.calls.length, 1);
+  c.XRPL.shouldDeferBackground = () => false;
+  await e.timer(1000);
+  assert.equal(e.calls.at(-1).marker, 'm1');
+  assert.equal(e.calls.at(-1).limit, 400);
+}
+console.log('PASS paused scan resumes itself when Charts is active and cooldown clears');
+
+// Gecko uses the resolved AMM currency and does not strip $.
+{
+  const boot = {}; vm.createContext(boot);
+  const src = html.slice(html.indexOf('function curCode('), html.indexOf('function tokPrec('));
+  vm.runInContext(src + 'this.curCode=curCode;this.curCanon=curCanon;', boot);
+  const iss = 'rpCB8upQziQR6P5YbHnZZAqqTMePQ8pCTR';
+  const resolved = boot.curCode('$XRPMAN'), stripped = boot.curCanon('$XRPMAN');
+  assert.notEqual(resolved, stripped);
+  const e = env(), { c } = e;
+  c.curCode = boot.curCode; c.curCanon = boot.curCanon; c.encodeURIComponent = encodeURIComponent;
+  c.AbortSignal = { timeout() {} };
+  let seen = null; c.fetch = async url => { seen = String(url); return { ok: false, status: 404 }; };
+  e.token({ issuer: iss, currency: '$XRPMAN' });
+  await c.Data._fetchGecko('24h');
+  assert(seen.includes(resolved + '.' + iss), seen);
+  assert(!seen.includes(stripped), seen);
+  seen = null;
+  e.token({ issuer: iss, currency: 'XRPMAN' });
+  c.Data.pool = { _tkey: iss + '|' + resolved, account: 'pool' };
+  await c.Data._fetchGecko('24h');
+  assert(seen.includes(resolved + '.' + iss), seen);
+  assert(!seen.includes(stripped), seen);
+}
+console.log('PASS Gecko lookup keeps the resolved $XRPMAN currency');
 })().catch(e=>{console.error(e);process.exitCode=1});

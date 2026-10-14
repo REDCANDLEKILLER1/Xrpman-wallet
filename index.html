@@ -3188,8 +3188,7 @@ function curDisplay(c) {
   return c;
 }
 
-// GeckoTerminal pool ids key on the BARE currency (strip a display '$') so $XMEME/$XRPMAN resolve the real
-// pool, not hex(0x24…), even before the AMM currency self-heal runs.
+// Kept for callers that want the bare ticker. Gecko pool ids must NOT use this: $XRPMAN and XRPMAN are different assets.
 function curCanon(c) { return curCode(String(c == null ? '' : c).replace(/^\$+/, '')); }
 
 // Format a token amount as a valid XRPL IOU value string: <=15 significant digits, NEVER exponential,
@@ -4745,6 +4744,30 @@ const Data = {
     } catch (e) { DBG.warn('front catch-up failed: ' + ((e && e.message) || e)); return have; }
   },
 
+  // Continue an unfinished pool scan once Charts is visible and background cooldown has cleared.
+  // While Charts is closed this does nothing — the offscreen pause stays paused. The saved marker and
+  // ammTrades' existing page size are left untouched.
+  resumePausedScan(acct) {
+    try { clearTimeout(this._resumeWait); } catch (e) {}
+    this._resumeWait = null;
+    if (typeof App === 'undefined' || App.tab !== 'trades' || (typeof document !== 'undefined' && document.hidden)) return;
+    if (typeof XRPL !== 'undefined' && XRPL.shouldDeferBackground && XRPL.shouldDeferBackground()) {
+      this._resumeWait = setTimeout(() => { try { this.resumePausedScan(acct); } catch (e) {} }, 1000);
+      return;
+    }
+    const iss = TK().issuer, code = curCode(TK().currency);
+    if (!iss || !code) return;
+    const tkey = iss + '|' + code;
+    const pj = this._poolByToken && this._poolByToken[tkey];
+    const account = acct || (pj && pj.pool && pj.pool.account) || (this.pool && this.pool._tkey === tkey ? this.pool.account : null);
+    if (!account || this['_scan_' + account]) return;
+    const resume = this['_resume_' + account];
+    let meta = null; try { meta = lsGet('ammhist_' + account, null); } catch (e) {}
+    const unfinished = (resume && (resume.marker || resume.paused)) || (meta && (meta.state === 'paused' || ((meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker)));
+    if (!unfinished) return;
+    this.ammTrades();
+  },
+
   async ammTrades() {
     const scanIss = TK().issuer; let scanCode = curCode(TK().currency);
     const active = this._chartOwner(scanIss, scanCode);
@@ -5006,7 +5029,7 @@ const Data = {
   async _fetchGecko(tf) {
     const tfmap = { '1h': ['hour', 1], '24h': ['day', 1], '7d': ['day', 1] };
     const spec = tfmap[tf]; if (!spec) return null;
-    const cur = curCanon(TK().currency), iss = TK().issuer;   // canonical (strip display '$') so $XMEME/$XRPMAN hit the real pool id, not hex(0x24…), even before the AMM self-heal runs
+    const cur = this._geckoCurrency(), iss = TK().issuer;
     if (!cur || !iss) { DBG.info('Gecko ' + tf + ': no token id → skip'); return null; }
     const poolId = cur + '.' + iss + '_XRP';   // GeckoTerminal XRPL pool id (base token vs native XRP)
     const ck = poolId + '|' + tf;
@@ -5024,6 +5047,16 @@ const Data = {
       if (rows && rows.length) { this._gtCache[ck] = { data: rows, ts: now() }; this._capCache(this._gtCache, 40); try { DBG.info('Gecko ' + tf + ': ' + rows.length + ' candles pool=' + poolId + ' lastClose=' + rows[rows.length - 1].close + ' oldest=' + new Date(rows[0].time * 1000).toISOString().slice(0, 10) + ' newest=' + new Date(rows[rows.length - 1].time * 1000).toISOString().slice(0, 10)); } catch (e) {} }
       return rows && rows.length ? rows : null;
     } catch (e) { DBG.warn('Gecko ' + tf + ' fetch failed: ' + (e && e.message)); return null; }
+  },
+  // Pool id currency: the AMM's resolved code when we have it, otherwise the selected code.
+  // curCode keeps a leading "$" in the hex. Stripping it addresses a different asset.
+  _geckoCurrency() {
+    const iss = TK().issuer, selected = curCode(TK().currency);
+    const keyed = this._poolByToken && this._poolByToken[iss + '|' + selected];
+    const pool = (this.pool && this.pool._tkey && this.pool._tkey.indexOf(iss + '|') === 0) ? this.pool
+      : (keyed && keyed.pool);
+    if (pool && pool._tkey && pool._tkey.indexOf(iss + '|') === 0) return pool._tkey.slice(iss.length + 1);
+    return selected;
   },
 
   _normOHLC(arr, meta) {
@@ -5282,6 +5315,7 @@ const App = {
     window.scrollTo(0, 0);
     try { window.xrpmanReact && window.xrpmanReact('screen-' + tab); } catch {}
     if (tab === 'trades') {
+      try { Data.resumePausedScan(); } catch (e) {}
       try { Cockpit.render(); } catch {}
       try { Tape.start(); } catch {}   // selectToken() re-enters App.go, so this also re-points the tape at a new token
       try { Wallet.refresh(); } catch {}   // never size an order against a balance from whenever you were last here
@@ -5401,7 +5435,7 @@ const Chart = {
   init() {
     document.querySelectorAll('#tfSeg button').forEach(b => b.onclick = () => this.setTf(b.dataset.tf));
     // coming back from the background: timers get throttled/frozen, so do a fresh authoritative draw
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('cockpit')) { try { this.render(); } catch {} } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('cockpit')) { try { Data.resumePausedScan(); } catch (e) {} try { this.render(); } catch {} } });
   },
   setTf(tf) {
     this.tf = tf;
@@ -5888,10 +5922,9 @@ const Chart = {
     // Cleaning/display must not wait for a governed AMM read. Execution quotes still fetch fresh data.
     const cachedPool = Data._poolFallback(tkey);
     const spot = cachedPool && cachedPool.price;
-    // PRIMARY = aggregator OHLC. Supplement with deep on-ledger AMM history only when OHLC is THIN (micro-caps,
-    // whose daily/weekly is near-empty). A RICH aggregator series is authoritative & clean — do NOT merge noisy
-    // AMM reconstruction into it (that re-introduces spike bars). Long tabs still KICK the deep scan so the
-    // history exists if the aggregator has none.
+    // PRIMARY = aggregator OHLC. A thin series is merged with the ledger. On 24h/7d a rich provider
+    // series stays authoritative inside its own window, but ledger candles OLDER than its first
+    // candle are kept — 40 provider bars are not the token's full life.
     const wantDeep = (tf === '6h' || tf === '24h' || tf === '7d');
     const thin = !data || data.length < 40;
     let ledgerData = null;   // the exact-account on-ledger candle candidate (kept for the post-clean quality fallback)
@@ -5909,6 +5942,18 @@ const Chart = {
             ledgerData = b;
             if (!data || !data.length) { data = b; src = 'computed'; }
             else if (thin) { const before = data.length; const merged = this._mergeCandles(b, data); if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
+            else if (tf === '24h' || tf === '7d') {
+              const sec = this._tfSec(tf);
+              let first = data[0].time;
+              for (const c of data) if (c && c.time < first) first = c.time;
+              const firstBucket = Math.floor(first / sec) * sec;
+              const older = b.filter(c => c && c.time != null && Math.floor(c.time / sec) * sec < firstBucket);
+              if (older.length) {
+                const before = data.length;
+                const merged = this._mergeCandles(older, data);
+                if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart ' + tf + ': kept ' + (merged.length - before) + ' ledger candle(s) before the provider (' + new Date(first * 1000).toISOString().slice(0, 10) + ')'); }
+              }
+            }
           }
         } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
         // A page-cap / interrupted history still has a marker → keep deepening past 200 pages in the background.
@@ -5917,12 +5962,15 @@ const Chart = {
           const meta = lsGet('ammhist_' + acct, null);
           const resume = Data['_resume_' + acct];
           const resumable = (resume && (resume.marker || resume.paused)) || (meta && (meta.state === 'paused' || ((meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker)));
-          if (active() && !opts.ledgerOnly && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
-            this._historyJobs = this._historyJobs || {};
-            if (!this._historyJobs[acct]) {
-              const job = resumable && !Data['_scan_' + acct] ? Data.ammTrades() : Data.freshenFront(acct, haveCache, { acct, code: tokCur, iss: tokIss, active });
-              this._historyJobs[acct] = job;
-              Promise.resolve(job).catch(() => {}).finally(() => { if (this._historyJobs[acct] === job) delete this._historyJobs[acct]; });
+          if (active() && !opts.ledgerOnly && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+            if (XRPL.shouldDeferBackground()) { if (resumable) Data.resumePausedScan(acct); }
+            else {
+              this._historyJobs = this._historyJobs || {};
+              if (!this._historyJobs[acct]) {
+                const job = resumable && !Data['_scan_' + acct] ? Data.ammTrades() : Data.freshenFront(acct, haveCache, { acct, code: tokCur, iss: tokIss, active });
+                this._historyJobs[acct] = job;
+                Promise.resolve(job).catch(() => {}).finally(() => { if (this._historyJobs[acct] === job) delete this._historyJobs[acct]; });
+              }
             }
           }
         } catch (e) {}
@@ -5937,7 +5985,7 @@ const Chart = {
     // line"). If the aggregator series is missing the current bucket, append the FRESHER on-ledger bars (built
     // even when their span alone is too short for this tf) so the recent move renders as real candles. Only bars
     // NEWER than the aggregator's last are merged, so its clean deep history is never overwritten with noise.
-    if ((tf === '24h' || tf === '7d') && src === 'live' && data && data.length && !opts.ledgerOnly) {
+    if ((tf === '24h' || tf === '7d') && (src === 'live' || src === 'merged') && data && data.length && !opts.ledgerOnly) {
       const secB = TF_SEC[tf], lastT = data[data.length - 1].time, curB = Math.floor(now() / 1000 / secB) * secB;
       if (lastT < curB) {
         const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
