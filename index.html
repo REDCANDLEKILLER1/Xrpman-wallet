@@ -5304,18 +5304,26 @@ const App = {
       { name: 'CoinGecko', url: 'https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', read: j => j && j.ripple && j.ripple.usd }
     ];
     const failed = [];
-    for (const src of sources) {
+    // Fire all sources in PARALLEL and take the first valid answer in source-priority order
+    // (Binance.US → xrpl.to → CoinGecko). The old sequential loop waited out a full 7s timeout
+    // per dead source (up to 21s) before trying the next; now the worst case is one 7s window.
+    const results = await Promise.all(sources.map(async (src) => {
       try {
         const r = await fetch(src.url, { cache: 'no-store', signal: timeout() });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const j = await r.json();
         const p = Number(src.read(j));
         if (!(p > 0)) throw new Error('invalid price');
-        paint(p, src.name, Date.now(), true);
         return p;
       } catch (e) {
         failed.push(src.name + ': ' + ((e && e.message) || 'failed'));
+        return null;
       }
+    }));
+    const win = results.findIndex(p => p > 0);
+    if (win >= 0) {
+      paint(results[win], sources[win].name, Date.now(), true);
+      return results[win];
     }
     DBG.warn('XRP/USD live fetch failed — ' + failed.join(' | ') + (Chart._xrpUsd > 0 ? ' · keeping recent last-good' : ''));
     return Chart._xrpUsd || null;
@@ -6903,7 +6911,10 @@ const Tape = {
     const acct = this._acct || this._accts[0]; if (!acct) return;
     this._seeding = run; this._lastSeedAt = now();
     try {
-      const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 });
+    // Foreground: the tape's single seed page jumps ahead of background history scans in the read
+    // queue (the 2s node-health gap between account_tx requests still applies — this only fixes
+    // ordering, not pacing). Without it the seed waited behind the chart's whole deep-history scan.
+    const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 }, { foreground: true, timeoutMs: 20000 });
       if (!this._started || this._run !== run || this._key !== key) return;
       const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: poolAccount, code });
       list.forEach(t => this._push(t, true));
@@ -8319,11 +8330,18 @@ const Wallet = {
       this.refresh();
     }
     this.renderPending();
-    try { if (Pools.mineVisible()) Pools.renderMine(); } catch {}
-    try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
-    try { Tickets.scan(); } catch {}
-    try { Skyfall.refreshCard(); } catch {}
+    // Background conveniences (inbox/tickets/skyfall badges + "my pools") must not race the balance
+    // snapshot for read slots on first paint — the cheap badge counts stay sync, the network scans
+    // run a beat later. Re-armed per render so rapid tab-hopping never stacks timers.
+    try { Inbox.refreshCard(); } catch {}
     try { Contacts.refreshCard(); } catch {}
+    try { clearTimeout(this._bgDeferT); } catch {}
+    this._bgDeferT = setTimeout(() => {
+      try { Inbox.scanQuiet(); } catch {}
+      try { Tickets.scan(); } catch {}
+      try { Skyfall.refreshCard(); } catch {}
+      try { if (Pools.mineVisible()) Pools.renderMine(); } catch {}
+    }, 1200);
   },
   async refresh(_attempt) {
     if (!this.addr) return;
@@ -15442,7 +15460,9 @@ const Portfolio = {
       // LP positions valued via amm_info (XRP side × 2 × ownership share). Best-effort per line.
       let lpVal = 0;
       const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
-      for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+      // LP positions were valued SEQUENTIALLY (one amm_info round-trip per LP line). Value them with
+      // the same bounded fan-out used for token prices — same calls, same results, ~N/3 the wait.
+      for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) lpVal += v || 0;
 
       if (Wallet.addr !== addr || Wallet._balanceGen !== generation) return;
       // re-render holdings WITH their XRP values now that prices are in (value-sorted)
@@ -15574,7 +15594,8 @@ const Portfolio = {
       return { currency: l.currency, issuer: l.account, code: curCode(l.currency), ticker: curDisplay(l.currency), balance: bal, price, value: price != null ? price * bal : null };
     });
     const lpLines = (acct.lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
-    for (const lp of lpLines) { try { out.lp += await this._lpValue(lp); } catch {} }
+    // (parallel — see update(): one amm_info per LP line, bounded fan-out instead of sequential)
+    for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) out.lp += v || 0;
     out.total = out.xrp + out.tokens.reduce((s, tk) => s + (tk.value || 0), 0) + out.lp;
     return out;
   },
@@ -15933,9 +15954,25 @@ const Portfolio = {
                balance: bal, price, value: price != null ? price * bal : null, cb: null };
     });
     let lpVal = 0; const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
-    for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+    // LP positions were valued SEQUENTIALLY (one amm_info round-trip per LP line). Value them with
+    // the same bounded fan-out used for token prices — same calls, same results, ~N/3 the wait.
+    for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) lpVal += v || 0;
     valued.sort((a, b) => (b.value || 0) - (a.value || 0) || b.balance - a.balance);
     if (this._positions) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot
+    // Cold start: no in-memory positions yet — hydrate the last persisted cost basis so avg-buy /
+    // P&L / held-since paint with the snapshot instead of waiting ~60s for the history scan.
+    // Only fills positions the scan hasn't reached yet; the background _scan overwrites with fresh.
+    if (!this._positions) {
+      try {
+        const c = lsGet('pfCb_' + addr, null);
+        if (c && now() - c.ts < 6 * 3600 * 1000 && Array.isArray(c.positions)) {
+          for (const np of valued) {
+            const hit = c.positions.find(o => o.issuer === np.issuer && o.code === np.code);
+            if (hit && hit.cb) np.cb = hit.cb;
+          }
+        }
+      } catch {}
+    }
     this._positions = valued; this._lpVal = lpVal;
     this._total = (Number(Wallet._xrpBal) || 0) + valued.reduce((s, p) => s + (p.value || 0), 0) + lpVal;
     this._recomputeTotals(); this._renderHeader(); this._renderPositions(); this._applyGrandTotal();
@@ -16078,6 +16115,10 @@ const Portfolio = {
       }
       p.cb = { avg: qty > 0 ? cost / qty : 0, qty, realized, firstTs, buys, partial: buys === 0 && !this._exhausted };
     }
+    // Persist the derived cost basis per wallet so a cold start paints avg-buy / P&L / held-since
+    // instantly from the last scan; the background _scan refreshes it. Raw txns are NOT persisted
+    // (too large) — the heatmap/history still fill in when the live scan lands.
+    try { lsSet('pfCb_' + addr, { ts: now(), positions: (this._positions || []).map(p => ({ issuer: p.issuer, code: p.code, cb: p.cb })) }); } catch {}
     this._recomputeTotals(); this._renderHeader(); this._renderPositions();
   },
 
