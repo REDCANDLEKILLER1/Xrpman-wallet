@@ -3490,7 +3490,7 @@ const DBG = {
       el.scrollTop = el.scrollHeight;
     }
   },
-  text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\n\n' + this.buf.map(e => e.line).join('\n'); },
+  text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\nProviders: ' + JSON.stringify((typeof Data !== 'undefined' && Data.telemetry) ? Data.telemetry() : {}) + '\n\n' + this.buf.map(e => e.line).join('\n'); },
   copy() { navigator.clipboard.writeText(this.text()).then(() => toast('Debug log copied — paste it to share', 'ok', 3000)).catch(() => toast('Copy failed — long-press to select', 'err')); },
   // One-tap bug report: open the user's email to the builder with the log pre-filled. mailto bodies are
   // length-limited, so we send the header + most-recent lines and copy the FULL log to the clipboard too.
@@ -4293,20 +4293,26 @@ const MarketData = {
 
   async _get(url, retries = 2) {
     // Market-cap / volume / token metadata must NEVER be coupled to the chart's rate-limit backoff — a chart
-    // OHLC pause was blanking MC & volume across the app. This path stays independent and simple, exactly as
-    // before. It still attaches the API key (via query param) so it benefits from the higher quota too.
+    // OHLC pause was blanking MC & volume across the app. This path keeps its own lightweight retry, BUT it
+    // shares the coordination layer (PR #55 ticket 5): identical in-flight requests dedupe into one, and a
+    // 429 raises the shared xrpl.to cooldown that every consumer (metadata AND chart) honors — the old
+    // blind 700ms retry against a 429 is gone; retries wait out the shared cooldown instead.
     const isXrplto = /api\.xrpl\.to/.test(url);
     const _a = isXrplto ? xrpltoAuth(url) : { url, headers: {} };
     for (let i = 0; i <= retries; i++) {
       try {
-        if (isXrplto) await Data._xrpltoSlot();   // stagger so metadata + chart calls don't burst the rate limit together
-        const r = await fetch(_a.url, { cache: 'no-store', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });   // never let a stalled socket hang metadata forever
-        if (r.status === 429) { await new Promise(s => setTimeout(s, 700)); continue; }
+        if (isXrplto) {
+          const cool = Data._cooling('xrplto');
+          if (cool > 0) { DBG.info('GET ' + url + ': shared xrpl.to cooldown ' + Math.round(cool / 1000) + 's — not retrying into the 429'); return null; }
+          await Data._xrpltoSlot();   // stagger so metadata + chart calls don't burst the rate limit together
+        }
+        const r = await Data._httpGet(_a.url, _a.url, { provider: isXrplto ? 'xrplto' : 'http', fetchOpts: { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined } });   // never let a stalled socket hang metadata forever
+        if (r.status === 429) { if (isXrplto) Data._note429('xrplto', r.retryAfterMs); if (i < retries) continue; DBG.warn('GET ' + url + ' → 429 (rate limited, gave up)'); return null; }
         if (!r.ok) { DBG.warn('GET ' + url + ' → ' + r.status); return null; }
         return await r.json();
       } catch (e) { DBG.warn('GET fail ' + url + ': ' + e.message); return null; }
     }
-    DBG.warn('GET ' + url + ' → 429 (rate limited, gave up)'); return null;
+    return null;
   },
   async searchTokens(q) {
     q = (q || '').trim(); if (!q) return [];
@@ -4381,8 +4387,21 @@ const MarketData = {
     return null;
   },
   async tokenDetail() {
-    const j = await this._getDetail(TK().issuer + '_' + curCode(TK().currency));
-    return j ? (j.token || j.data || j) : null;
+    // In-flight dedupe (PR #55 ticket 5): two chart-page consumers poll this every ~30s — concurrent
+    // calls for the same token share ONE underlying fetch instead of fanning out duplicates.
+    const slug = TK().issuer + '_' + curCode(TK().currency);
+    this._detailFlight = this._detailFlight || {};
+    if (this._detailFlight[slug]) return this._detailFlight[slug];
+    const flight = (async () => {
+      try {
+        const j = await this._getDetail(slug);
+        return j ? (j.token || j.data || j) : null;
+      } finally {
+        if (this._detailFlight[slug] === flight) delete this._detailFlight[slug];
+      }
+    })();
+    this._detailFlight[slug] = flight;
+    return flight;
   },
   // XRP spot price for ANY token (used to value wallet holdings), cached ~60s. `exch` is already in XRP.
   _priceCache: {},
@@ -4401,6 +4420,69 @@ const MarketData = {
 
 const Data = {
   pool: null, poolTs: 0,
+
+  // ── Provider request coordination (PR #55 ticket 5) ─────────────────────────────────────────
+  // One coordination point for every xrpl.to / GeckoTerminal / OnTheDEX HTTP call: concurrent
+  // identical requests share ONE flight; a 429 anywhere raises ONE shared cooldown the others
+  // honor (exponential backoff + jitter, Retry-After respected); and every call feeds provider
+  // telemetry (ok/fail counts, 429s, last status, last latency) so rate-limit pain is visible in
+  // the debug log instead of being guessed at. Before this, metadata retries hammered a 429
+  // every 700ms and each consumer kept its own idea of the cooldown.
+  _coord: { flights: new Map(), coolUntil: {}, coolN: {}, tele: {} },
+  _retryAfterMs(r) {
+    try {
+      const h = r && r.headers && typeof r.headers.get === 'function' ? r.headers.get('Retry-After') : null;
+      if (h == null) return 0;
+      const s = Number(h);
+      if (Number.isFinite(s) && s >= 0) return s * 1000;
+      const t = Date.parse(h); return Number.isFinite(t) ? Math.max(0, t - Date.now()) : 0;
+    } catch (e) { return 0; }
+  },
+  _coolMs(provider, retryAfterMs) {   // exponential backoff + jitter; Retry-After is a floor, never a ceiling we undercut
+    const n = this._coord.coolN[provider] = (this._coord.coolN[provider] || 0) + 1;
+    const exp = Math.min(60000, 2000 * Math.pow(2, n - 1));
+    const jit = Math.floor(exp * 0.25 * Math.random());
+    return Math.max(retryAfterMs || 0, exp + jit);
+  },
+  _note429(provider, retryAfterMs) {
+    const ms = this._coolMs(provider, retryAfterMs);
+    const until = now() + ms;
+    if (until > (this._coord.coolUntil[provider] || 0)) this._coord.coolUntil[provider] = until;
+    this._tele(provider).r429++;
+    DBG.warn('Provider ' + provider + ': 429 → shared cooldown ' + Math.round(ms / 1000) + 's (strike ' + this._coord.coolN[provider] + ')');
+    return ms;
+  },
+  _cooling(provider) { const u = this._coord.coolUntil[provider] || 0; return u > now() ? u - now() : 0; },
+  _tele(provider) { return this._coord.tele[provider] || (this._coord.tele[provider] = { ok: 0, fail: 0, r429: 0, lastStatus: 0, lastMs: 0 }); },
+  _teleNote(provider, status, ms, ok) { const t = this._tele(provider); if (ok) { t.ok++; this._coord.coolN[provider] = 0; } else t.fail++; t.lastStatus = status || 0; t.lastMs = ms || 0; },
+  telemetry() {   // surfaced for the debug log / support exports
+    const out = {};
+    for (const k of Object.keys(this._coord.tele)) { const t = this._coord.tele[k]; out[k] = { ok: t.ok, fail: t.fail, r429: t.r429, lastStatus: t.lastStatus, lastMs: t.lastMs, coolingMs: this._cooling(k) }; }
+    return out;
+  },
+  // GET JSON with in-flight dedup (keyed by URL) + telemetry. HTTP status stays visible to the
+  // caller ({ok, status, json(), text(), retryAfterMs}) — dedup shares the flight, not the parse.
+  async _httpGet(key, url, opts) {
+    const existing = this._coord.flights.get(key);
+    if (existing) return existing;
+    const t0 = now();
+    const flight = (async () => {
+      const provider = (opts && opts.provider) || 'http';
+      try {
+        const r = await fetch(url, (opts && opts.fetchOpts) || { cache: 'no-store' });
+        const shaped = { ok: r.ok, status: r.status, retryAfterMs: this._retryAfterMs(r), json: () => r.json(), text: () => r.text() };
+        this._teleNote(provider, r.status, now() - t0, r.ok);
+        return shaped;
+      } catch (e) {
+        this._teleNote(provider, 0, now() - t0, false);
+        throw e;
+      } finally {
+        if (this._coord.flights.get(key) === flight) this._coord.flights.delete(key);
+      }
+    })();
+    this._coord.flights.set(key, flight);
+    return flight;
+  },
 
   // Currency-code variants to try: the configured one, plus the same with a leading '$' toggled.
   // Most tokens mint the bare ticker (XMEME); a few include the symbol ($XRPMAN). We try both and
@@ -4978,15 +5060,19 @@ const Data = {
     const spec = tfmap[tf]; if (!spec) return null;
     const cur = curCanon(TK().currency), iss = TK().issuer;   // canonical (strip display '$') so $XMEME/$XRPMAN hit the real pool id, not hex(0x24…), even before the AMM self-heal runs
     if (!cur || !iss) { DBG.info('Gecko ' + tf + ': no token id → skip'); return null; }
-    const poolId = cur + '.' + iss + '_XRP';   // GeckoTerminal XRPL pool id (base token vs native XRP)
+    // Pool-id verification (PR #55 ticket 5): GeckoTerminal's XRPL pool id is the TOKEN ADDRESS —
+    // issuer first, then the currency code — NOT the reverse. The old 'CUR.ISSUER' order named a
+    // pool that does not exist, so every 404 read as 'pool not indexed' even for indexed pools.
+    const poolId = iss + '.' + cur + '_XRP';   // GeckoTerminal XRPL pool id (token address vs native XRP)
     const ck = poolId + '|' + tf;
     this._gtCache = this._gtCache || {};
     const hit = this._gtCache[ck]; if (hit && now() - hit.ts < 45000) return hit.data;
+    if (this._cooling('gecko') > 0) { DBG.info('Gecko ' + tf + ': skipped — shared cooldown ' + Math.round(this._cooling('gecko') / 1000) + 's'); return hit ? hit.data : null; }
     if (this._gtBackoff && now() < this._gtBackoff) { DBG.info('Gecko ' + tf + ': skipped — paused ' + Math.round((this._gtBackoff - now()) / 1000) + 's'); return hit ? hit.data : null; }
     try {
-      const url = 'https://api.geckoterminal.com/api/v2/networks/xrpl/pools/' + encodeURIComponent(poolId) + '/ohlcv/' + spec[0] + '?aggregate=' + spec[1] + '&limit=1000&currency=token';
-      const r = await fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
-      if (!r.ok) { DBG.warn('Gecko ' + tf + ': HTTP ' + r.status + ' pool=' + poolId + (r.status === 404 ? ' (pool not indexed)' : '')); if (r.status === 429) this._gtBackoff = now() + 120000; return null; }
+      const url = 'https://api.geckoterminal.com/api/v2/networks/xrpl/pools/' + encodeURIComponent(poolId) + '/ohlcv/' + spec[0] + '?aggregate=' + spec[1] + '&limit=1000&currency=usd';
+      const r = await this._httpGet(url, url, { provider: 'gecko', fetchOpts: { cache: 'no-store', headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined } });
+      if (!r.ok) { DBG.warn('Gecko ' + tf + ': HTTP ' + r.status + ' pool=' + poolId + (r.status === 404 ? ' (pool not indexed)' : '')); if (r.status === 429) { const shared = this._note429('gecko', r.retryAfterMs); this._gtBackoff = now() + Math.max(120000, shared); } return null; }
       const j = await r.json();
       const list = j && j.data && j.data.attributes && j.data.attributes.ohlcv_list;
       if (!list || !list.length) { DBG.warn('Gecko ' + tf + ': 200 but 0 candles pool=' + poolId); return null; }
@@ -5058,18 +5144,20 @@ const Data = {
     if (c && now() - c.ts < 45000) return c.data;
     // xrpl.to rate-limits (HTTP 429) when we burst requests (preload fires several timeframes at once). After a
     // 429, BACK OFF for a bit and serve the cache instead of piling on — piling on just extends the throttle.
-    if (this._xrpltoBackoff && now() < this._xrpltoBackoff) { DBG.info('OHLC ' + interval + ': skipped — xrpl.to paused ' + Math.round((this._xrpltoBackoff - now()) / 1000) + 's (backoff)'); return c ? c.data : null; }
+    // The shared ticket-5 cooldown counts too: a 429 seen by the metadata path pauses OHLC as well.
+    // (Coordination calls are guarded — partial consumers/slices of this object may not carry them.)
+    if ((this._xrpltoBackoff && now() < this._xrpltoBackoff) || (this._cooling && this._cooling('xrplto') > 0)) { DBG.info('OHLC ' + interval + ': skipped — xrpl.to paused (backoff/cooldown)'); return c ? c.data : null; }
     const keyed = !!xrpltoKey();   // is the API key attached to this request?
     let rows = null;
     try {
       await this._xrpltoSlot();     // stagger so we don't burst xrpl.to's per-second limit
-      if (this._xrpltoBackoff && now() < this._xrpltoBackoff) return c ? c.data : null; // a preceding slot may have received 429
+      if ((this._xrpltoBackoff && now() < this._xrpltoBackoff) || (this._cooling && this._cooling('xrplto') > 0)) return c ? c.data : null; // a preceding slot may have received 429
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
-      const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
+      const r = await this._httpGet(_a.url, _a.url, { provider: 'xrplto', fetchOpts: { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined } });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc, { interval, sec: this._ivSec(interval) }); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
       else {
         DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' keyed=' + keyed);
-        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 8000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 (burst) → backing off 8s'); }
+        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} const shared = this._note429 ? this._note429('xrplto', r.retryAfterMs) : 0; this._xrpltoBackoff = now() + (daily ? 3600000 : Math.max(8000, shared)); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 (burst) → shared cooldown ' + Math.round(shared / 1000) + 's'); }
       }
     } catch (e) { DBG.warn('OHLC ' + interval + ' fetch FAILED (keyed=' + keyed + ', CORS/network): ' + (e && e.message)); }
     if (rows && rows.length) this._ohlcRaw[key] = { data: rows, ts: now() };
@@ -5096,7 +5184,7 @@ const Data = {
     const sig = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined;  // fail FAST (was 7s) so a dead OnTheDEX can't stall the chart
     const attempt = async (cur, interval) => {
       const url = 'https://api.onthedex.live/public/v1/ohlc?base=' + encodeURIComponent(cur) + '.' + iss + '&quote=XRP&interval=' + interval + '&bars=5000';
-      const r = await fetch(url, { cache: 'no-store', signal: sig() });
+      const r = await this._httpGet(url, url, { provider: 'onthedex', fetchOpts: { cache: 'no-store', signal: sig() } });   // deduped + telemetry via the coordination layer (PR #55 ticket 5)
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const arr = j && j.data && j.data.ohlc;

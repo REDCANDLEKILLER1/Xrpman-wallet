@@ -1,0 +1,110 @@
+// PR #55 Ticket 5 — provider request coordination.
+// Concurrent identical requests share one flight; a 429 raises ONE shared cooldown with
+// exponential backoff + jitter that honors Retry-After; telemetry counts outcomes per
+// provider; the GeckoTerminal pool id uses the verified token-address form.
+// Read-only VM-slice tests — never signs or submits.
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const assert = require('node:assert/strict'), { test } = require('node:test');
+const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'index.html'), 'utf8');
+const flush = () => new Promise(setImmediate);
+
+function dataCtx(fetchImpl) {
+  let time = 1791239000000;
+  const store = {};
+  const c = vm.createContext({
+    Map, Set, Promise, Date, Math, Number, JSON, Error,
+    now: () => time,
+    TK: () => c.token,
+    curCode: x => x, curCanon: x => String(x).replace(/^\$+/, ''), curDisplay: x => '$' + x,
+    lsGet: (k, d) => (k in store ? store[k] : d),
+    lsSet: (k, v) => { store[k] = v; },
+    DBG: { info() {}, warn() {}, error() {} },
+    CONFIG: { ohlcBase: 'https://api.xrpl.to/v1' },
+    xrpltoKey: () => 'test-key',
+    xrpltoAuth: (url) => ({ url, headers: {} }),
+    fetch: fetchImpl,
+  });
+  c.token = { issuer: 'rISSUER', currency: 'TOK' };
+  c.store = store;
+  c.advance = ms => { time += ms; };
+  const start = source.indexOf('const Data = {');
+  const end = source.indexOf('const App = {');
+  assert.ok(start > 0 && end > start, 'Data slice found (coord layer lives at the head of Data)');
+  vm.runInContext(source.slice(start, end) + '\nglobalThis.Data = Data;', c);
+  const mStart = source.indexOf('const MarketData = {');
+  const mEnd = source.indexOf('const Data = {');
+  vm.runInContext(source.slice(mStart, mEnd) + '\nglobalThis.MarketData = MarketData;', c);
+  return c;
+}
+
+const resp = (status, body, headers) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  headers: { get: (h) => (headers && headers[h]) || null },
+  json: async () => body,
+  text: async () => (typeof body === 'string' ? body : JSON.stringify(body || {})),
+});
+
+test('in-flight dedupe: concurrent identical GETs share ONE network request', async () => {
+  let fetches = 0, release;
+  const gate = new Promise(r => { release = r; });
+  const c = dataCtx(async () => { fetches++; await gate; return resp(200, { token: { exch: 1 } }); });
+  const p1 = c.Data._httpGet('u1', 'https://api.xrpl.to/v1/token/x', { provider: 'xrplto' });
+  const p2 = c.Data._httpGet('u1', 'https://api.xrpl.to/v1/token/x', { provider: 'xrplto' });
+  const p3 = c.Data._httpGet('u2', 'https://api.xrpl.to/v1/token/y', { provider: 'xrplto' });
+  release();
+  const [r1, r2] = await Promise.all([p1, p2, p3]);
+  assert.equal(fetches, 2, 'two distinct URLs → two fetches; the duplicate shared a flight');
+  assert.equal(r1, r2, 'deduped callers receive the same flight result');
+  const t = c.Data.telemetry();
+  assert.equal(t.xrplto.ok, 2, 'telemetry counted both real fetches');
+});
+
+test('shared cooldown: exponential backoff + jitter, Retry-After is a floor', () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  const m1 = D._note429('xrplto', 0);
+  assert.ok(m1 >= 2000 && m1 <= 2500, 'first strike ~2s + jitter, got ' + m1);
+  const m2 = D._note429('xrplto', 0);
+  assert.ok(m2 >= 4000 && m2 <= 5000, 'second strike ~4s + jitter (exponential), got ' + m2);
+  const m3 = D._note429('xrplto', 30000);
+  assert.equal(m3, 30000, 'Retry-After 30s wins over computed backoff');
+  assert.ok(D._cooling('xrplto') >= 29000, 'cooldown is live and shared');
+  assert.equal(D.telemetry().xrplto.r429, 3, '429s counted in telemetry');
+});
+
+test('a 429 on the metadata path raises the cooldown the OHLC path honors — no 700ms retry', async () => {
+  let fetches = 0;
+  const c = dataCtx(async () => { fetches++; return resp(429, 'rate limited', { 'Retry-After': '5' }); });
+  c.Data._xrpltoSlot = async () => {};
+  c.Data._ohlcRaw = {};
+  const out = await c.MarketData._get('https://api.xrpl.to/v1/token/rISSUER_TOK', 2);
+  assert.equal(out, null, 'gives up cleanly instead of hammering');
+  assert.equal(fetches, 1, 'ONE request — the retry saw the shared cooldown and stopped (old code: 3 requests 700ms apart)');
+  const blocked = await c.Data._fetchOHLC('1h', 100);
+  assert.equal(blocked, null);
+  assert.equal(fetches, 1, 'OHLC fetch honored the same cooldown — zero extra requests');
+});
+
+test('tokenDetail: two concurrent consumers share one fetch', async () => {
+  let fetches = 0, release;
+  const gate = new Promise(r => { release = r; });
+  const c = dataCtx(async () => { fetches++; await gate; return resp(200, { token: { exch: 0.5 } }); });
+  const a = c.MarketData.tokenDetail();
+  const b = c.MarketData.tokenDetail();
+  release();
+  const [ra, rb] = await Promise.all([a, b]);
+  assert.equal(fetches, 1, 'concurrent tokenDetail calls deduped to one request');
+  assert.equal(ra.exch, 0.5);
+  assert.equal(rb.exch, 0.5);
+});
+
+test('Gecko pool id uses the verified token-address form and USD-denominated candles', async () => {
+  const urls = [];
+  const row = [1791000000, 1, 1.2, 0.9, 1.1, 5];
+  const c = dataCtx(async (url) => { urls.push(url); return resp(200, { data: { attributes: { ohlcv_list: [row] } } }); });
+  const rows = await c.Data._fetchGecko('1h');
+  assert.ok(rows && rows.length === 1, 'candles returned');
+  assert.ok(urls[0].includes('/pools/rISSUER.TOK_XRP/'), 'pool id is issuer.currency (token address), got: ' + urls[0]);
+  assert.ok(urls[0].includes('currency=usd'), 'candles requested in USD — the documented denomination for pair prices');
+});
