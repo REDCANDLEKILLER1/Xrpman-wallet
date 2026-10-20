@@ -1,0 +1,91 @@
+// PR #55 Ticket 4 — no synthetic demo candles in production.
+// When every chart source fails, production must show persisted REAL candles with a stale
+// label, or an honest no-data state — never 31 flat fabricated bars. Synthetic bars exist
+// only behind the explicit demo flag (?demo=1 / localStorage xrpl_demo=1), clearly labeled.
+// Read-only VM-slice tests — never signs or submits.
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const assert = require('node:assert/strict'), { test } = require('node:test');
+const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'index.html'), 'utf8');
+const flush = () => new Promise(setImmediate);
+const never = () => new Promise(() => {});
+
+function context() {
+  let time = 1791133800000, id = 0;
+  const timers = new Map(), els = {}, storage = {}, logs = [];
+  const el = name => els[name] || (els[name] = { innerHTML: '', textContent: '', disabled: false, dataset: {}, style: {}, clientHeight: 300, clientWidth: 400, classList: { add() {}, remove() {}, toggle() {}, contains: () => true }, querySelector: () => null, querySelectorAll: () => [] });
+  const c = vm.createContext({ now: () => time, Date, console, Map, Set, Promise, Number, Math, JSON,
+    setTimeout: (fn, ms) => { timers.set(++id, { fn, ms }); return id; }, clearTimeout: i => timers.delete(i), setInterval: () => 1, clearInterval() {}, requestAnimationFrame: fn => fn(),
+    $: el, document: { hidden: false, body: el('body'), querySelectorAll: () => [], querySelector: () => null }, window: {},
+    location: { search: '' },
+    TK: () => c.token, curCode: x => x, curCanon: x => x, short: x => x, t: x => x, I18N: { t: x => x }, fmt: String, toast: (...x) => logs.push(x),
+    lsGet: (k, d) => (k in storage ? storage[k] : d), lsSet: (k, v) => { storage[k] = v; }, TF_SEC: { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 },
+    DBG: Object.fromEntries(['info', 'warn', 'error'].map(k => [k, (...x) => logs.push(x)])),
+    XRPL: { shouldDeferBackground: () => true, req: never }, Wallet: { addr: 'wallet-A', walletType: 'local', refresh() {}, signAndSubmit: never }, Xaman: { newCid: () => '' }, LocalAdapter: { signSubmitBatch: never }, LightweightCharts: {}, App: { tab: 'trades' }, Cockpit: { onChartRendered() {} }, Alerts: { check() {} },
+  });
+  c.token = { issuer: 'issuer-A', currency: 'TOK' };
+  c.Data = { _poolFallback: () => null, ohlc: async () => null, spotXRP: never, getPool: never, ammTrades: never, freshenFront: never, accountTrades: never, _ohlcDiag: { tf: '1m', xrplto: 0, otd: 0, gecko: 0 } };
+  vm.runInContext(source.slice(source.indexOf('const Chart = {'), source.indexOf('const Adapters = {')) + '\nglobalThis.Chart=Chart;', c);
+  vm.runInContext(source.slice(source.indexOf('const Adapters = {'), source.indexOf('const Intel = {')) + '\nglobalThis.Adapters=Adapters;', c);
+  const series = { setData: d => { c.drawn = d; }, seriesType: () => 'Candlestick', applyOptions() {}, setMarkers() {}, createPriceLine: () => ({}), removePriceLine() {} };
+  const scale = { applyOptions() {}, setVisibleLogicalRange() {}, fitContent() {} };
+  c.Chart.ensure = () => { c.Chart.inst = { applyOptions() {}, priceScale: () => scale, timeScale: () => scale, removeSeries() {}, addCandlestickSeries: () => series, addLineSeries: () => series, addHistogramSeries: () => series }; };
+  c.Chart._drawOverlays = () => {}; c.Chart._drawFib = () => {}; c.Chart.startLive = () => {};
+  c.Chart._preloadTok = 'issuer-A|TOK';
+  c.storage = storage; c.logs = logs; c.els = els; c.el = el; c.timers = timers;
+  c.fire = ms => { for (const [i, t] of [...timers]) if (t.ms === ms) { timers.delete(i); t.fn(); } };
+  return c;
+}
+const realCandles = (n = 12, sec = 60) => Array.from({ length: n }, (_, i) => ({ time: 1791000000 + i * sec, open: 1 + i * 0.01, high: 1.1 + i * 0.01, low: 0.9 + i * 0.01, close: 1.05 + i * 0.01, volume: 3 }));
+
+test('_cachedCandles: production + pool price + no caches → NO demo fabrication', () => {
+  const c = context();
+  c.Data._poolFallback = () => ({ price: 1 });
+  const out = c.Chart._cachedCandles('1m', c.token);
+  assert.equal(out.data, null, 'no synthetic bars in production');
+  assert.equal(out.src, null);
+});
+
+test('_cachedCandles: persisted real OHLC is served stale-labeled, synthetic rows stripped', () => {
+  const c = context();
+  const rows = realCandles();
+  rows.push({ time: 1791000000 + 12 * 60, open: 1, high: 1, low: 1, close: 1, volume: 0, synthetic: true });
+  c.storage['ohlc_1m_issuer-A_TOK'] = { data: rows, ts: 1791133700000 };
+  const out = c.Chart._cachedCandles('1m', c.token);
+  assert.equal(out.src, 'stale');
+  assert.equal(out.data.length, 12, 'only the real rows survive');
+  assert.ok(out.data.every(r => !r.synthetic));
+  assert.equal(out.ts, 1791133700000, 'persist timestamp carried for the stale label');
+});
+
+test('_cachedCandles: demo flag ON → synthetic bars allowed, labeled demo', () => {
+  const c = context();
+  c.storage['xrpl_demo'] = 1;
+  c.Data._poolFallback = () => ({ price: 2 });
+  const out = c.Chart._cachedCandles('1m', c.token);
+  assert.equal(out.src, 'demo');
+  assert.equal(out.data.length, 31);
+  assert.ok(out.data.every(r => r.synthetic === true), 'every demo row is marked synthetic');
+});
+
+test('all sources down + persisted history → render draws the real candles stale-labeled', async () => {
+  const c = context();
+  c.storage['ohlc_1m_issuer-A_TOK'] = { data: realCandles(), ts: 1791133700000 };
+  c.Chart.tf = '1m';
+  await c.Chart.render();
+  assert.equal(c.Chart._candleSource, 'stale');
+  assert.equal(c.drawn.length, 12, 'real persisted candles drawn, not fabricated bars');
+  assert.match(c.el('lowact').innerHTML, /Stale data — last updated/);
+  assert.match(c.el('lowact').innerHTML, /Chart\.retry\(\)/, 'stale banner carries a retry');
+  assert.equal(c.el('chartNoData').innerHTML, '', 'no-data notice stays empty when data rendered');
+});
+
+test('all sources down + nothing cached → render shows the honest no-data state, zero bars', async () => {
+  const c = context();
+  c.Chart.tf = '1m';
+  await c.Chart.render();
+  assert.equal(c.Chart._candleSource, null);
+  assert.ok(Array.isArray(c.Chart._rows) && c.Chart._rows.length === 0, 'zero bars rendered');
+  assert.match(c.el('chartNoData').innerHTML, /No chart data available/);
+  assert.match(c.el('chartNoData').innerHTML, /xrpl\.to/, 'failed sources are named');
+  assert.match(c.el('chartNoData').innerHTML, /Chart\.retry\(\)/, 'retry button present');
+});

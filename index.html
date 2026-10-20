@@ -1266,6 +1266,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div id="chart">
     <div id="chartLoad" class="chart-load"><div class="spinner"></div><span>Loading chart…</span></div>
     <div id="lowact" class="lowact hidden">⚠ Low activity — limited trade history</div>
+    <div id="chartNoData" class="lowact hidden" style="top:44px"></div>
     <button class="chart-expand" style="right:79px" title="Order book (movable window)" onclick="OrderBookWin.open()">📖</button>
     <button class="chart-expand" style="right:43px" title="Reset zoom / fit" onclick="Chart.resetView()">⤢</button>
     <button id="chartExpand" class="chart-expand" title="Pop out chart (movable window)" onclick="ChartWin.open()">⛶</button>
@@ -5661,10 +5662,43 @@ const Chart = {
     if (out.length !== rows.length) { try { DBG.info('Chart: cleaned ' + (rows.length - out.length) + ' spike bar(s) [anchor ' + anchor.toPrecision(3) + ']'); } catch (e) {} }
     return out;
   },
+  // PR #55 ticket 4: synthetic flat candles are DEMO-ONLY — behind an explicit dev/demo flag
+  // (?demo=1 in the URL, or localStorage xrpl_demo=1) and labeled as such. Production NEVER
+  // fabricates candles: when every source fails it shows the persisted real candles (stale-
+  // labeled) or an honest no-data state instead.
+  _demoMode() { try { return /[?&]demo=1\b/.test(location.search) || lsGet('xrpl_demo', 0) === 1; } catch (e) { return false; } },
+  _persistedCandles(tf, token) {
+    // The aggregator's last REAL series for this exact token+timeframe (persisted by Data.ohlc).
+    // Rows are clones and NEVER synthetic — a demo row must not round-trip into a "real" render.
+    try {
+      const slug = token.issuer + '_' + curCode(token.currency);
+      const local = lsGet('ohlc_' + tf + '_' + slug, null);
+      if (!local || !local.data || !local.data.length) return null;
+      const rows = local.data.filter(c => c && !c.synthetic).map(c => ({ ...c }));
+      if (!rows.length) return null;
+      return { data: rows, src: 'stale', ts: Number(local.ts) || 0 };
+    } catch (e) { return null; }
+  },
+  // Which sources the last aggregator pass actually tried, for the honest no-data message.
+  // (Source names are fixed app-side strings — safe to interpolate.)
+  _failedSources() {
+    const d = Data._ohlcDiag || {};
+    const out = [];
+    if (d.xrplto != null) out.push('xrpl.to');
+    if (d.otd != null) out.push('OnTheDEX');
+    if (d.gecko != null) out.push('GeckoTerminal');
+    out.push('on-ledger history');
+    return out.join(' · ');
+  },
   _cachedCandles(tf, token) {
     const key = tf + '|' + token.issuer + '|' + curCode(token.currency);
     const cached = this._cc && this._cc[key];
-    if (cached && cached.data && cached.data.length) return { data: cached.data.map(c => ({ ...c })), src: cached.src || 'cache', coverage: cached.coverage };
+    if (cached && cached.data && cached.data.length) return { data: cached.data.map(c => ({ ...c })), src: cached.src || 'cache', coverage: cached.coverage, ts: cached.ts };
+    // Persisted real OHLC is consulted BEFORE the synthetic fallback (PR #55 ticket 4 — the old
+    // order checked it only after the 9s deadline had already served demo bars on reload).
+    const persisted = this._persistedCandles(tf, token);
+    if (persisted) return persisted;
+    if (!this._demoMode()) return { data: null, src: null };
     const pool = Data._poolFallback(token.issuer + '|' + curCode(token.currency));
     if (!(pool && pool.price > 0)) return { data: null, src: null };
     const sec = this._tfSec(tf), end = Math.floor(now() / 1000 / sec) * sec;
@@ -5942,7 +5976,9 @@ const Chart = {
     }
     if (!data || !data.length) {
       const fallback = this._cachedCandles(tf, { issuer: tokIss, currency: tokCur });
-      if (fallback.data && (fallback.src !== 'demo' || !opts.ledgerOnly)) return fallback;
+      // Production NEVER returns synthetic demo candles as a silent fallback (PR #55 ticket 4):
+      // demo rows pass only behind the explicit demo flag. Real cached/persisted series pass.
+      if (fallback.data && (fallback.src !== 'demo' || this._demoMode())) return fallback;
     }
     if (!data || !data.length) return { data: null, src: null };
     if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
@@ -6036,7 +6072,7 @@ const Chart = {
     const ckey = tf + '|' + tokIss + '|' + tokCur;
     this._cc = this._cc || {};
     const cc = this._cc[ckey];
-    let data, src, coverage = null;   // coverage is render-LOCAL (owned like tf/token) — never a shared mutable that a later render of another token/tf could inherit
+    let data, src, coverage = null, builtTs = 0;   // coverage is render-LOCAL (owned like tf/token) — never a shared mutable that a later render of another token/tf could inherit
     if (!forceFresh && cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) {
       data = cc.data.map(c => ({ ...c }));            // clone so the live-tick mutation can't corrupt the cache
       src = cc.src || 'cache';
@@ -6052,12 +6088,19 @@ const Chart = {
         if (this.lastLine && this.series) { try { this.series.removePriceLine(this.lastLine); } catch {} } this.lastLine = null;
         this._viewKey = null; this._candleSource = null;
         const note = $('lowact'); if (note) { note.textContent = t('History temporarily unavailable — retrying.'); note.classList.remove('hidden'); }
+        // Honest no-data state (PR #55 ticket 4): name what failed and offer a retry — never fake bars.
+        const nd = $('chartNoData');
+        if (nd) {
+          nd.innerHTML = '⚠ ' + t('No chart data available') + '<br><span style="opacity:.8">' + t('Sources failed') + ': ' + this._failedSources() + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
+          nd.classList.remove('hidden');
+        }
         this.startLive(); this._retrySource(); return;
       }
-      data = built.data; src = built.src; coverage = built.coverage || null;
+      data = built.data; src = built.src; coverage = built.coverage || null; builtTs = built.ts || 0;
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
     this._candleSource = src;
+    { const nd = $('chartNoData'); if (nd) nd.classList.add('hidden'); }   // real data is on screen — clear any no-data notice
     const cov = coverage;
     try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src + (cov ? ' [real=' + cov.real + ' synth=' + cov.synth + ' occupancy=' + (cov.occupancyPct == null ? '?' : cov.occupancyPct + '%') + ']' : '')); } catch (e) {}
     // Flag a thin chart (<6 bars) OR a SPARSE one: a ledger-derived series covering <25% of its span is
@@ -6067,8 +6110,12 @@ const Chart = {
     const low = !data || data.length < 6;
     const la = $('lowact');
     if (la) {
-      la.classList.toggle('hidden', !(low || sparse || src === 'demo'));
-      if (src === 'demo') { la.textContent = t('History temporarily unavailable — showing last known price.'); }
+      la.classList.toggle('hidden', !(low || sparse || src === 'demo' || src === 'stale'));
+      if (src === 'demo') { la.textContent = t('DEMO data — not real market history.'); }   // demo flag only; production never reaches this (PR #55 ticket 4)
+      else if (src === 'stale') {   // persisted REAL candles shown because live sources failed — label them, with their age
+        la.innerHTML = '⚠ ' + t('Stale data — last updated') + ' ' + (builtTs ? new Date(builtTs).toLocaleTimeString() : '—') +
+          '<br><span style="opacity:.8">' + t('live sources unavailable — showing saved history') + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
+      }
       else if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
         const d = Data._ohlcDiag || {};
         la.innerHTML = '⚠ Limited history · ' + tf +
@@ -6204,6 +6251,17 @@ const Chart = {
       if (this._preloadTok !== tok) { this._preloadTok = tok; setTimeout(() => { try { this.preload(); } catch (e) {} }, 700); }
     }
     if (src !== 'live') this._retrySource();
+  },
+  // Manual retry from the no-data / stale banners (PR #55 ticket 4): drop this selection's warm
+  // cache so the retry actually re-fetches, force a fresh build, and re-render.
+  retry() {
+    try {
+      const key = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+      if (this._cc) delete this._cc[key];
+      const nd = $('chartNoData'); if (nd) nd.classList.add('hidden');
+      this._forceFresh = true;
+      Promise.resolve(this.render()).catch(() => {});
+    } catch (e) {}
   },
   _retrySource() {
     if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending) {
