@@ -5304,26 +5304,43 @@ const App = {
       { name: 'CoinGecko', url: 'https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', read: j => j && j.ripple && j.ripple.usd }
     ];
     const failed = [];
-    // Fire all sources in PARALLEL and take the first valid answer in source-priority order
-    // (Binance.US → xrpl.to → CoinGecko). The old sequential loop waited out a full 7s timeout
-    // per dead source (up to 21s) before trying the next; now the worst case is one 7s window.
-    const results = await Promise.all(sources.map(async (src) => {
-      try {
-        const r = await fetch(src.url, { cache: 'no-store', signal: timeout() });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const j = await r.json();
-        const p = Number(src.read(j));
-        if (!(p > 0)) throw new Error('invalid price');
-        return p;
-      } catch (e) {
-        failed.push(src.name + ': ' + ((e && e.message) || 'failed'));
-        return null;
-      }
-    }));
-    const win = results.findIndex(p => p > 0);
-    if (win >= 0) {
-      paint(results[win], sources[win].name, Date.now(), true);
-      return results[win];
+    // Fire all sources in PARALLEL with priority-preserving EARLY RETURN (PR #55 ticket 2): a
+    // valid higher-priority source returns immediately, without waiting for hung backups; a valid
+    // fallback is taken as soon as every higher-priority source has failed or timed out. Publish
+    // once — late results are ignored. Deliberately NOT Promise.all (waits for everyone),
+    // allSettled (same), race (can take a fast failure), or Promise.any (fastest-valid changes
+    // the preferred-source policy to a speed contest).
+    const price = await new Promise((resolve) => {
+      const state = sources.map(() => 'pending');   // 'pending' | 'failed' | price number
+      let done = false;
+      const settle = () => {
+        if (done) return;
+        for (let i = 0; i < sources.length; i++) {
+          if (typeof state[i] === 'number') { done = true; resolve({ p: state[i], name: sources[i].name }); return; }
+          if (state[i] === 'pending') return;   // a higher-priority source is still in flight — keep waiting
+        }
+        done = true; resolve(null);   // every source failed
+      };
+      sources.forEach((src, i) => {
+        (async () => {
+          try {
+            const r = await fetch(src.url, { cache: 'no-store', signal: timeout() });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const j = await r.json();
+            const p = Number(src.read(j));
+            if (!(p > 0)) throw new Error('invalid price');
+            state[i] = p;
+          } catch (e) {
+            failed.push(src.name + ': ' + ((e && e.message) || 'failed'));
+            state[i] = 'failed';
+          }
+          settle();
+        })();
+      });
+    });
+    if (price) {
+      paint(price.p, price.name, Date.now(), true);
+      return price.p;
     }
     DBG.warn('XRP/USD live fetch failed — ' + failed.join(' | ') + (Chart._xrpUsd > 0 ? ' · keeping recent last-good' : ''));
     return Chart._xrpUsd || null;
