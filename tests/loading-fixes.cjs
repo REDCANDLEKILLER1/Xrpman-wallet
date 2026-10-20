@@ -60,6 +60,7 @@ test('scan persists cost basis per wallet', async () => {
   };
   c.Portfolio._positions = [{ issuer: 'rISS', code: 'X', currency: 'X', ticker: '$X', balance: 100, price: 0.2 }];
   c.Portfolio._txRaw = [buy];
+  c.Portfolio._txAddr = 'rADDR'; c.Portfolio._scanGen = c.Wallet._balanceGen;   // committed-history stamps (PR #55 ticket 1 ownership invariant)
   c.Portfolio._exhausted = true;
   c.Portfolio._applyCostBasis('rADDR');
   const saved = c.store['pfCb_rADDR'];

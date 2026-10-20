@@ -15423,7 +15423,16 @@ const Alerts = {
 const Portfolio = {
   _busy: false,
   fmtXRP(v) { return (v >= 1000 ? fmt(v, 2) : fmt(v, 4)) + ' XRP'; },
-  reset() { this._lines = null; const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
+  reset() {
+    this._lines = null;
+    // Wallet isolation (PR #55 ticket 1): positions, history and their ownership stamps belong to
+    // ONE wallet. Clear them all on switch — leaving _positions behind let the next wallet inherit
+    // the old wallet's cost basis, P&L and held-since for any shared token (issuer+code match only).
+    this._positions = null; this._positionsOwner = null; this._positionsGen = -1;
+    this._txRaw = null; this._txAddr = null; this._exhausted = false;
+    this._total = 0; this._lpVal = 0; this._totalPnl = null; this._totalCost = 0;
+    const el = $('portfolioTotal'); if (el) el.textContent = '—';
+  },
   // Run async work with a small concurrency cap (instead of one big Promise.all burst) so valuing a wallet
   // with many tokens doesn't hammer the price API all at once and trip its rate limit (429).
   async _mapLimit(arr, limit, fn) {
@@ -15511,6 +15520,7 @@ const Portfolio = {
 
   // ══════════════════ FULL PORTFOLIO SCREEN — holdings · cost basis · PnL · activity · history ══════════════════
   _txRaw: null, _txAddr: null, _txFilter: 'all', _scanning: false, _exhausted: false, _positions: null,
+  _positionsOwner: null, _positionsGen: -1, _scanGen: -1,
   _lines: null, _total: 0, _lpVal: 0, _totalPnl: null, _totalCost: 0,
   _esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
   _rippleMs(d) { return d == null ? 0 : (d + 946684800) * 1000; },
@@ -15540,7 +15550,8 @@ const Portfolio = {
       if (!lines) { try { lines = (await Data.account(addr)).lines || []; } catch { lines = []; } this._lines = lines; }
       await this._snapshot(addr, lines);
       if (this.tracked().length) this._refreshTracked(); else this._applyGrandTotal();
-      if (force || this._txAddr !== addr || !this._txRaw) { this._txAddr = addr; this._scan(addr); }
+      const gen = Wallet._balanceGen;
+      if (force || this._txAddr !== addr || this._scanGen !== gen || !this._txRaw) { this._txAddr = addr; this._scan(addr, gen); }
       else { this._renderHeat(); this._renderTxList(); }
     })();
   },
@@ -15946,6 +15957,10 @@ const Portfolio = {
 
   // value every held token in XRP (cached, 4-at-a-time) → position rows + header + allocation bar
   async _snapshot(addr, lines) {
+    // Wallet isolation (PR #55 ticket 1): capture owner + generation up front and re-check before
+    // publishing. A snapshot started for wallet A must never land in wallet B's state, and cost
+    // basis may only carry over from positions this same wallet+generation already owns.
+    const gen = Wallet._balanceGen;
     const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
     const valued = await this._mapLimit(held, 4, async l => {
       let price = null; try { price = await this._priceXRP(l.currency, l.account); } catch {}
@@ -15957,8 +15972,9 @@ const Portfolio = {
     // LP positions were valued SEQUENTIALLY (one amm_info round-trip per LP line). Value them with
     // the same bounded fan-out used for token prices — same calls, same results, ~N/3 the wait.
     for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) lpVal += v || 0;
+    if (Wallet.addr !== addr || Wallet._balanceGen !== gen) return;   // switched mid-valuation → drop it
     valued.sort((a, b) => (b.value || 0) - (a.value || 0) || b.balance - a.balance);
-    if (this._positions) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot
+    if (this._positions && this._positionsOwner === addr && this._positionsGen === gen) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot — same wallet/generation ONLY
     // Cold start: no in-memory positions yet — hydrate the last persisted cost basis so avg-buy /
     // P&L / held-since paint with the snapshot instead of waiting ~60s for the history scan.
     // Only fills positions the scan hasn't reached yet; the background _scan overwrites with fresh.
@@ -15973,7 +15989,7 @@ const Portfolio = {
         }
       } catch {}
     }
-    this._positions = valued; this._lpVal = lpVal;
+    this._positions = valued; this._positionsOwner = addr; this._positionsGen = gen; this._lpVal = lpVal;
     this._total = (Number(Wallet._xrpBal) || 0) + valued.reduce((s, p) => s + (p.value || 0), 0) + lpVal;
     this._recomputeTotals(); this._renderHeader(); this._renderPositions(); this._applyGrandTotal();
   },
@@ -16036,13 +16052,17 @@ const Portfolio = {
   },
 
   // page the wallet's OWN account_tx (newest→oldest, capped) → cost basis + activity heatmap + history list
-  async _scan(addr) {
+  async _scan(addr, gen) {
     // A scan already running is not a reason to drop this one: switch wallets mid-scan and the
     // in-flight scan abandons itself below, leaving _txAddr on the NEW wallet and _txRaw holding the
     // OLD wallet's history — which the render guard then reads as "already scanned". Queue instead.
-    if (this._scanning) { this._want = addr; return; }
+    // gen pins the scan to the Wallet._balanceGen that requested it: a result may only publish into
+    // state still owned by that same wallet+generation (PR #55 ticket 1).
+    if (gen == null) gen = Wallet._balanceGen;
+    if (this._scanning) { this._want = addr; this._wantGen = gen; return; }
     this._scanning = true;
-    const note = $('pfScanNote'); if (note) { note.style.display = ''; note.textContent = t('Scanning your history…'); }
+    const stale = () => addr !== Wallet.addr || Wallet._balanceGen !== gen || this._scanGen === gen;
+    const note = $('pfScanNote'); if (note && !stale()) { note.style.display = ''; note.textContent = t('Scanning your history…'); }
     try {
       const all = []; let marker = null, pages = 0, failed = false; const MAXP = 12;   // ~2400 txns; deeper wallets flag "beyond scan"
       do {
@@ -16051,26 +16071,33 @@ const Portfolio = {
         let r; try { r = await XRPL.req(req); } catch (e) { failed = true; break; }
         const txs = (r && r.result && r.result.transactions) || [];
         all.push(...txs); marker = (r && r.result && r.result.marker) || null; pages++;
-        if (addr !== Wallet.addr) { this._txAddr = null; return; }   // switched mid-scan → abandon, and forget
+        if (stale()) { if (this._txAddr === addr) this._txAddr = null; return; }   // switched mid-scan → abandon, and forget
                                                                      // the addr so the next render re-scans
-        if (note) note.textContent = t('Scanning your history…') + ' ' + all.length;
+        if (note && !stale()) note.textContent = t('Scanning your history…') + ' ' + all.length;
       } while (marker && pages < MAXP);
       // The first page failing leaves all=[] and marker=null, which _exhausted would read as "we have
       // your entire history and it is empty" — blank cost basis, "No transactions found.", and the
       // scan note hidden so nothing even hints at the failure. Don't record that as a result.
       if (failed && !all.length) {
-        this._txAddr = null;                       // so the next render retries rather than trusting this
-        if (note) { note.style.display = ''; note.textContent = t(POOL_OFFLINE); }
+        if (this._txAddr === addr) this._txAddr = null;   // so the next render retries rather than trusting this
+        if (note && !stale()) { note.style.display = ''; note.textContent = t(POOL_OFFLINE); }
         return;
       }
-      this._txRaw = all; this._exhausted = !marker && !failed;
+      // Completion AND failure paths are identity-checked: a scan that went stale at any point —
+      // including a history page that failed after the switch — must never publish partial history,
+      // display an error, or persist cost basis into the new wallet's state.
+      if (stale()) { if (this._txAddr === addr) this._txAddr = null; return; }
+      this._txRaw = all; this._txAddr = addr; this._scanGen = gen; this._exhausted = !marker && !failed;
       this._applyCostBasis(addr); this._renderHeat(); this._renderTxList();
-      if (note) { if (this._exhausted) note.style.display = 'none'; else note.textContent = t('Cost basis from your last ') + all.length + t(' transactions — older history isn\'t counted yet.'); }
-    } catch (e) { DBG.warn('Portfolio scan failed: ' + (e && e.message)); if (note) note.style.display = 'none'; }
+      if (note && !stale()) { if (this._exhausted) note.style.display = 'none'; else note.textContent = t('Cost basis from your last ') + all.length + t(' transactions — older history isn\'t counted yet.'); }
+    } catch (e) { DBG.warn('Portfolio scan failed: ' + (e && e.message)); if (!stale() && note) note.style.display = 'none'; }
     finally {
       this._scanning = false;
-      const want = this._want; this._want = null;
-      if (want && want !== addr && want === Wallet.addr) this._scan(want);   // the queued switch
+      const want = this._want, wantGen = this._wantGen; this._want = null; this._wantGen = null;
+      // Hand the lock to the newest queued request even when it's the SAME wallet at a NEWER
+      // generation (A→B→A): the switch back bumped the gen, so the queued scan is the only scan
+      // that can still publish for the wallet on screen.
+      if (want && want === Wallet.addr && (want !== addr || wantGen !== gen)) this._scan(want, wantGen);
     }
   },
 
@@ -16105,6 +16132,11 @@ const Portfolio = {
   },
   // AVERAGE-COST basis per held token, applied oldest→newest, merged onto each position.
   _applyCostBasis(addr) {
+    // Defense in depth (PR #55 ticket 1): never apply or persist one wallet's history into
+    // another wallet's state. The only caller is _scan, synchronously after it commits
+    // _txRaw/_txAddr/_scanGen — so requiring those stamps to still match the wallet on screen
+    // (address AND generation) proves the history being applied is the current wallet's own.
+    if (addr !== Wallet.addr || this._txAddr !== addr || this._scanGen !== Wallet._balanceGen) return;
     const raw = this._txRaw || [];
     for (const p of (this._positions || [])) {
       const trades = this._walletTrades(raw, addr, p.code, p.issuer).sort((a, b) => a.ts - b.ts);
