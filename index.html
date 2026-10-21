@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.143-gate-recovery';
+const APP_VERSION = 'v2.6.144-tx-persistence';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4749,6 +4749,29 @@ const Data = {
   async accountTrades(addr, limit = 80) {
     const r = await XRPL.req({ command: 'account_tx', account: addr, limit, ledger_index_min: -1, ledger_index_max: -1 });
     return this.parseTxList(r.result.transactions || [], { acct: addr });   // match the XRP leg to the scanned account, not the largest unrelated delta
+  },
+  _issTradesMemo: {},
+  // ONE issuer account_tx (limit 80) shared by the Orders pane's All Trades and Traders tabs
+  // (Orders/Tx follow-up, DOT ticket 3): concurrent callers share the single flight, and a
+  // completed result is reused for 60s. Failures are never memoized — the next caller
+  // retries. The parse is pinned to the currency requested, not whatever token is live when
+  // the response lands.
+  issuerTrades(iss, code) {
+    const key = iss + '|' + (code || '');
+    const memo = this._issTradesMemo[key];
+    if (memo && (!memo.ts || Date.now() - memo.ts < 60000)) { memo.shared = true; return memo.promise; }
+    const rec = { ts: 0, shared: false, promise: null };
+    rec.promise = (async () => {
+      const r = await XRPL.req({ command: 'account_tx', account: iss, limit: 80, ledger_index_min: -1, ledger_index_max: -1 });
+      const trades = this.parseTxList(r.result.transactions || [], code ? { code } : {});
+      rec.ts = Date.now();
+      return { trades, shared: rec.shared };
+    })();
+    rec.promise.catch(() => { if (this._issTradesMemo[key] === rec) delete this._issTradesMemo[key]; });
+    this._issTradesMemo[key] = rec;
+    const keys = Object.keys(this._issTradesMemo);
+    if (keys.length > 8) delete this._issTradesMemo[keys[0]];
+    return rec.promise;
   },
   // ── FUTURE (design note, NOT yet implemented — separate phase) ─────────────────────────────────────────
   // Parallel-history via TWO INDEPENDENT xrpl.Client instances (never the shared singleton), each paginating
@@ -8054,6 +8077,7 @@ const Xaman = {
         else if (ok === false) toast(I18N.t('⚠ {x} did not succeed on-ledger').replace('{x}', () => label), 'err', 6000);
         else toast(label + ' submitted — confirming…', 'work', 5000);
         try { Wallet.refresh(); } catch (e) {}
+        try { Tx.invalidate(); } catch (e) {}   // a validated trade just landed — the Orders pane's saved tabs must not serve pre-trade data
         if (isTrade) this._showMyTrades();
         // ledger + indexer can lag a few seconds — refresh once more so the new trade shows
         setTimeout(() => { try { Wallet.refresh(); if (isTrade) this._showMyTrades(); else if (typeof App !== 'undefined' && App.tab === 'tx') Tx.render(); } catch (e) {} }, 4500);
@@ -14547,43 +14571,115 @@ const Tx = {
       <div class="amt"><div>${fmt(t.amountTok, 2)}</div><div class="age">${fmt(t.amountXRP, 4)} XRP</div></div>
     </div>`;
   },
+  // ── Orders/Tx persistence (follow-up PR, DOT ticket): in-memory stale-while-revalidate
+  // cache per sub-tab. Switching tabs used to wipe the list to a spinner and re-fetch from
+  // zero every time; now a loaded tab paints instantly from its cache and refreshes in the
+  // background once stale (60s) — and a failed refresh keeps the saved rows on screen.
+  // Late results always land in their own cache entry; only the live selection paints.
+  _cache: new Map(),
+  _gen: 0,
+  _selKey: '',
+  invalidate() { this._cache.clear(); },
+  _key(sub) {
+    const t = TK();
+    let k = 'xrpl|' + t.issuer + '|' + curCode(t.currency) + '|' + sub;
+    if (sub === 'my' || sub === 'limit') k += '|' + (Wallet.addr || '');
+    return k;
+  },
+  _cacheSet(key, entry) {
+    this._cache.set(key, entry);
+    if (this._cache.size > 24) { const first = this._cache.keys().next().value; if (first !== key) this._cache.delete(first); }
+  },
+  _current(gen, key) { return gen === this._gen && key === this._selKey && (typeof App === 'undefined' || App.tab === 'tx'); },
+  _failClass(e) { const m = (e && e.message) || ''; return /timeout|timed out/i.test(m) ? 'timeout' : (/rate|too much load|overload|slow down/i.test(m) ? 'overload' : 'error'); },
+  _paintCached(sub, entry, el) {
+    const note = entry.staleError ? '<p class="note">⚠ Couldn\'t refresh — showing saved results.</p>' : '';
+    if (sub === 'limit') {
+      el.innerHTML = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ ' + t('Place / ladder limit orders') + '</button>' + note + '<div class="lim-open"><div class="lim-oo-host">' + (entry.data.html || '') + '</div></div>';
+      return;
+    }
+    const d = entry.data || {};
+    if (sub === 'my' || sub === 'all') {
+      const trades = (d.trades || []).filter(x => this._mf(x.maker));
+      el.innerHTML = note + (trades.length ? trades.map(x => this.rowHtml(x)).join('') : (sub === 'my' ? '<p class="note">No trades found.</p>' : '<p class="note">⚠ Low activity — limited on-ledger trade history.</p>'));
+    } else if (sub === 'traders') {
+      const agg = {}; (d.trades || []).forEach(x => { agg[x.maker] = (agg[x.maker] || 0) + x.amountXRP; });
+      const list = Object.entries(agg).filter(([a]) => this._mf(a)).sort((a, b) => b[1] - a[1]);
+      el.innerHTML = note + (list.length ? list.slice(0, 50).map(([a, v], i) =>
+        `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${a}')">${short(a)} 🕵️</div><div class="amt">${fmt(v, 2)} XRP</div></div>`
+      ).join('') : '<p class="note">No traders found.</p>');
+    } else if (sub === 'holders') {
+      const holders = (d.holders || []).filter(h => this._mf(h.addr));
+      el.innerHTML = note + (holders.length ? holders.slice(0, 100).map((h, i) =>
+        `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${h.addr}')">${short(h.addr)} 🕵️</div><div class="amt">${fmt(h.bal, 2)}</div></div>`
+      ).join('') : '<p class="note">No holders found.</p>');
+    }
+  },
+  async _load(sub) {
+    if (sub === 'all' || sub === 'traders') {
+      const out = await Data.issuerTrades(TK().issuer, curCode(TK().currency));
+      return { data: { trades: out.trades }, rows: out.trades.length, shared: !!out.shared };
+    }
+    if (sub === 'my') { const trades = await Data.accountTrades(Wallet.addr); return { data: { trades }, rows: trades.length, shared: false }; }
+    if (sub === 'holders') {
+      const r = await XRPL.req({ command: 'account_lines', account: TK().issuer, limit: 200 });
+      const code = curCode(TK().currency);
+      const holders = (r.result.lines || []).filter(l => l.currency === code && Number(l.balance) !== 0)
+        .map(l => ({ addr: l.account, bal: Math.abs(Number(l.balance)) })).sort((a, b) => b.bal - a.bal);
+      return { data: { holders }, rows: holders.length, shared: false };
+    }
+    throw new Error('no loader for ' + sub);
+  },
   async render() {
-    const el = $('txList'); el.innerHTML = '<div class="spinner"></div>';
+    const el = $('txList'); if (!el) return;
+    const sub = this.sub, key = this._key(sub), gen = ++this._gen; this._selKey = key;
+    if ((sub === 'my' || sub === 'limit') && !Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your ' + (sub === 'my' ? 'trades' : 'limit orders') + '.</p>'; return; }
+    const entry = this._cache.get(key);
+    const age = entry ? Date.now() - entry.ts : Infinity;
+    const fresh = !!entry && age < 60000 && sub !== 'limit';   // limit orders are actionable state — paint the cache, but always revalidate behind it
+    if (entry) {
+      this._paintCached(sub, entry, el);
+      DBG.info('Tx ' + sub + ': cache paint · ' + entry.rows + ' rows · age ' + Math.round(age / 1000) + 's' + (fresh ? '' : ' · refreshing'));
+      if (fresh) return;
+    } else el.innerHTML = '<div class="spinner"></div>';
+    const t0 = Date.now();
+    if (sub === 'limit') { await this._loadLimit(el, key, gen, entry, t0); return; }
     try {
-      if (this.sub === 'my') {
-        if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your trades.</p>'; return; }
-        const trades = (await Data.accountTrades(Wallet.addr)).filter(t => this._mf(t.maker));
-        el.innerHTML = trades.length ? trades.map(t => this.rowHtml(t)).join('') : '<p class="note">No trades found.</p>';
-      } else if (this.sub === 'all') {
-
-        const r = await XRPL.req({ command: 'account_tx', account: TK().issuer, limit: 60, ledger_index_min: -1, ledger_index_max: -1 });
-        const trades = Data.parseTxList(r.result.transactions || []).filter(t => this._mf(t.maker));
-        el.innerHTML = trades.length ? trades.map(t => this.rowHtml(t)).join('') : '<p class="note">⚠ Low activity — limited on-ledger trade history.</p>';
-      } else if (this.sub === 'holders') {
-        const r = await XRPL.req({ command: 'account_lines', account: TK().issuer, limit: 200 });
-        const code = curCode(TK().currency);
-        const holders = (r.result.lines || []).filter(l => l.currency === code && Number(l.balance) !== 0 && this._mf(l.account))
-          .map(l => ({ addr: l.account, bal: Math.abs(Number(l.balance)) })).sort((a, b) => b.bal - a.bal);
-        el.innerHTML = holders.length ? holders.slice(0, 100).map((h, i) =>
-          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${h.addr}')">${short(h.addr)} 🕵️</div><div class="amt">${fmt(h.bal, 2)}</div></div>`
-        ).join('') : '<p class="note">No holders found.</p>';
-      } else if (this.sub === 'traders') {
-        const r = await XRPL.req({ command: 'account_tx', account: TK().issuer, limit: 80, ledger_index_min: -1, ledger_index_max: -1 });
-        const trades = Data.parseTxList(r.result.transactions || []);
-        const agg = {}; trades.forEach(t => { agg[t.maker] = (agg[t.maker] || 0) + t.amountXRP; });
-        const list = Object.entries(agg).filter(([a]) => this._mf(a)).sort((a, b) => b[1] - a[1]);
-        el.innerHTML = list.length ? list.slice(0, 50).map(([a, v], i) =>
-          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${a}')">${short(a)} 🕵️</div><div class="amt">${fmt(v, 2)} XRP</div></div>`
-        ).join('') : '<p class="note">No traders found.</p>';
-      } else if (this.sub === 'limit') {
-        if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your limit orders.</p>'; return; }
-        // Reuse LimitUI's rich open-orders UI (per-token dropdowns · tap-for-card · ☐ multi-select cancel queue)
-        // — same component as the chart-tab popup, rendered into this tab's own container.
-        const newBtn = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ ' + t('Place / ladder limit orders') + '</button>';
-        el.innerHTML = newBtn + '<div class="lim-open"><div class="lim-oo-host"><p class="note">Loading…</p></div></div>';
-        try { LimitUI.loadOpen(el.querySelector('.lim-oo-host')); } catch (e) { el.querySelector('.lim-oo-host').innerHTML = '<p class="note">Could not load orders.</p>'; }
+      const out = await this._load(sub);
+      const ent = { data: out.data, rows: out.rows, ts: Date.now(), staleError: false };
+      this._cacheSet(key, ent);
+      DBG.info('Tx ' + sub + ': ' + (out.shared ? 'shared-flight' : (entry ? 'network refresh' : 'network')) + ' · ' + out.rows + ' rows · ' + (Date.now() - t0) + 'ms');
+      if (this._current(gen, key)) this._paintCached(sub, ent, el);
+      else DBG.info('Tx ' + sub + ': late result cached, not painted (selection moved)');
+    } catch (e) {
+      const cls = this._failClass(e);
+      if (entry) {
+        entry.staleError = true;
+        DBG.warn('Tx ' + sub + ': refresh failed (' + cls + ') — kept ' + entry.rows + ' saved rows');
+        if (this._current(gen, key)) this._paintCached(sub, entry, el);
+      } else {
+        DBG.warn('Tx ' + sub + ': load failed (' + cls + '): ' + (e && e.message));
+        if (this._current(gen, key)) el.innerHTML = '<p class="note">Could not load: ' + e.message + '</p>';
       }
-    } catch (e) { el.innerHTML = '<p class="note">Could not load: ' + e.message + '</p>'; }
+    }
+  },
+  // Limit Orders ride on LimitUI.loadOpen, which fetches AND paints into the host (and
+  // swallows its own errors into the host's HTML). The cache stores the host's HTML once a
+  // load completes cleanly; revisits paint it instantly while a fresh loadOpen revalidates.
+  async _loadLimit(el, key, gen, entry, t0) {
+    if (!entry) el.innerHTML = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ ' + t('Place / ladder limit orders') + '</button><div class="lim-open"><div class="lim-oo-host"><p class="note">Loading…</p></div></div>';
+    const host = el.querySelector('.lim-oo-host');
+    await LimitUI.loadOpen(host);
+    const html = host ? host.innerHTML : '';
+    if (/Could not load/.test(html)) {
+      if (entry) { entry.staleError = true; DBG.warn('Tx limit: refresh failed — kept saved orders'); if (this._current(gen, key)) this._paintCached('limit', entry, el); }
+      else DBG.warn('Tx limit: load failed');
+      return;
+    }
+    const ent = { data: { html }, rows: (typeof LimitUI !== 'undefined' && LimitUI._openTotal) || 0, ts: Date.now(), staleError: false };
+    this._cacheSet(key, ent);
+    DBG.info('Tx limit: network · ' + ent.rows + ' orders · ' + (Date.now() - t0) + 'ms');
+    if (!this._current(gen, key)) DBG.info('Tx limit: refreshed in background (selection moved)');
   }
 };
 
