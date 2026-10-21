@@ -16253,12 +16253,22 @@ const Portfolio = {
       do {
         const req = { command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false };
         if (marker) req.marker = marker;
-        let r; try { r = await XRPL.req(req); } catch (e) { failed = true; break; }
+        // Focused loading (round 2, Michael's directive): when the portfolio IS the screen on
+        // display, its history scan takes the governor's foreground lane — it no longer queues
+        // behind every background scan, and it keeps moving through node backpressure. Off-screen
+        // it stays a background citizen.
+        let r; try { r = await XRPL.req(req, { foreground: typeof App !== 'undefined' && App.tab === 'portfolio' }); } catch (e) { failed = true; break; }
         const txs = (r && r.result && r.result.transactions) || [];
         all.push(...txs); marker = (r && r.result && r.result.marker) || null; pages++;
         if (stale()) { if (this._txAddr === addr) this._txAddr = null; return; }   // switched mid-scan → abandon, and forget
                                                                      // the addr so the next render re-scans
         if (note && !stale()) note.textContent = t('Scanning your history…') + ' ' + all.length;
+        // PROGRESSIVE PUBLISH (round 2): paint each page as it lands — history list, heatmap and
+        // cost basis (flagged partial until the scan completes) — instead of holding everything
+        // until the last of ~12 governed pages. On a cold start the user sees their history after
+        // the FIRST page. _scanGen is stamped only at completion (below), so the ticket-1 staleness
+        // guard keeps its meaning; the partial apply passes this scan's gen explicitly.
+        if (!stale()) { this._txRaw = all.slice(); this._txAddr = addr; this._exhausted = false; this._applyCostBasis(addr, gen); this._renderHeat(); this._renderTxList(); }
       } while (marker && pages < MAXP);
       // The first page failing leaves all=[] and marker=null, which _exhausted would read as "we have
       // your entire history and it is empty" — blank cost basis, "No transactions found.", and the
@@ -16316,12 +16326,15 @@ const Portfolio = {
     return out;
   },
   // AVERAGE-COST basis per held token, applied oldest→newest, merged onto each position.
-  _applyCostBasis(addr) {
+  _applyCostBasis(addr, scanGen) {
     // Defense in depth (PR #55 ticket 1): never apply or persist one wallet's history into
-    // another wallet's state. The only caller is _scan, synchronously after it commits
-    // _txRaw/_txAddr/_scanGen — so requiring those stamps to still match the wallet on screen
-    // (address AND generation) proves the history being applied is the current wallet's own.
-    if (addr !== Wallet.addr || this._txAddr !== addr || this._scanGen !== Wallet._balanceGen) return;
+    // another wallet's state. The completion caller runs synchronously after _scan stamps
+    // _txRaw/_txAddr/_scanGen, so the stamp check proves the history is the current wallet's own.
+    // The progressive mid-scan publisher passes its own gen instead (verified non-stale by the
+    // caller immediately before): the stamp is only written when the scan completes, but the
+    // history being applied is still provably this wallet+generation's — same invariant.
+    if (addr !== Wallet.addr || this._txAddr !== addr) return;
+    if (this._scanGen !== Wallet._balanceGen && scanGen !== Wallet._balanceGen) return;
     const raw = this._txRaw || [];
     for (const p of (this._positions || [])) {
       const trades = this._walletTrades(raw, addr, p.code, p.issuer).sort((a, b) => a.ts - b.ts);

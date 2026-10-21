@@ -132,7 +132,7 @@ test('scan publishes history + persists cost basis for the current wallet', asyn
   assert.ok(saved && saved.positions[0].cb.avg > 0.09, 'cost basis persisted under pfCb_rA');
 });
 
-test('failed history page AFTER the switch publishes nothing and does not clobber B', async () => {
+test('failed history page AFTER the switch publishes nothing new and does not clobber B', async () => {
   const c = portfolioCtx();
   const P = c.Portfolio;
   P._positions = [{ issuer: 'rISS', code: 'X', currency: 'X', ticker: '$X', balance: 100, price: 0.2 }];
@@ -144,15 +144,39 @@ test('failed history page AFTER the switch publishes nothing and does not clobbe
     return new Promise((_, rej) => { rejectPage2 = rej; });
   } };
   const run = P._scan('rA', 0);
-  await flush(); await flush();   // page 1 consumed, page 2 in flight
+  await flush(); await flush();   // page 1 consumed (progressively published while A was current), page 2 in flight
   // switch to B mid-scan; B's render marks its own scan intent
   c.Wallet.addr = 'rB'; c.Wallet._balanceGen = 1; P.reset(); P._txAddr = 'rB';
   rejectPage2(new Error('net down'));   // A's second page fails AFTER the switch
   await run;
-  assert.equal(P._txRaw, null, 'partial A history never published');
+  assert.equal(P._txRaw, null, 'partial A history never (re)published into B');
   assert.equal(P._txAddr, 'rB', "B's scan marker not clobbered by A's failure path");
-  assert.equal(c.store['pfCb_rA'], undefined, 'no wrong-wallet cache write');
+  assert.equal(c.store['pfCb_rB'], undefined, "no cache write under B from A's scan");
   assert.notEqual(c.el('pfScanNote').textContent, 'POOL OFFLINE', "A's error not displayed in B's UI");
+});
+
+test('progressive publish: page 1 paints history + cost basis before the scan finishes (round 2)', async () => {
+  const c = portfolioCtx();
+  const P = c.Portfolio;
+  P._positions = [{ issuer: 'rISS', code: 'X', currency: 'X', ticker: '$X', balance: 100, price: 0.2 }];
+  const seenOpts = [];
+  let calls = 0, resolvePage2;
+  c.XRPL = { req: (r, o) => {
+    seenOpts.push(o); calls++;
+    if (calls === 1) return Promise.resolve({ result: { transactions: [buyTxFor('rA')], marker: 'm1' } });
+    return new Promise(res => { resolvePage2 = res; });
+  } };
+  const run = P._scan('rA', 0);
+  await flush(); await flush();   // page 1 in, page 2 still in flight
+  assert.equal(P._txRaw.length, 1, 'history visible after the FIRST page, not the last');
+  assert.equal(P._txAddr, 'rA');
+  assert.equal(P._exhausted, false, 'partial publish is flagged incomplete');
+  assert.ok(c.store['pfCb_rA'], "A's own cost-basis cache written from page 1");
+  assert.equal(seenOpts[0].foreground, true, 'portfolio on screen → foreground lane');
+  resolvePage2({ result: { transactions: [], marker: null } });
+  await run;
+  assert.equal(P._exhausted, true, 'completion still lands and marks the scan exhausted');
+  assert.equal(P._scanGen, 0, 'generation stamped at completion');
 });
 
 test('A→B→A: the newest requested scan still runs and publishes', async () => {
