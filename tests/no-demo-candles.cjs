@@ -214,3 +214,18 @@ test('_bankIncomplete: only CURRENT proof (verified >= 3, round 7) counts as pro
   c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'interrupted', marker: null, verified: 2 };
   assert.equal(c.Chart._bankIncomplete(), true, 'interrupted is incomplete regardless of proof fields');
 });
+
+test('bank identity at the chart layer: _bankIncomplete convicts missing/wrong bankCur when the resolved pool is in view (round 11)', () => {
+  const c = context();
+  const full = { data: [], ts: 1791133800000, state: 'complete', marker: null, verified: 3, covCreate: true, covCreateHash: 'birthhash', covCreateLedger: 93617825, covOldestTx: 500, covCreateValidated: true };
+  c.Data.pool = { account: 'rPOOLACC', _tkey: 'issuer-A|TOK', raw: { amount: '500000000', amount2: { currency: 'XMEME', issuer: 'issuer-A', value: '9' } } };   // the resolved pool, asset 'XMEME'
+  c.storage['ammhist_rPOOLACC'] = { ...full, bankCur: 'XMEME' };
+  assert.equal(c.Chart._bankIncomplete(), false, 'matching identity + full proof → complete, the drive stands down');
+  c.storage['ammhist_rPOOLACC'] = { ...full, bankCur: 'OTHER' };
+  assert.equal(c.Chart._bankIncomplete(), true, 'wrong bankCur → incomplete: the scheduler will invoke the scan repair');
+  c.storage['ammhist_rPOOLACC'] = { ...full };
+  assert.equal(c.Chart._bankIncomplete(), true, 'missing bankCur → incomplete when the resolved asset is in view');
+  c.Data.pool = null;
+  c.storage['ammhist_rPOOLACC'] = { ...full, bankCur: 'OTHER' };
+  assert.equal(c.Chart._bankIncomplete(), false, 'no resolved pool in view → the chart cannot convict; the scan stays the authority');
+});

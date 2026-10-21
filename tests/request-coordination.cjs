@@ -821,3 +821,48 @@ test('untrusted cursor: a bank walked under an unrecorded currency restarts — 
   assert.ok(out.some(t => t.hash === 'sw-new'), 'the restarted walk re-covered the pages the bad cursor had skipped');
   assert.equal(c.store['ammhist_rPOOLACC'].bankCur, 'XMEME', 'the new bank records the resolved identity');
 });
+
+test('completed-bank identity migration: missing or wrong bankCur recovers; matching identity + valid proof stays cached (round 11, DOT acceptance)', async () => {
+  const proof = { verified: 3, covCreate: true, covCreateHash: 'birth', covCreateLedger: 93617825, covOldestTx: 1700000000000, covCreateValidated: true };
+  const kept = { hash: 'kept', ts: 1747000000000, priceXRP: 0.01, amountXRP: 1, amountTok: 100, side: 'buy', maker: 'rTRADER' };
+  const mk = (bank) => {
+    const c = dataCtx(async () => resp(200, {}));
+    const D = c.Data;
+    c.App = { tab: 'trades' };
+    c.Chart = { _cc: {}, render() {} };
+    c.TKSYM = () => '$XMEME';
+    c.short = x => String(x).slice(0, 8);
+    c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+    c.clearTimeout = clearTimeout;
+    c.token = { issuer: 'rISSUER', currency: '$XMEME' };
+    D.getPool = async () => ({ account: 'rPOOLACC', raw: { amount: '500000000', amount2: { currency: 'XMEME', issuer: 'rISSUER', value: '90000' }, account: 'rPOOLACC' } });
+    D.freshenFront = async (acct, have) => have;
+    D.parseTxList = () => [];
+    if (bank) c.store['ammhist_rPOOLACC'] = bank;
+    let calls = 0;
+    c.XRPL = { req: () => { calls++; return Promise.resolve({ result: { transactions: [] } }); } };
+    return { c, D, calls: () => calls };
+  };
+  // (a) DOT's repro: fresh completed legacy bank, valid proof, NO bankCur → recovery must run.
+  {
+    const { c, D, calls } = mk({ data: [kept], ts: 1791239000000, state: 'complete', marker: null, ...proof });
+    const out = await D.ammTrades();
+    assert.ok(calls() > 0, 'a completed bank without bankCur is untrusted — the recovery walk ran');
+    assert.ok(out.some(t => t.hash === 'kept'), 'its trades were preserved through the recovery');
+    assert.equal(c.store['ammhist_rPOOLACC'].bankCur, 'XMEME', 'the recovered bank records the resolved identity');
+  }
+  // (b) Completed bank recorded under the WRONG currency → recovery runs.
+  {
+    const { D, calls } = mk({ data: [kept], ts: 1791239000000, state: 'complete', marker: null, ...proof, bankCur: 'OTHER' });
+    await D.ammTrades();
+    assert.ok(calls() > 0, 'a wrong-currency completed bank re-proves');
+  }
+  // (c) Matching identity + valid proof → served from cache, ZERO history requests.
+  {
+    const { D, calls } = mk({ data: [kept], ts: 1791239000000, state: 'complete', marker: null, ...proof, bankCur: 'XMEME' });
+    const out = await D.ammTrades();
+    assert.equal(calls(), 0, 'matching identity with valid proof stays cached — no unnecessary scan');
+    assert.equal(out.length, 1);
+    assert.equal(out[0].hash, 'kept');
+  }
+});
