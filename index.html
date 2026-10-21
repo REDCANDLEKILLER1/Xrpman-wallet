@@ -4848,7 +4848,17 @@ const Data = {
     try { pool = await this.getPool(false, {}, pinIss); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
-    const scanCode = pinCode, scanIss = pinIss;   // PINNED parse identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
+    // RESOLVED PARSE IDENTITY (round 10, DOT ticket): the pin came from the token's LABEL
+    // (curCode of '$XMEME' keeps its '$'), but the parser matches the LEDGER's currency string
+    // exactly — so a label/ledger mismatch parses every page to ZERO trades while the cursor
+    // advances past them (the XMEME defect, reproduced by DOT and seen in the v138 phone log:
+    // 1,200 transactions read, 0 swaps, cursor banked). The resolved pool's raw amm_info
+    // carries the true string on its token side — re-derive the scan's code from the pool's
+    // ACTUAL asset. Fallback/cache pools carry no raw asset; the pinned label code stands.
+    let scanCode = pinCode;
+    try { const ra = pool.raw; const to = ra && (typeof ra.amount === 'object' ? ra.amount : ra.amount2); if (to && to.currency) scanCode = to.currency; } catch (e) {}
+    if (scanCode !== pinCode) { try { DBG.info('AMM scan identity: label code "' + pinCode + '" → pool asset "' + scanCode + '"'); } catch (e) {} }
+    const scanIss = pinIss;   // PINNED identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
     const pdiag = { parsed: 0, priced: 0, accountLeg: 0, deliveredLeg: 0, unresolved: 0, prices: [] };   // parser-stage coverage, BEFORE the positive-price filter
     const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct, rk = '_resume_' + acct;
     let ls = lsGet(lsk, null);
@@ -4883,7 +4893,8 @@ const Data = {
     // The proof STANDARD rises by version (round 7) and is judged by ONE predicate (round 9,
     // proofProven): stamp + creation evidence + hash + ledger + coverage + validation, or the
     // bank is re-proven with its trades preserved. No reader keeps a private copy of the rule.
-    const lsUnverified = !!(ls && ls.state === 'complete' && !proofProven(ls));
+    const lsWrongCur = !!(ls && ls.bankCur && ls.bankCur !== scanCode);   // the bank was walked under a DIFFERENT parse currency than the pool's actual asset (round 10)
+    const lsUnverified = !!(ls && ls.state === 'complete' && (!proofProven(ls) || lsWrongCur));   // a complete bank RECORDED under the wrong currency re-proves too — its walk may have seen nothing it could price
     const lsResumable = lsInterrupted || lsPageCap || lsUnverified;
     // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
     if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsResumable) return this[ck].data;
@@ -4896,6 +4907,14 @@ const Data = {
     const existing = (this[ck] && this[ck].data && this[ck].data.length) ? this[ck].data.slice()
                    : (ls && ls.data && ls.data.length) ? ls.data.slice() : [];
     if (existing.length) this[ck] = { data: existing, ts: now() };   // keep it available to concurrent callers during the (re)scan
+    // UNTRUSTED CURSOR (round 10, DOT ticket): saved progress is only as good as the identity
+    // that walked it. An interrupted/page-cap bank whose marker was banked under a different
+    // parse currency — or by a build that recorded none — may have paged PAST trades it could
+    // not see. Its marker (and any same-session resume record) is discarded: the walk restarts
+    // from the newest page under the resolved identity and re-covers the skipped pages. The
+    // TRADES are preserved — the union seed below already holds them, and the restart's pages
+    // dedupe against them. A bank whose bankCur matches the pool's asset resumes normally.
+    if (ls && ls.bankCur !== scanCode && (lsInterrupted || lsPageCap) && ls.marker) { try { DBG.info('AMM scan ' + acct + ': banked cursor discarded (walked under ' + (ls.bankCur || 'an unrecorded currency') + ', pool asset is ' + scanCode + ') — restarting, trades preserved'); } catch (e) {} ls = Object.assign({}, ls, { marker: null }); if (this[rk]) delete this[rk]; }
     // RESUME: continue an interrupted OR page-capped scan from its last successful marker instead of restarting.
     const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
     // UNION SEEDING (round 6, DOT blocker 1): EVERY run — resume or restart — seeds its merge
@@ -5048,7 +5067,7 @@ const Data = {
         // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
         // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
         // bank instead of re-serving the shallower cached series. Never shrinks the bank.
-        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
+        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
         try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
         redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
@@ -5075,7 +5094,7 @@ const Data = {
       // however many transactions it holds, banks its data as an UNVERIFIED completion, which
       // every reader treats as recoverable. This is also what distinguishes a full walk from
       // the bottom of a truncated node's history.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const ev = createEvidence(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covCreateHash: ev.hash, covCreateLedger: ev.ledger, covCreateValidated: ev.validated, covOldestTrade: best.length ? best[0].ts : null, verified: 3 }; if (!proofProven(rec)) delete rec.verified; lsSet(lsk, rec); } catch (e) {} }   // the stamp is awarded BY the shared predicate (round 9): the candidate record must satisfy proofProven whole — stamp, evidence, hash, ledger, coverage, validation — or it banks unverified
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const ev = createEvidence(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covCreateHash: ev.hash, covCreateLedger: ev.ledger, covCreateValidated: ev.validated, bankCur: scanCode, covOldestTrade: best.length ? best[0].ts : null, verified: 3 }; if (!proofProven(rec)) delete rec.verified; lsSet(lsk, rec); } catch (e) {} }   // the stamp is awarded BY the shared predicate (round 9): the candidate record must satisfy proofProven whole — stamp, evidence, hash, ledger, coverage, validation — or it banks unverified
     } else {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
@@ -5087,7 +5106,7 @@ const Data = {
       // Persist the union series PLUS the advanced marker, so the NEXT chunk continues from
       // here — this is what makes page-cap continuation actually progress. Data and cursor
       // describe the SAME walk (round 6): the union contains every trade the cursor passed.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated }); } catch (e) {} }
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {} }
     }
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
