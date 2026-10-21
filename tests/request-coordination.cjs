@@ -108,3 +108,38 @@ test('Gecko pool id uses the verified token-address form and USD-denominated can
   assert.ok(urls[0].includes('/pools/rISSUER.TOK_XRP/'), 'pool id is issuer.currency (token address), got: ' + urls[0]);
   assert.ok(urls[0].includes('currency=usd'), 'candles requested in USD — the documented denomination for pair prices');
 });
+
+test('AMM deep scan: foreground lane on the chart screen + partial history banked at checkpoints (round 2)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  const calls = [];
+  let releaseLast;
+  const pages = [];
+  for (let i = 0; i < 7; i++) pages.push({ txs: [{ hash: 'h' + (i * 2), ts: 1000 + i * 2 }, { hash: 'h' + (i * 2 + 1), ts: 1001 + i * 2 }], marker: i < 6 ? 'm' + (i + 1) : null });
+  c.XRPL = { req: (r, o) => {
+    calls.push({ marker: r.marker, foreground: o && o.foreground });
+    const pg = pages[calls.length - 1];
+    if (calls.length === 7) return new Promise(res => { releaseLast = () => res({ result: { transactions: pg.txs, marker: pg.marker } }); });
+    return Promise.resolve({ result: { transactions: pg.txs, marker: pg.marker } });
+  } };
+  const run = D.ammTrades();
+  for (let i = 0; i < 60 && !c.store['ammhist_rPOOLACC']; i++) await new Promise(r => setTimeout(r, 5));
+  const mid = c.store['ammhist_rPOOLACC'];
+  assert.ok(mid, 'partial history persisted BEFORE the scan finished');
+  assert.equal(mid.state, 'interrupted');
+  assert.equal(mid.marker, 'm6');
+  assert.equal(mid.data.length, 12, 'six pages × two trades banked at the checkpoint');
+  assert.ok(calls.length >= 6 && calls.every(x => x.foreground === true), 'every page took the foreground lane while the chart is on screen');
+  releaseLast();
+  const out = await run;
+  assert.equal(out.length, 14);
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
+});

@@ -4884,7 +4884,10 @@ const Data = {
     const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
     do {
       let r;
-      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
+      // Focused loading (round 2): while the CHART is the screen on display, this scan's pages take
+      // the governor's foreground lane; on any other screen it stays background so the wallet
+      // screen's own work wins. Evaluated per page — switching screens re-focuses the loader.
+      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' }); }
       catch (e) {
         // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
         // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
@@ -4907,7 +4910,13 @@ const Data = {
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
-      if (guard % 6 === 0 && marker) { commitProgress(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
+      if (guard % 6 === 0 && marker) { commitProgress(); redraw();
+        // PROGRESSIVE PERSIST (round 2): save the partial history to the persistent memory bank at
+        // the same checkpoint instead of only when the scan ends — a closed tab, a dead node or a
+        // killed app mid-scan no longer throws away everything already fetched, and the next open
+        // resumes from this marker. Never shrinks the bank (same guard as the end-of-scan persist).
+        try { const d = finalTrades(); if (d.length && d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard }); } catch (e) {}
+      }   // PROGRESSIVE: deepen the chart as history loads
       if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
     } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth)
 
