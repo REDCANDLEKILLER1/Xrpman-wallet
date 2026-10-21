@@ -4886,9 +4886,21 @@ const Data = {
     if (existing.length) this[ck] = { data: existing, ts: now() };   // keep it available to concurrent callers during the (re)scan
     // RESUME: continue an interrupted OR page-capped scan from its last successful marker instead of restarting.
     const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
-    const seed = (resume && existing.length) ? existing.slice() : [];   // already-parsed trades to merge back in
+    // UNION SEEDING (round 6, DOT blocker 1): EVERY run — resume or restart — seeds its merge
+    // from the preserved bank. A restart used to seed nothing, so the merge held only the new
+    // fetches; the end block then chose between the arrays BY COUNT, kept the old bank — and
+    // still saved the ADVANCED cursor, discarding the fetched trades the cursor had passed.
+    // Seeded, the union is the only array there is: fetched trades can never be dropped while
+    // their cursor is kept.
+    const seed = existing.length ? existing.slice() : [];   // already-parsed trades to merge back in
     const resuming = !!(resume && resume.marker);
     let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false, pageStartedAt = 0, oldestSeenTx = 0;
+    // COVERAGE CHAIN (round 6, DOT blocker 2): how far back the walk has PROVABLY reached.
+    // A resumed run inherits the bank's coverage — its marker continues the same walk. A
+    // RESTART inherits nothing: it re-walks from the newest page and must re-earn coverage
+    // with its own eyes. The chain is preserved across checkpoints, pauses and resumes.
+    const bankCov = (ls && ls.covOldestTx) || 0;
+    const inheritedCov = resuming ? bankCov : 0;
     if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
     const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
     const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
@@ -4926,6 +4938,10 @@ const Data = {
     // chart's drive resumes it when the user comes back. This is also what keeps the loader
     // concentrated on the screen the user is actually looking at.
     const shouldPause = () => { try { if (typeof document !== 'undefined' && document.hidden) return true; if (typeof App !== 'undefined' && App.tab !== 'trades') return true; if (TK().issuer !== scanIss) return true; } catch (e) {} return false; };
+    // The coverage this run can claim SO FAR: the chain's oldest seen, extended by this run's
+    // own eyes. Null until the walk has seen at least one transaction — a terminal page over
+    // an unseen range proves nothing (round 6, DOT blocker 2).
+    const covNow = () => { const seen = oldestSeenTx || 0; const c = (inheritedCov && seen) ? Math.min(inheritedCov, seen) : (inheritedCov || seen); return c || null; };
     do {
       let r = null, pageFailed = false;
       if (shouldPause()) { interrupted = true; failReason = 'paused'; break; }   // navigated away / token switched / page hidden — stop clean, the end block banks the cursor
@@ -4983,7 +4999,7 @@ const Data = {
         // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
         // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
         // bank instead of re-serving the shallower cached series. Never shrinks the bank.
-        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost
+        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow() }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
         try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
         redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
@@ -4992,8 +5008,8 @@ const Data = {
 
     const merged = finalTrades();
     const state = interrupted ? 'interrupted' : (marker ? 'page-cap' : 'complete');
-    const grew = merged.length > existing.length;
-    const best = grew ? merged : existing;              // keep the RICHER of {new, existing} — a transient failure must never shrink known history
+    const grew = merged.length > existing.length;   // log/stat only — persistence no longer chooses by count
+    const best = merged;              // THE UNION (round 6): seed ⊇ preserved bank, fetches merged in — there is no second array to lose trades to
     this[ck] = { data: best, ts: now() };
     if (state === 'complete') {
       delete this[rk];   // natural end (marker == null) → terminal, no continuation
@@ -5003,7 +5019,11 @@ const Data = {
       // the full resume scan on essentially every render — a ~20s loop re-fetching thousands of already-cached
       // trades (needless node load, battery, and xrpl.to 429s). `best` is the richest series (never shrinks), so
       // recording complete here is always safe and lets the 120s cache actually take hold.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state: 'complete', marker: null, pages: guard, verified: 2, covOldestTx: oldestSeenTx || null, covOldestTrade: best.length ? best[0].ts : null }); } catch (e) {} }   // verified:2 = round-5 proof (a genuinely successful terminal page ended a shape-validated walk) + coverage evidence — banks without it are legacy and get re-proven
+      // VERIFIED IS EARNED, NOT ASSUMED (round 6, DOT blocker 2): the verified stamp is written
+      // ONLY when the coverage chain proves the walk reached back through real transactions —
+      // a terminal page over an unseen/recent range (covOldestTx null) banks its data as an
+      // UNVERIFIED completion, which the readers treat as recoverable until a proven walk lands.
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covOldestTrade: best.length ? best[0].ts : null }; if (cov != null) rec.verified = 2; lsSet(lsk, rec); } catch (e) {} }
     } else {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
@@ -5012,9 +5032,10 @@ const Data = {
       else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }  // transport-fail before page 1 → KEEP the resume marker
       else if (!this[rk] && lsResumable && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
       else { this[rk] = { marker: null, at: now() }; }   // interrupted with NO marker at all (page-1 fail) → still INCOMPLETE (round 4, DOT point 1): the record keeps the cooldown honest, and the next run RESTARTS from the newest page instead of treating this as finished
-      // Persist the richer series (best ⊇ existing ⊇ ls, so this never shrinks) PLUS the advanced marker, so the
-      // NEXT chunk continues from here — this is what makes page-cap continuation actually progress.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard }); } catch (e) {} }
+      // Persist the union series PLUS the advanced marker, so the NEXT chunk continues from
+      // here — this is what makes page-cap continuation actually progress. Data and cursor
+      // describe the SAME walk (round 6): the union contains every trade the cursor passed.
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow() }); } catch (e) {} }
     }
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
