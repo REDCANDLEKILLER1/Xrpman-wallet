@@ -4498,10 +4498,12 @@ const Data = {
     const alt = cur[0] === '$' ? cur.slice(1) : '$' + cur;
     return [cur, alt];
   },
-  async getPool(force, opts = {}) {
+  async getPool(force, opts = {}, pinIss) {
     // Snapshot the token this probe is FOR, before any await. Identity = issuer (tokens are distinct issuers);
     // the currency may legitimately self-heal ($XMEME→XMEME), so we compare issuer, not the mutable currency.
-    const iss = TK().issuer, curSnap = TK().currency, tkey = iss + '|' + curCode(curSnap);
+    // pinIss (round 4): a caller that already pinned its token (the deep scan) passes its issuer so a
+    // mid-flight token switch can't make this probe resolve the NEW token's pool for the OLD scan.
+    const iss = pinIss || TK().issuer, curSnap = TK().currency, tkey = iss + '|' + curCode(curSnap);
     const active = () => TK().issuer === iss;   // is THIS token still the selected one?
     this._poolByToken = this._poolByToken || {};
     if (!force && active() && this.pool && this.pool._tkey === tkey && now() - this.poolTs < 15000) return this.pool;
@@ -4818,15 +4820,37 @@ const Data = {
     } catch (e) { DBG.warn('front catch-up failed: ' + ((e && e.message) || e)); return have; }
   },
 
+  // Single-flight owner for the deep scan (round 4, DOT points 2+4): the token identity is PINNED
+  // here, synchronously, before the first await — and the in-flight promise is registered under
+  // that pinned identity in the same tick. The old flow set its scan lock only after getPool() and
+  // freshenFront() had awaited, so overlapping calls could both pass the check and run two scans
+  // over one pool; a token switch mid-flight could also redirect completion work. Concurrent
+  // callers now share the ONE operation; it is released in finally, including on parser failures.
   async ammTrades() {
+    const pinIss = TK().issuer, pinCode = curCode(TK().currency), pinKey = '_scanP_' + pinIss + '|' + pinCode;
+    if (this[pinKey]) return this[pinKey];
+    const op = this._ammTradesRun(pinIss, pinCode);
+    this[pinKey] = op;
+    try { return await op; } finally { if (this[pinKey] === op) delete this[pinKey]; }
+  },
+
+  async _ammTradesRun(pinIss, pinCode) {
     let pool = null;
-    try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
+    try { pool = await this.getPool(false, {}, pinIss); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
-    const scanCode = curCode(TK().currency), scanIss = TK().issuer;   // PIN parse identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
+    const scanCode = pinCode, scanIss = pinIss;   // PINNED parse identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
     const pdiag = { parsed: 0, priced: 0, accountLeg: 0, deliveredLeg: 0, unresolved: 0, prices: [] };   // parser-stage coverage, BEFORE the positive-price filter
     const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct, rk = '_resume_' + acct;
     let ls = lsGet(lsk, null);
+    // Claim the pool the moment it is known (round 4, DOT point 2): freshenFront below awaits, and a
+    // second scan arriving at this pool must see the claim BEFORE that await. The token-pinned
+    // promise (ammTrades) serializes same-token calls; this guard covers cross-token arrivals at
+    // the same pool. Everything after the claim sits in a try whose finally releases it — including
+    // on parser failures, which previously could wedge the pool's scan lock forever.
+    if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan already owns this pool — serve what we have
+    this[sk] = true;
+    try {
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
     // yet (a first scan already starts from the newest).
@@ -4836,19 +4860,21 @@ const Data = {
     }
     const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
     const lsInterrupted = !!(ls && ls.state === 'interrupted');
-    // A busy pool that hit the 200-page cap keeps a marker → it is NOT finished, it is RESUMABLE. Treat page-cap
-    // (with a marker) exactly like interrupted: serve its cache instantly, but keep deepening from the marker.
-    const lsPageCap = !!(ls && ls.state === 'page-cap' && ls.marker);
-    const lsResumable = (lsInterrupted || lsPageCap) && !!(ls && ls.marker);
+    // A busy pool that hit the 200-page cap is NOT finished, it is RESUMABLE. Treat page-cap exactly
+    // like interrupted: serve its cache instantly, but keep deepening from the marker.
+    const lsPageCap = !!(ls && ls.state === 'page-cap');
+    // INCOMPLETE is tracked by STATE, independent of the marker (round 4, DOT point 1): an interrupted
+    // run whose first page failed has NO marker — it is still incomplete, and its resume is a RESTART
+    // from the newest page (the merge dedupes the overlap), never the 6h fresh-cache return below,
+    // which used to strand exactly that state forever while the chart quietly freshened the front.
+    const lsResumable = lsInterrupted || lsPageCap;
     // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
     if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsResumable) return this[ck].data;
     // A COMPLETE persistent cache (or a still-fresh non-resumable one) → serve instantly, no rescan.
     if (lsFresh && !lsResumable) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
-    if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan is already running — return what we have
     // Resume cooldown: if we attempted a resume very recently, serve what we have instead of re-scanning. The
     // scan's own redraw() re-invokes this, so without a cooldown a still-down provider would loop resume→fail.
     if (this[rk] && this[rk].at && (now() - this[rk].at < 20000)) { const have = (this[ck] && this[ck].data) || (ls && ls.data) || []; if (have.length) { this[ck] = { data: have, ts: now() }; return have; } }
-    this[sk] = true;
     // Whatever deep history we already have — an INTERRUPTED scan must NEVER shrink this (BLOCKER 1/2).
     const existing = (this[ck] && this[ck].data && this[ck].data.length) ? this[ck].data.slice()
                    : (ls && ls.data && ls.data.length) ? ls.data.slice() : [];
@@ -4857,7 +4883,7 @@ const Data = {
     const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
     const seed = (resume && existing.length) ? existing.slice() : [];   // already-parsed trades to merge back in
     const resuming = !!(resume && resume.marker);
-    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false;
+    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false, pageStartedAt = 0;
     if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
     const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
     const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
@@ -4889,39 +4915,53 @@ const Data = {
     const commitProgress = () => { const d = finalTrades(); if (!(this[ck] && this[ck].data) || d.length >= this[ck].data.length) this[ck] = { data: d, ts: now() }; return d; };
     const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
     do {
-      let r;
+      let r = null, pageFailed = false;
+      if (!pageStartedAt) pageStartedAt = now();   // each page's retry budget is WALL-CLOCK (round 4, DOT point 5): request time counts, not just sleeps
+      // RETRIES LIVE IN AN INNER LOOP (round 4 fix): a `continue` in the old do-while catch jumped
+      // to the OUTER condition (marker && guard < 200) — so on a fresh scan's first page (marker
+      // still undefined) one transport failure silently exited the loop as if the scan had
+      // COMPLETED, and the end block banked a bogus 'complete' over shallow data. That trap is
+      // how banks got certified complete at partial depth. Retrying the page here makes
+      // 'complete' reachable only through a genuinely successful terminal page (DOT: completion
+      // needs proof, not merely a missing marker).
+      for (;;) {
       // Focused loading (round 2): while the CHART is the screen on display, this scan's pages take
       // the governor's foreground lane; on any other screen it stays background so the wallet
       // screen's own work wins. Evaluated per page — switching screens re-focuses the loader.
-      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' }); }
-      catch (e) {
-        // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
-        // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
-        // then may we drop it) vs. a transport/timeout/overload failure (marker must be KEPT for resume).
-        const em = (e && e.message || '') + ' ' + ((e && e.data && (e.data.error || '')) + ' ' + ((e && e.data && e.data.error_message) || ''));
-        if (/too much load|slow down|rate limit|not (?:enabled|available)/i.test(em) && throttleRetries < 5) { throttleRetries++; await new Promise(s => setTimeout(s, 1500)); continue; }
-        markerInvalid = /marker/i.test(em) && /invalid|malformed|\bbad\b|not ?found|deprecated/i.test(em);   // ONLY an explicit marker rejection — never a transport/timeout/overload failure
-        // A transient TRANSPORT failure (socket closed / node hiccup mid-scan) used to STOP the whole scan, so a
-        // fresh token's deep 7d/24h history only trickled in over many slow 20s resume cycles. XRPL.req already
-        // fails the request over to a fresh node once; give the SAME page a few more attempts (riding that
-        // failover) before giving up, so a healthy node lets the scan run to full depth in ONE pass. Bounded by
-        // the retry counter (reset on every successful page) → never an infinite loop; worst case = prior behavior.
-        if (!markerInvalid && transportRetries < 4) { transportRetries++; await new Promise(s => setTimeout(s, 800 * transportRetries)); continue; }
-        interrupted = true;
-        failReason = markerInvalid ? 'marker-invalid' : (/overload|too much load|too ?busy|slow ?down/i.test(em) ? 'overload' : 'transport');
-        DBG.warn('ammTrades page ' + (guard + 1) + ' failed [' + failReason + ']: ' + (e && e.message));
-        break;
+        try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' }); break; }
+        catch (e) {
+          // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
+          // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
+          // then may we drop it) vs. a transport/timeout/overload failure (marker must be KEPT for resume).
+          const em = (e && e.message || '') + ' ' + ((e && e.data && (e.data.error || '')) + ' ' + ((e && e.data && e.data.error_message) || ''));
+          if (/too much load|slow down|rate limit|not (?:enabled|available)/i.test(em) && throttleRetries < 12 && now() - pageStartedAt < 45000) { throttleRetries++; await new Promise(s => setTimeout(s, 1500)); continue; }   // ride out a ~30s overload burst inside the page's 45s wall-clock budget instead of dying in it
+          markerInvalid = /marker/i.test(em) && /invalid|malformed|\bbad\b|not ?found|deprecated/i.test(em);   // ONLY an explicit marker rejection — never a transport/timeout/overload failure
+          // A transient TRANSPORT failure (socket closed / node hiccup mid-scan) used to STOP the whole scan, so a
+          // fresh token's deep 7d/24h history only trickled in over many slow 20s resume cycles. XRPL.req already
+          // fails the request over to a fresh node once; give the SAME page a few more attempts (riding that
+          // failover) before giving up, so a healthy node lets the scan run to full depth in ONE pass. Bounded by
+          // the retry counter (reset on every successful page) → never an infinite loop; worst case = prior behavior.
+          if (!markerInvalid && transportRetries < 12 && now() - pageStartedAt < 45000) { transportRetries++; await new Promise(s => setTimeout(s, Math.min(800 * transportRetries, 4000))); continue; }
+          interrupted = true;
+          failReason = markerInvalid ? 'marker-invalid' : (/overload|too much load|too ?busy|slow ?down/i.test(em) ? 'overload' : 'transport');
+          DBG.warn('ammTrades page ' + (guard + 1) + ' failed [' + failReason + ']: ' + (e && e.message));
+          pageFailed = true; break;
+        }
       }
-      throttleRetries = 0; transportRetries = 0;   // a clean page resets both retry budgets so a later independent hiccup still gets its own retries
+      if (pageFailed) break;
+      throttleRetries = 0; transportRetries = 0; pageStartedAt = 0;   // a clean page resets both retry budgets so a later independent hiccup still gets its own retries
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
-      if (guard % 6 === 0 && marker) { commitProgress(); redraw();
-        // PROGRESSIVE PERSIST (round 2): save the partial history to the persistent memory bank at
-        // the same checkpoint instead of only when the scan ends — a closed tab, a dead node or a
-        // killed app mid-scan no longer throws away everything already fetched, and the next open
-        // resumes from this marker. Never shrinks the bank (same guard as the end-of-scan persist).
+      if (guard % 2 === 0 && marker) { commitProgress();
+        // CHECKPOINT (round 4, DOT point 3): persist data + cursor together every 2 pages (was 6), so
+        // short sessions bank more frontier — including zero-swap pages (the cursor still advanced;
+        // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
+        // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
+        // bank instead of re-serving the shallower cached series. Never shrinks the bank.
         try { const d = finalTrades(); if (d.length && d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard }); } catch (e) {}
+        try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
+        redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
       if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
     } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth)
@@ -4947,12 +4987,11 @@ const Data = {
       else if (marker) { this[rk] = { marker, at: now() }; }                                    // page-cap always, or interrupted with progress
       else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }  // transport-fail before page 1 → KEEP the resume marker
       else if (!this[rk] && lsResumable && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
-      else { delete this[rk]; }   // interrupted with no marker at all (page-1 fail) → nothing to resume
+      else { this[rk] = { marker: null, at: now() }; }   // interrupted with NO marker at all (page-1 fail) → still INCOMPLETE (round 4, DOT point 1): the record keeps the cooldown honest, and the next run RESTARTS from the newest page instead of treating this as finished
       // Persist the richer series (best ⊇ existing ⊇ ls, so this never shrinks) PLUS the advanced marker, so the
       // NEXT chunk continues from here — this is what makes page-cap continuation actually progress.
       if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard }); } catch (e) {} }
     }
-    this[sk] = false;
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
     const label = state === 'complete' ? '[complete]' : state === 'page-cap' ? ('[page-cap · next marker=' + nextMarker + ']') : ('[interrupted: ' + (failReason || 'transport') + ' · next marker=' + nextMarker + ']');
@@ -4969,19 +5008,17 @@ const Data = {
     // deep scan produced (possibly deeper) history → drop THIS token's chart caches + re-arm preload so its
     // tabs rebuild. Safe: _computeCandles never downgrades (a deeper rebuild replaces, a shallow one is ignored).
     try {
-      const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
+      const suf = '|' + scanIss + '|' + scanCode;   // PINNED identity ONLY (round 4, DOT point 4) — completion invalidation must never key off live TK(): after a mid-scan token switch, the new token's caches are not this scan's to touch
       // Stale, not deleted — see the note in freshenFront: the no-downgrade rule needs this entry.
       if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0;
       Chart._preloadTok = null;
     } catch (e) {}
     redraw();
-    // AUTO-CONTINUE: a page-capped / interrupted pool still has a marker → schedule the next chunk just past the
-    // 20s resume cooldown so it deepens on its OWN without user interaction. Bounded: when the scan reaches its
-    // natural end (marker == null → complete → this[rk] cleared), the scheduled kick self-cancels. Chart-tab only.
-    if (this[rk] && this[rk].marker) {
-      try { clearTimeout(this['_cont_' + acct]); this['_cont_' + acct] = setTimeout(() => { try { if (App.tab === 'trades' && !document.hidden && this[rk] && this[rk].marker && !this[sk]) this.ammTrades(); } catch (e) {} }, 21000); } catch (e) {}
-    }
+    // NO scan-internal continuation (round 4, DOT point 5): exactly ONE scheduler owns restarts —
+    // the chart's history drive, which re-dispatches this scan while the user watches and the bank
+    // is incomplete, yielding to node cooldowns between ticks. The old 21s self-timer raced it.
     return best;
+    } finally { this[sk] = false; }   // the pool claim ALWAYS releases — completion, interruption, or a parser exception alike
   },
 
   // Reconstruct trades from an account_tx page. Identity (token code/issuer + the resolved pool/scanned
@@ -5073,12 +5110,16 @@ const Data = {
   async _fetchGecko(tf) {
     const tfmap = { '1h': ['hour', 1], '24h': ['day', 1], '7d': ['day', 1] };
     const spec = tfmap[tf]; if (!spec) return null;
-    const cur = curCanon(TK().currency), iss = TK().issuer;   // canonical (strip display '$') so $XMEME/$XRPMAN hit the real pool id, not hex(0x24…), even before the AMM self-heal runs
+    const cur = curCode(TK().currency), iss = TK().issuer;   // the token's TRUE ledger currency (round 4): $XRPMAN is the 40-char hex 2458… — never the $-stripped display form
     if (!cur || !iss) { DBG.info('Gecko ' + tf + ': no token id → skip'); return null; }
-    // Pool-id verification (PR #55 ticket 5): GeckoTerminal's XRPL pool id is the TOKEN ADDRESS —
-    // issuer first, then the currency code — NOT the reverse. The old 'CUR.ISSUER' order named a
-    // pool that does not exist, so every 404 read as 'pool not indexed' even for indexed pools.
-    const poolId = iss + '.' + cur + '_XRP';   // GeckoTerminal XRPL pool id (token address vs native XRP)
+    // Pool-id (round 4, DOT's correction — verified live): GeckoTerminal's XRPL pool id is
+    // CURRENCY.ISSUER_XRP with the currency in its true ledger form. The ticket-5 'issuer-first'
+    // conclusion was a testing error: issuer-first 404s in every currency form, while
+    // '245852504D414E….rpCB8upQziQR6P5YbHnZZAqqTMePQ8pCTR_XRP' returns $XRPMAN's real daily
+    // candles (183 of them). The '$' is part of the currency's identity — stripping it, or
+    // reordering the pair, names a different (nonexistent) pool. No fallback order: one form,
+    // verified — a second guess only adds requests and confusion (DOT).
+    const poolId = cur + '.' + iss + '_XRP';   // GeckoTerminal XRPL pool id (token vs native XRP)
     const ck = poolId + '|' + tf;
     this._gtCache = this._gtCache || {};
     const hit = this._gtCache[ck]; if (hit && now() - hit.ts < 45000) return hit.data;
