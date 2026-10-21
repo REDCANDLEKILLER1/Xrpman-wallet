@@ -11,19 +11,30 @@ const flush = () => new Promise(setImmediate);
 function dataCtx(fetchImpl) {
   let time = 1791239000000;
   const store = {};
+  // The checkpoint-durability hotfix routes bank writes through the REAL lsSetVerified,
+  // which speaks localStorage directly — so this harness now provides a localStorage
+  // adapter over the same store (values stay parsed objects in `store`, exactly as the
+  // old lsGet/lsSet stubs behaved) and slices the app's real storage helpers below.
+  const localStorage = {
+    getItem: (k) => { const key = k.replace(/^test_/, ''); return key in store ? JSON.stringify(store[key]) : null; },
+    setItem: (k, v) => { store[k.replace(/^test_/, '')] = JSON.parse(v); },
+    removeItem: (k) => { delete store[k.replace(/^test_/, '')]; },
+  };
   const c = vm.createContext({
     Map, Set, Promise, Date, Math, Number, JSON, Error,
     now: () => time,
     TK: () => c.token,
     curCode: x => x, curCanon: x => String(x).replace(/^\$+/, ''), curDisplay: x => '$' + x,
-    lsGet: (k, d) => (k in store ? store[k] : d),
-    lsSet: (k, v) => { store[k] = v; },
+    localStorage, VKEY: 'test',
     DBG: { info() {}, warn() {}, error() {} },
     CONFIG: { ohlcBase: 'https://api.xrpl.to/v1' },
     xrpltoKey: () => 'test-key',
     xrpltoAuth: (url) => ({ url, headers: {} }),
     fetch: fetchImpl,
   });
+  const gStart = source.indexOf('function lsGet');
+  const gEnd = source.indexOf('\n}', source.indexOf('function lsSetVerified')) + 2;
+  vm.runInContext(source.slice(gStart, gEnd), c);   // the app's REAL storage helpers (lsGet/lsSet/lsSetVerified), verbatim
   c.token = { issuer: 'rISSUER', currency: 'TOK' };
   c.store = store;
   c.advance = ms => { time += ms; };
