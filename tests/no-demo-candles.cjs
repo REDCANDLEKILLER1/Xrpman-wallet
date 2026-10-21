@@ -89,3 +89,25 @@ test('all sources down + nothing cached → render shows the honest no-data stat
   assert.match(c.el('chartNoData').innerHTML, /xrpl\.to/, 'failed sources are named');
   assert.match(c.el('chartNoData').innerHTML, /Chart\.retry\(\)/, 'retry button present');
 });
+
+test('no-data state self-recovers while the chart is open (round 2)', async () => {
+  const c = context();
+  let kicks = 0;
+  c.Data.ammTrades = () => { kicks++; return Promise.resolve([]); };
+  const hasRetryTimer = () => [...c.timers.values()].some(t => t.ms === 15000);
+  c.Chart.tf = '6h';
+  await c.Chart.render();
+  assert.equal(c.Chart._candleSource, null, 'starts in the no-data state');
+  assert.ok(hasRetryTimer(), 'self-recovery timer armed');
+  const base = kicks;   // the compute itself kicks the scan once; the timer must drive FURTHER attempts on its own
+  c.fire(15000); await flush(); await flush();
+  assert.ok(kicks > base, 'timer re-kicked the deep scan without any user action');
+  assert.ok(hasRetryTimer(), 'still empty → timer re-armed');
+  c.Data.ohlc = async () => realCandles(30, 21600);   // sources recover
+  await c.Chart.render();
+  assert.equal(c.Chart._candleSource, 'live');
+  assert.ok(!hasRetryTimer(), 'data on screen → retry timer cleared');
+  const atRecovery = kicks;
+  c.fire(15000); await flush();
+  assert.equal(kicks, atRecovery, 'no further kicks after recovery');
+});

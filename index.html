@@ -1266,7 +1266,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div id="chart">
     <div id="chartLoad" class="chart-load"><div class="spinner"></div><span>Loading chart…</span></div>
     <div id="lowact" class="lowact hidden">⚠ Low activity — limited trade history</div>
-    <div id="chartNoData" class="lowact hidden" style="top:44px"></div>
+    <div id="chartNoData" class="lowact hidden" style="pointer-events:auto"></div>
     <button class="chart-expand" style="right:79px" title="Order book (movable window)" onclick="OrderBookWin.open()">📖</button>
     <button class="chart-expand" style="right:43px" title="Reset zoom / fit" onclick="Chart.resetView()">⤢</button>
     <button id="chartExpand" class="chart-expand" title="Pop out chart (movable window)" onclick="ChartWin.open()">⛶</button>
@@ -6175,20 +6175,23 @@ const Chart = {
         this._rows = []; this._clearOverlays(); this._clearPriceLines(); this._applyMarkers();
         if (this.lastLine && this.series) { try { this.series.removePriceLine(this.lastLine); } catch {} } this.lastLine = null;
         this._viewKey = null; this._candleSource = null;
-        const note = $('lowact'); if (note) { note.textContent = t('History temporarily unavailable — retrying.'); note.classList.remove('hidden'); }
+        // ONE notice, centered (round 2): the short lowact note used to show at the same centered
+        // spot as the detailed notice below — two stacked banners read as a rendering artifact.
+        const note = $('lowact'); if (note) note.classList.add('hidden');
         // Honest no-data state (PR #55 ticket 4): name what failed and offer a retry — never fake bars.
         const nd = $('chartNoData');
         if (nd) {
           nd.innerHTML = '⚠ ' + t('No chart data available') + '<br><span style="opacity:.8">' + t('Sources failed') + ': ' + this._failedSources() + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
           nd.classList.remove('hidden');
         }
+        this._armNoDataRetry();   // recover on our own while the user watches — no manual retry needed
         this.startLive(); this._retrySource(); return;
       }
       data = built.data; src = built.src; coverage = built.coverage || null; builtTs = built.ts || 0;
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
     this._candleSource = src;
-    { const nd = $('chartNoData'); if (nd) nd.classList.add('hidden'); }   // real data is on screen — clear any no-data notice
+    { const nd = $('chartNoData'); if (nd) nd.classList.add('hidden'); this._clearNoDataRetry(); }   // real data is on screen — clear any no-data notice + its retry timer
     const cov = coverage;
     try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src + (cov ? ' [real=' + cov.real + ' synth=' + cov.synth + ' occupancy=' + (cov.occupancyPct == null ? '?' : cov.occupancyPct + '%') + ']' : '')); } catch (e) {}
     // Flag a thin chart (<6 bars) OR a SPARSE one: a ledger-derived series covering <25% of its span is
@@ -6347,10 +6350,29 @@ const Chart = {
       const key = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency);
       if (this._cc) delete this._cc[key];
       const nd = $('chartNoData'); if (nd) nd.classList.add('hidden');
+      this._clearNoDataRetry();   // a manual retry also resets the automatic retry budget
       this._forceFresh = true;
       Promise.resolve(this.render()).catch(() => {});
     } catch (e) {}
   },
+  // No-data self-recovery (round 2): while the chart sits empty, re-kick the deep on-ledger scan
+  // and recompute on a bounded timer. A first attempt that failed during a node overload (scan
+  // kick suppressed, page 1 lost, no resume marker) previously left NOTHING scheduled — the chart
+  // sat empty forever, exactly like a broken app. Now it heals itself while the user watches;
+  // ~8 tries over ~2 minutes, then the manual Retry button owns it. Leaving the tab stops it.
+  _armNoDataRetry() {
+    if (this._nodataTimer) return;
+    this._nodataTimer = setTimeout(() => {
+      this._nodataTimer = null;
+      if (typeof App !== 'undefined' && App.tab !== 'trades') return;
+      if (typeof document !== 'undefined' && document.hidden) { this._armNoDataRetry(); return; }
+      this._nodataTries = (this._nodataTries || 0) + 1;
+      if (this._nodataTries > 8) return;
+      try { if (typeof Data !== 'undefined' && Data.ammTrades) Data.ammTrades(); } catch (e) {}
+      try { this.render(); } catch (e) {}
+    }, 15000);
+  },
+  _clearNoDataRetry() { if (this._nodataTimer) { clearTimeout(this._nodataTimer); this._nodataTimer = null; } this._nodataTries = 0; },
   _retrySource() {
     if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending) {
       const remain = Data._xrpltoBackoff - now();
