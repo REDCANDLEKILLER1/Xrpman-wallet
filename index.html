@@ -4418,13 +4418,16 @@ const MarketData = {
   }
 };
 
-/* PROOF-PREDICATE:BEGIN — the ONE proof standard (round 9, DOT audit). A bank is PROVEN only
-   when its completion stamp is backed by the full evidence set: the creation claim, the matched
-   creation transaction's hash, a valid creation ledger, coverage, and validation evidence. The
-   completion gate stamps by this predicate and every reader judges by it — one definition, so
-   the standard cannot diverge between the writer and its readers. (The test harnesses extract
-   this block verbatim; keep the markers intact.) */
+/* PROOF-PREDICATE:BEGIN — the ONE proof standard (round 9, DOT audit) + the ONE resolved-identity
+   derivation (round 11). A bank is PROVEN only when its completion stamp is backed by the full
+   evidence set: the creation claim, the matched creation transaction's hash, a valid creation
+   ledger, coverage, and validation evidence. The completion gate stamps by this predicate and
+   every reader judges by it — one definition, so the standard cannot diverge between the writer
+   and its readers. poolAssetCode is the matching single source for a pool's ledger-true currency:
+   the scan resolves its parse identity by it, and the chart readers judge bank identity against
+   it. (The test harnesses extract this block verbatim; keep the markers intact.) */
 function proofProven(m) { return !!(m && m.verified >= 3 && m.covCreate && m.covCreateHash && m.covCreateLedger > 0 && m.covOldestTx && m.covCreateValidated); }
+function poolAssetCode(pool) { try { const ra = pool && pool.raw; const to = ra && (typeof ra.amount === 'object' ? ra.amount : ra.amount2); return (to && to.currency) || null; } catch (e) { return null; } }
 /* PROOF-PREDICATE:END */
 
 const Data = {
@@ -4856,7 +4859,7 @@ const Data = {
     // carries the true string on its token side — re-derive the scan's code from the pool's
     // ACTUAL asset. Fallback/cache pools carry no raw asset; the pinned label code stands.
     let scanCode = pinCode;
-    try { const ra = pool.raw; const to = ra && (typeof ra.amount === 'object' ? ra.amount : ra.amount2); if (to && to.currency) scanCode = to.currency; } catch (e) {}
+    scanCode = poolAssetCode(pool) || pinCode;   // the ONE derivation (shared block) — from the pool's ACTUAL asset
     if (scanCode !== pinCode) { try { DBG.info('AMM scan identity: label code "' + pinCode + '" → pool asset "' + scanCode + '"'); } catch (e) {} }
     const scanIss = pinIss;   // PINNED identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
     const pdiag = { parsed: 0, priced: 0, accountLeg: 0, deliveredLeg: 0, unresolved: 0, prices: [] };   // parser-stage coverage, BEFORE the positive-price filter
@@ -4893,7 +4896,7 @@ const Data = {
     // The proof STANDARD rises by version (round 7) and is judged by ONE predicate (round 9,
     // proofProven): stamp + creation evidence + hash + ledger + coverage + validation, or the
     // bank is re-proven with its trades preserved. No reader keeps a private copy of the rule.
-    const lsWrongCur = !!(ls && ls.bankCur && ls.bankCur !== scanCode);   // the bank was walked under a DIFFERENT parse currency than the pool's actual asset (round 10)
+    const lsWrongCur = !!(ls && ls.state === 'complete' && ls.bankCur !== scanCode);   // a completed bank walked under a DIFFERENT parse currency than the pool's actual asset — or by a build that recorded none (round 11, DOT ticket: missing bankCur is untrusted too, it can retain wrong-currency history)
     const lsUnverified = !!(ls && ls.state === 'complete' && (!proofProven(ls) || lsWrongCur));   // a complete bank RECORDED under the wrong currency re-proves too — its walk may have seen nothing it could price
     const lsResumable = lsInterrupted || lsPageCap || lsUnverified;
     // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
@@ -6213,7 +6216,7 @@ const Chart = {
         // Self-throttled by ammTrades' 20s resume cooldown + the _scan_ guard, so it's safe to call every render.
         try {
           const meta = lsGet('ammhist_' + acct, null);
-          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted' || (meta.state === 'complete' && !proofProven(meta))));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart; a 'complete' failing the shared proof predicate (round 9) is recoverable too, so don't demand a marker here either
+          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted' || (meta.state === 'complete' && !proofProven(meta)) || (meta.state === 'complete' && this._bankCurMismatch(acct, meta))));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart; a 'complete' failing the shared proof predicate (round 9) OR the resolved-identity check (round 11) is recoverable too, so don't demand a marker here either
           if (!opts.ledgerOnly && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
             this._historyJobs = this._historyJobs || {};
             if (!this._historyJobs[acct]) {
@@ -6584,6 +6587,25 @@ const Chart = {
   // Is the on-ledger bank for the token on screen still incomplete? (round 4) Complete must be
   // PROVEN by the bank's terminal state — anything else (interrupted, page-cap, a resolvable pool
   // with no bank at all) keeps the drive working while the user watches.
+  // IDENTITY CHECK for bank readers (round 11, DOT ticket): does this bank's recorded parse
+  // currency match the pool's RESOLVED asset? The chart layer cannot run the scan's pool
+  // resolution, so it judges against the best pool it can see — Data.pool, the per-token pool
+  // cache (aliased under BOTH the label and resolved keys by getPool, so it is found either
+  // way), then the persisted fallback — deriving the asset by the ONE shared poolAssetCode.
+  // Only a pool carrying raw amm_info can convict: with no resolved asset in view the label
+  // code stands (the scan remains the authority when it runs). A bank with NO bankCur was
+  // walked by a build that recorded none — untrusted (missing counts, per the ticket).
+  _bankCurMismatch(acct, meta) {
+    try {
+      if (!meta) return false;
+      const tkey = TK().issuer + '|' + curCode(TK().currency);
+      const byTok = Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool;
+      const pool = (Data.pool && Data.pool.account === acct) ? Data.pool : (byTok && byTok.account === acct ? byTok : (Data._poolFallback ? Data._poolFallback(tkey) : null));
+      const resolved = poolAssetCode(pool);
+      if (!resolved) return false;   // no resolved asset in view — cannot convict from here
+      return meta.bankCur !== resolved;
+    } catch (e) { return false; }
+  },
   _bankIncomplete() {
     try {
       if (typeof Data === 'undefined') return false;
@@ -6593,7 +6615,7 @@ const Chart = {
       if (!acct) return false;   // pool unresolved — the compute's own cold-start kick owns that case
       const meta = lsGet('ammhist_' + acct, null);
       if (!meta) return true;    // pool known, no bank yet → incomplete
-      return meta.state !== 'complete' || !proofProven(meta);   // judged by the ONE shared predicate (round 9) — a bank short any evidence item keeps the drive working
+      return meta.state !== 'complete' || !proofProven(meta) || this._bankCurMismatch(acct, meta);   // judged by the ONE shared predicate (round 9) PLUS the resolved-identity check (round 11) — a bank short any evidence item, or walked under the wrong currency, keeps the drive working
     } catch (e) { return false; }
   },
   _retrySource() {
