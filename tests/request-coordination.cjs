@@ -327,14 +327,14 @@ test('legacy shallow "complete" bank without proof is re-proven by a real scan, 
   c.XRPL = { req: (r) => {
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'n1', ts: 2000 }], marker: 'mA' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'seed0', ts: 500 }, { hash: 'n2', ts: 1000 }], marker: null } });   // the full walk re-covers the old trade, as the real ledger does
+    return Promise.resolve({ result: { transactions: [{ hash: 'seed0', ts: 500, TransactionType: 'AMMCreate' }, { hash: 'n2', ts: 1000 }], marker: null } });   // the full walk re-covers the old trade, as the real ledger does — and reaches the pool's creation
   } };
   const out = await D.ammTrades();
   assert.deepEqual(calls, [undefined, 'mA'], 'the legacy label did NOT short-circuit — a real scan walked from the newest page');
   assert.equal(out.length, 3, 'the re-proven history keeps the legacy trade');
   const banked = c.store['ammhist_rPOOLACC'];
   assert.equal(banked.state, 'complete');
-  assert.equal(banked.verified, 2, 'the completion now carries round-5 proof');
+  assert.equal(banked.verified, 3, 'the completion carries CURRENT proof (round 7: creation boundary reached)');
   assert.equal(banked.covOldestTrade, 500, 'coverage evidence records how far back the bank reaches');
 });
 
@@ -355,7 +355,7 @@ test('malformed account_tx responses can never certify completion (round 5)', as
     calls++;
     if (mode === 'malformed') return Promise.resolve({ result: {} });   // no transactions array, no marker — DOT's reproduction
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'g1', ts: 2000 }], marker: 'mA' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'g2', ts: 1000 }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'g2', ts: 1000, TransactionType: 'AMMCreate' }], marker: null } });
   } };
   const r1 = await D.ammTrades();
   assert.equal(calls, 13, 'the malformed page is retried inside the budget (1 + 12 under a frozen clock), then the run ends');
@@ -367,7 +367,7 @@ test('malformed account_tx responses can never certify completion (round 5)', as
   const r2 = await D.ammTrades();
   assert.equal(r2.length, 2);
   assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
-  assert.equal(c.store['ammhist_rPOOLACC'].verified, 2, 'a healthy terminal page earns the proof');
+  assert.equal(c.store['ammhist_rPOOLACC'].verified, 3, 'a healthy terminal page at the creation boundary earns the proof');
   assert.equal(c.store['ammhist_rPOOLACC'].covOldestTx, 1000, 'coverage tracks the oldest transaction actually seen');
 });
 
@@ -414,7 +414,7 @@ test('navigation pauses the scan at the next page boundary; returning resumes it
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'a1', ts: 3000 }], marker: 'm1' } });
     if (r.marker === 'm1') return Promise.resolve({ result: { transactions: [{ hash: 'a2', ts: 2000 }], marker: 'm2' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'a3', ts: 1000 }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'a3', ts: 1000, TransactionType: 'AMMCreate' }], marker: null } });
   } };
   const run = D.ammTrades();
   for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
@@ -433,7 +433,7 @@ test('navigation pauses the scan at the next page boundary; returning resumes it
   assert.equal(calls[before], 'm1', 'the resumed scan continues from the paused cursor');
   assert.equal(out2.length, 3, 'the full history lands after resume');
   assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
-  assert.equal(c.store['ammhist_rPOOLACC'].verified, 2);
+  assert.equal(c.store['ammhist_rPOOLACC'].verified, 3);   // current proof standard (round 7): the resumed walk reached the creation transaction
 });
 
 test('union persistence: legacy bank → new trade → odd-page pause → resume loses NOTHING (round 6, DOT acceptance)', async () => {
@@ -457,7 +457,7 @@ test('union persistence: legacy bank → new trade → odd-page pause → resume
   c.XRPL = { req: (r) => {
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'tN', ts: 4000 }], marker: 'm1' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 't3', ts: 1000 }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 't3', ts: 1000, TransactionType: 'AMMCreate' }], marker: null } });
   } };
   const run = D.ammTrades();
   for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
@@ -473,7 +473,7 @@ test('union persistence: legacy bank → new trade → odd-page pause → resume
   assert.equal(out2.length, 4, 'after resume, every fetched trade survives');
   const done = c.store['ammhist_rPOOLACC'];
   assert.equal(done.state, 'complete');
-  assert.equal(done.verified, 2, 'the completed walk earned its proof');
+  assert.equal(done.verified, 3, 'the completed walk earned its proof');
   assert.equal(done.covOldestTx, 1000, 'coverage chains across the pause: restart saw 4000, resume reached 1000');
 });
 
@@ -517,12 +517,12 @@ test('coverage chains across resumes, and a restart re-earns its own (round 6)',
   D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
   // (a) Resume inherits the chain: the bank already proved coverage to 1500; this segment only
   // sees down to 3000 — the chain's claim stays 1500, and completion is verified.
-  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500 };
+  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500, covCreate: true };
   c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'y', ts: 3000 }], marker: null } }) };
   await D.ammTrades();
   let banked = c.store['ammhist_rPOOLACC'];
   assert.equal(banked.covOldestTx, 1500, 'the resumed completion keeps the chain coverage (not reset to this segment)');
-  assert.equal(banked.verified, 2);
+  assert.equal(banked.verified, 3, 'creation evidence inherited through the chain earns current proof');
 });
 
 test('a restart re-earns its own coverage — stale legacy coverage is not inherited (round 6)', async () => {
@@ -541,10 +541,66 @@ test('a restart re-earns its own coverage — stale legacy coverage is not inher
   // A legacy bank carrying a STALE coverage value (100) it never proved to this build. The
   // re-proof restart must replace it with its own oldest-seen — not inherit the claim.
   c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'complete', marker: null, covOldestTx: 100 };
-  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'n', ts: 950 }], marker: null } }) };
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'n', ts: 950, TransactionType: 'AMMCreate' }], marker: null } }) };
   const out = await D.ammTrades();
   const banked = c.store['ammhist_rPOOLACC'];
   assert.equal(out.length, 2, 'the restart still unions the preserved trades');
   assert.equal(banked.covOldestTx, 950, 'coverage is the restart\u2019s own oldest-seen — the stale 100 was not inherited');
-  assert.equal(banked.verified, 2);
+  assert.equal(banked.verified, 3);
+});
+
+test('a nonempty recent-only terminal page cannot earn current proof (round 7, DOT repro)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  // DOT's round-6 reproduction: ONE recent transaction, no marker, terminal. Under the
+  // round-6 non-null gate this earned verified:2 — a transaction was seen. It never went
+  // anywhere NEAR the pool's creation, so under the creation-boundary standard it must not.
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'recent1', ts: 9000 }], marker: null } }) };
+  const out = await D.ammTrades();
+  assert.equal(out.length, 1);
+  const banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(banked.state, 'complete', 'the walk terminated and banked its data…');
+  assert.equal(banked.verified, undefined, '…but earned NO proof — the creation boundary was never reached');
+  assert.equal(banked.covCreate, false);
+  assert.equal(banked.covOldestTx, 9000, 'coverage honestly records the shallow reach');
+});
+
+test('a verified:2 bank cannot bypass re-proof under the current standard (round 7, DOT upgrade repro)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  const T = (hash, ts) => ({ hash, ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' });
+  // Michael's actual v135/v136 bank shape: fresh, 'complete', OLD-standard stamp, cov null.
+  // Round 6's readers trusted it and made zero history requests.
+  c.store['ammhist_rPOOLACC'] = { data: [T('old', 500)], ts: c.now(), state: 'complete', marker: null, verified: 2, covOldestTx: null };
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
+  const calls = [];
+  c.XRPL = { req: (r) => {
+    calls.push(r.marker);
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'n1', ts: 2000 }], marker: 'mA' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'birth', ts: 400, TransactionType: 'AMMCreate' }], marker: null } });
+  } };
+  const out = await D.ammTrades();
+  assert.equal(calls.length, 2, 'the old stamp did NOT short-circuit — a real re-proof walk ran');
+  assert.equal(out.length, 3, 'preserved trades union with the re-proof walk');
+  const banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(banked.verified, 3, 'the re-proof reached the creation boundary and earned current proof');
+  assert.equal(banked.covCreate, true);
+  assert.equal(banked.covOldestTx, 400);
 });

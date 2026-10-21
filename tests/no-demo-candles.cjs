@@ -197,13 +197,15 @@ test('history drive: an incomplete bank arms scheduler mode; ticks yield to node
   assert.ok(kicks > settled, 'the next tick dispatches the resumable scan');
 });
 
-test('_bankIncomplete: a legacy "complete" label without round-5 proof does not count as proven (round 5)', () => {
+test('_bankIncomplete: only CURRENT proof (verified >= 3, round 7) counts as proven', () => {
   const c = context();
   c.Data.pool = { _tkey: 'issuer-A|TOK', account: 'rPOOLACC' };
   c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'complete', marker: null };
   assert.equal(c.Chart._bankIncomplete(), true, 'legacy complete (no proof) → the drive keeps working');
   c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'complete', marker: null, verified: 2 };
-  assert.equal(c.Chart._bankIncomplete(), false, 'verified complete → proven, the drive stands down');
+  assert.equal(c.Chart._bankIncomplete(), true, 'an OLD-standard stamp (verified:2) no longer bypasses re-proof');
+  c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'complete', marker: null, verified: 3 };
+  assert.equal(c.Chart._bankIncomplete(), false, 'current proof → proven, the drive stands down');
   c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'interrupted', marker: null, verified: 2 };
   assert.equal(c.Chart._bankIncomplete(), true, 'interrupted is incomplete regardless of proof fields');
 });
