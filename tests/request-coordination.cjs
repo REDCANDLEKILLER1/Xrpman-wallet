@@ -106,17 +106,20 @@ test('tokenDetail: two concurrent consumers share one fetch', async () => {
   assert.equal(rb.exch, 0.5);
 });
 
-test('Gecko pool id uses the verified token-address form and USD-denominated candles', async () => {
+test('Gecko pool id uses the verified currency-first form and USD-denominated candles', async () => {
   const urls = [];
   const row = [1791000000, 1, 1.2, 0.9, 1.1, 5];
   const c = dataCtx(async (url) => { urls.push(url); return resp(200, { data: { attributes: { ohlcv_list: [row] } } }); });
   const rows = await c.Data._fetchGecko('1h');
   assert.ok(rows && rows.length === 1, 'candles returned');
-  assert.ok(urls[0].includes('/pools/rISSUER.TOK_XRP/'), 'pool id is issuer.currency (token address), got: ' + urls[0]);
+  // Round 4 correction (DOT, verified live against $XRPMAN's real pool): the id is
+  // CURRENCY.ISSUER_XRP with the currency in its true ledger form. The ticket-5 version of
+  // this test asserted issuer-first — that was the testing error that hid a working source.
+  assert.ok(urls[0].includes('/pools/TOK.rISSUER_XRP/'), 'pool id is currency.issuer (true currency first), got: ' + urls[0]);
   assert.ok(urls[0].includes('currency=usd'), 'candles requested in USD — the documented denomination for pair prices');
 });
 
-test('AMM deep scan: foreground lane on the chart screen + partial history banked at checkpoints (round 2)', async () => {
+test('AMM deep scan: foreground lane on the chart screen + partial history banked at checkpoints (rounds 2+4)', async () => {
   const c = dataCtx(async () => resp(200, {}));
   const D = c.Data;
   c.App = { tab: 'trades' };
@@ -138,13 +141,15 @@ test('AMM deep scan: foreground lane on the chart screen + partial history banke
     return Promise.resolve({ result: { transactions: pg.txs, marker: pg.marker } });
   } };
   const run = D.ammTrades();
-  for (let i = 0; i < 60 && !c.store['ammhist_rPOOLACC']; i++) await new Promise(r => setTimeout(r, 5));
+  // Round 4: checkpoints now bank every 2 pages (was 6) — poll until the frontier reaches m6.
+  for (let i = 0; i < 80 && !(c.store['ammhist_rPOOLACC'] && c.store['ammhist_rPOOLACC'].marker === 'm6'); i++) await new Promise(r => setTimeout(r, 5));
   const mid = c.store['ammhist_rPOOLACC'];
   assert.ok(mid, 'partial history persisted BEFORE the scan finished');
   assert.equal(mid.state, 'interrupted');
   assert.equal(mid.marker, 'm6');
   assert.equal(mid.data.length, 12, 'six pages × two trades banked at the checkpoint');
   assert.ok(calls.length >= 6 && calls.every(x => x.foreground === true), 'every page took the foreground lane while the chart is on screen');
+  for (let i = 0; i < 80 && !releaseLast; i++) await new Promise(r => setTimeout(r, 5));   // …and for the held last page to be requested
   releaseLast();
   const out = await run;
   assert.equal(out.length, 14);
@@ -162,4 +167,142 @@ test('deduped callers can ALL read the shared body (single-use Response, round 4
   assert.deepEqual(await s2.json(), { a: 1 }, 'second reader parses it too — no "Body has already been read"');
   assert.equal(await s2.text(), '{"a":1}', 'text() still available after json()');
   assert.deepEqual(await s1.json(), { a: 1 }, 'repeat reads keep working');
+});
+
+test('first-page failure banks a marker-less INCOMPLETE state, and the next call RESTARTS instead of serving it as fresh (round 4)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  // The trap, set up exactly as it occurs in the wild: a COMPLETE bank whose timestamp has gone
+  // STALE (>6h), so the next call really scans; the fresh scan's first page then fails, and the
+  // end-of-run persist banks { fresh ts, existing data, state 'interrupted', NO marker }. The old
+  // state machine read that as "fresh cache, nothing to resume" and served it forever.
+  const seedTrade = { hash: 'seed0', ts: 500, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' };
+  c.store['ammhist_rPOOLACC'] = { data: [seedTrade], ts: c.now() - 7 * 3600000, state: 'complete', marker: null, pages: 9 };
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;   // front-refresh has its own coverage; keep page counts scan-only here
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  let mode = 'fail';
+  const calls = [];
+  c.XRPL = { req: (r) => {
+    calls.push(r.marker);
+    if (mode === 'fail') return Promise.reject(new Error('socket closed'));
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'n1', ts: 2000 }], marker: 'mA' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'n2', ts: 1000 }], marker: null } });
+  } };
+  const r1 = await D.ammTrades();
+  assert.equal(calls.length, 13, 'first-page failure: the page is retried inside its 45s wall-clock budget up to the hard ceiling (12 retries under a frozen test clock), then the run ends interrupted');
+  assert.equal(r1.length, 1, 'the failure must not shrink the known history');
+  const banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(banked.state, 'interrupted', 'interruption is banked as INCOMPLETE…');
+  assert.ok(!banked.marker, '…with NO marker (the first page never landed) — the old trap state');
+  assert.equal(banked.data.length, 1, 'known history preserved');
+  mode = 'ok';
+  c.advance(21000);   // past the 20s resume cooldown
+  const before = calls.length;
+  const r2 = await D.ammTrades();
+  assert.ok(calls.length > before, 'the marker-less incomplete bank RESTARTED the scan (no fresh-cache trap)');
+  assert.equal(calls[before], undefined, 'restart begins from the newest page (no marker)');
+  assert.equal(r2.length, 3, 'seed + two restarted pages, deduped');
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete', 'the restarted scan reached the terminal page');
+});
+
+test('a parser exception releases the scan locks — the pool is not wedged (round 4)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  let explode = true;
+  D.parseTxList = (txs) => { if (explode) throw new Error('parser boom'); return txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' })); };
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'x1', ts: 1000 }], marker: null } }) };
+  await assert.rejects(D.ammTrades(), /parser boom/, 'the parser failure surfaces to the caller');
+  assert.equal(D._scan_rPOOLACC, false, 'the pool claim was released by the finally');
+  assert.equal(D['_scanP_rISSUER|TOK'], undefined, 'the token promise lock was released by the finally');
+  explode = false;
+  const out = await D.ammTrades();
+  assert.equal(out.length, 1, 'a later call scans normally — the exception did not wedge the pool');
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
+});
+
+test('a zero-swap page still advances the cursor, and the scan can terminate complete right after one (round 4)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.parseTxList = (txs) => txs.filter(tx => tx.priced).map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  const seen = [];
+  c.XRPL = { req: (r) => {
+    seen.push(r.marker);
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 's1', ts: 3000, priced: true }], marker: 'm1' } });
+    if (r.marker === 'm1') return Promise.resolve({ result: { transactions: [{ hash: 'z1', ts: 2000 }], marker: 'm2' } });   // page 2: transactions, ZERO priceable swaps
+    return Promise.resolve({ result: { transactions: [{ hash: 'z2', ts: 1000 }], marker: null } });                        // page 3: zero swaps again, terminal
+  } };
+  const out = await D.ammTrades();
+  assert.deepEqual(seen, [undefined, 'm1', 'm2'], 'the cursor advanced THROUGH the zero-swap page (m1 → m2)');
+  assert.equal(out.length, 1, 'only the one priceable trade was banked');
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete', 'terminal completion after zero-swap pages is a proven completion');
+});
+
+test('token switch mid-scan: the scan stays pinned to its token and invalidates only its own caches (round 4)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: { '7d|rISSUER|TOK': { data: [{}], ts: 111 }, '7d|rOTHER|OTOK': { data: [{}], ts: 222 } }, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  let releasePage2;
+  let n = 0;
+  c.XRPL = { req: () => {
+    n++;
+    if (n === 1) return Promise.resolve({ result: { transactions: [{ hash: 'a1', ts: 2000 }], marker: 'm1' } });
+    return new Promise(res => { releasePage2 = () => res({ result: { transactions: [{ hash: 'a2', ts: 1000 }], marker: null } }); });
+  } };
+  const run = D.ammTrades();
+  for (let i = 0; i < 40 && n < 2; i++) await new Promise(r => setTimeout(r, 5));
+  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // the user switches tokens mid-scan
+  releasePage2();
+  const out = await run;
+  assert.equal(out.length, 2, 'the scan finished ITS token\'s history');
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete', 'the completion banked under the pinned pool');
+  assert.equal(c.Chart._cc['7d|rISSUER|TOK'].ts, 0, 'the PINNED token\'s chart caches were invalidated');
+  assert.equal(c.Chart._cc['7d|rOTHER|OTOK'].ts, 222, 'the NEW token\'s caches were NOT touched by the old scan');
+});
+
+test('concurrent ammTrades calls share ONE scan operation (round 4 single-flight)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  let poolCalls = 0;
+  D.getPool = async () => { poolCalls++; await new Promise(r => setTimeout(r, 5)); return { account: 'rPOOLACC' }; };
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  let pages = 0;
+  c.XRPL = { req: () => { pages++; return Promise.resolve({ result: { transactions: [{ hash: 'p' + pages, ts: pages * 1000 }], marker: pages < 3 ? 'm' + pages : null } }); } };
+  const [a, b] = await Promise.all([D.ammTrades(), D.ammTrades()]);
+  assert.equal(poolCalls, 1, 'one pool resolution for both callers');
+  assert.equal(pages, 3, 'one scan paged — not two overlapping scans');
+  assert.deepEqual(a, b, 'both callers received the same history');
 });

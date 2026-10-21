@@ -151,3 +151,48 @@ test('fragile deep stub joins the self-recovery loop until real depth lands (rou
   assert.ok(!hasRetryTimer(), 'healthy deep commit clears the loop');
   assert.equal(c.Chart._nodataTries, 0, 'healthy commit resets the budget');
 });
+
+test('deep merge: a rich provider series keeps its window, and older ledger bars are prepended — not discarded (round 4)', async () => {
+  const c = context();
+  const nowSec = 1791133800, DAY = 86400;
+  c.Chart.tf = '24h';
+  // Provider: 50 consecutive daily bars, now-49d .. now (a rich, non-thin series).
+  const provider = Array.from({ length: 50 }, (_, i) => ({ time: nowSec - (49 - i) * DAY, open: 2, high: 2.2, low: 1.8, close: 2 + i * 0.001, volume: 5 }));
+  c.Data.ohlc = async () => provider.map(r => ({ ...r }));
+  c.Data.pool = { _tkey: 'issuer-A|TOK', account: 'rPOOLACC' };
+  c.Data._poolByToken = { 'issuer-A|TOK': { pool: { account: 'rPOOLACC' } } };
+  // Ledger bank: 20 consecutive daily trades, now-80d .. now-61d — ALL older than the provider window.
+  const trades = Array.from({ length: 20 }, (_, i) => ({ hash: 'L' + i, ts: (nowSec - (80 - i) * DAY) * 1000 + 3600000, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  c.storage['ammhist_rPOOLACC'] = { data: trades, ts: 1791133800000, state: 'complete', marker: null };
+  const built = await c.Chart._computeCandles('24h');
+  assert.ok(built && built.data && built.data.length, 'a series was built');
+  assert.equal(built.src, 'merged', 'the older ledger history merged into the provider series');
+  assert.equal(built.coverage.real, 70, 'all 50 provider bars + all 20 older ledger bars are real (pre-fill) rows');
+  const oldestLedgerBucket = Math.floor(trades[0].ts / 1000 / DAY) * DAY;
+  assert.equal(built.data[0].time, oldestLedgerBucket, 'the chart STARTS at the ledger history — launch-era bars are visible, not dropped');
+  const providerFirst = built.data.find(b => b.time === provider[0].time);
+  assert.ok(providerFirst && Math.abs(providerFirst.close - provider[0].close) < 1e-9, 'provider values inside their own window are untouched');
+});
+
+test('history drive: an incomplete bank arms scheduler mode; ticks yield to node deferral, then dispatch (round 4)', async () => {
+  const c = context();
+  c.Chart.tf = '24h';
+  c.Data.ohlc = async () => realCandles(30, 86400);
+  c.Data.pool = { _tkey: 'issuer-A|TOK', account: 'rPOOLACC' };
+  c.Data.freshenFront = () => Promise.resolve([]);
+  let kicks = 0;
+  c.Data.ammTrades = () => { kicks++; return Promise.resolve([]); };
+  // The pool is known and the bank exists but is INCOMPLETE (interrupted, no marker).
+  c.storage['ammhist_rPOOLACC'] = { data: [{ hash: 'x', ts: 1791000000000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rPOOLACC' }], ts: 1791133800000, state: 'interrupted', marker: null };
+  await c.Chart.render(); await flush(); await flush();
+  assert.equal(c.Chart._driveMode, 'complete', 'a healthy-looking deep chart with an unfinished bank arms the drive in scheduler mode');
+  assert.ok(c.timers.size && [...c.timers.values()].some(t => t.ms === 15000), 'the drive timer is armed');
+  const settled = kicks;
+  c.XRPL.shouldDeferBackground = () => true;   // node in a cooldown burst
+  c.fire(15000);
+  assert.equal(kicks, settled, 'a deferred tick dispatches NOTHING — the scheduler respects the cooldown');
+  assert.ok([...c.timers.values()].some(t => t.ms === 15000), '…and re-arms for the next tick instead of dying');
+  c.XRPL.shouldDeferBackground = () => false;   // burst over
+  c.fire(15000);
+  assert.ok(kicks > settled, 'the next tick dispatches the resumable scan');
+});
