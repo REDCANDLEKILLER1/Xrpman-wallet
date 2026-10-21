@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.143-gate-recovery';
+const APP_VERSION = 'v2.6.144-checkpoint-durability';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -2141,6 +2141,27 @@ const ageStr = ms => { if (!ms) return '—'; let s = (Date.now() - ms) / 1000; 
   if (h >= 1) return Math.floor(h) + 'h'; if (m >= 1) return Math.floor(m) + 'm'; return Math.floor(s) + 's'; };
 function lsGet(k, def) { try { const v = localStorage.getItem(VKEY + '_' + k); return v == null ? def : JSON.parse(v); } catch { return def; } }
 function lsSet(k, v) { try { localStorage.setItem(VKEY + '_' + k, JSON.stringify(v)); } catch {} }
+// VERIFIED WRITE (checkpoint-durability hotfix, DOT ticket): serialize once, classify any
+// storage exception (quota / security / other), then READ BACK and validate before
+// reporting success. lsSet stays silent for ordinary caches; history banks write through
+// this so a failed save can never again masquerade as a saved one.
+function lsSetVerified(k, v, validate) {
+  let payload;
+  try { payload = JSON.stringify(v); } catch (e) { return { ok: false, failure: 'serialization_failure', detail: (e && e.name) || 'error', bytes: 0 }; }
+  const bytes = payload.length;
+  try { localStorage.setItem(VKEY + '_' + k, payload); }
+  catch (e) {
+    const name = (e && e.name) || '';
+    const cls = /quota/i.test(name) || (e && e.code === 22) ? 'quota' : (/security/i.test(name) || (e && e.code === 18) ? 'security' : (name || 'unknown'));
+    return { ok: false, failure: 'write_exception', detail: cls, bytes };
+  }
+  try {
+    const raw = localStorage.getItem(VKEY + '_' + k);
+    const back = raw == null ? null : JSON.parse(raw);
+    if (!back || (validate && !validate(back))) return { ok: false, failure: 'readback_mismatch', detail: 'stored record failed validation', bytes };
+  } catch (e) { return { ok: false, failure: 'readback_mismatch', detail: (e && e.name) || 'error', bytes }; }
+  return { ok: true, bytes };
+}
 // PERSISTED-CACHE SCHEMA: the trade parser stores COMPUTED prices and the OHLC path stores normalized bars, so a
 // cache built by older logic keeps replaying stale data (old-parser price towers, mis-intervaled "6h" OHLC) long
 // after the code is fixed. Bump DATA_CACHE_VER whenever the parser or OHLC handling changes to purge those caches
@@ -4806,6 +4827,43 @@ const Data = {
   // that cache is EMPTY. Hooking the catch-up into ammTrades alone therefore fixed nothing on the path
   // that actually draws the candles — the log showed the front still frozen with the catch-up never once
   // running. Both callers go through here now.
+  // CHECKPOINT DURABILITY (XMEME hotfix, DOT ticket): every ammhist bank write goes through
+  // here. The write is VERIFIED — serialized once, stored via lsSetVerified, read back and
+  // validated — and classified on failure (write_exception quota/security, readback_mismatch,
+  // serialization_failure). A monotonic POSITION guard runs first: a write whose coverage is
+  // strictly dominated by the durable record (the durable record reaches at least as far
+  // back AND at least as far forward with at least as many trades, and strictly further
+  // on at least one axis), or the write is empty over a non-empty record, is refused as
+  // checkpoint_superseded, so a late async checkpoint can never rewind a bank. An
+  // identical-position restatement is NOT domination: a re-scan that fails must be able to
+  // re-state its own banked position as interrupted (round 4) — position, not count and
+  // not state alone, decides. On any failure the in-memory scan and the existing durable
+  // checkpoint are left exactly as they were, and the failure lands on the DBG record with
+  // the payload size (the capacity audit trail).
+  _ammBankWrite(acct, rec, op) {
+    const key = 'ammhist_' + acct;
+    const fp = acct.slice(0, 6) + '…' + acct.slice(-4);
+    const data = (rec && rec.data) || [];
+    const n = data.length;
+    const marker = rec && rec.marker ? 'present' : 'none';
+    let cur = null;
+    try { cur = lsGet(key, null); } catch (e) {}
+    if (cur && Array.isArray(cur.data) && cur.data.length) {
+      const cN = cur.data.length;
+      const cOld = cur.data[0] && cur.data[0].ts, cNew = cur.data[cN - 1] && cur.data[cN - 1].ts;
+      const rOld = n ? data[0].ts : null, rNew = n ? data[n - 1].ts : null;
+      const dominated = !n ||
+        (cOld != null && rOld != null && cNew != null && rNew != null && cOld <= rOld && cNew >= rNew && cN >= n && (cN > n || cOld < rOld || cNew > rNew));
+      if (dominated) {
+        DBG.warn('AMM bank write [' + op + '] ' + fp + ' · swaps=' + n + ' · marker=' + marker + ' · state=' + rec.state + ' · SUPERSEDED — durable record kept (swaps=' + cN + ', state=' + cur.state + ')');
+        return { ok: false, failure: 'checkpoint_superseded' };
+      }
+    }
+    const res = lsSetVerified(key, rec, (p) => !!p && Array.isArray(p.data) && p.data.length === n && p.state === rec.state && (!!p.marker === !!rec.marker) && p.bankCur === rec.bankCur);
+    if (res.ok) DBG.info('AMM bank write [' + op + '] ' + fp + ' · bytes=' + res.bytes + ' · swaps=' + n + ' · marker=' + marker + ' · state=' + rec.state + ' · verified');
+    else DBG.warn('AMM bank write [' + op + '] ' + fp + ' · bytes=' + (res.bytes || 0) + ' · swaps=' + n + ' · marker=' + marker + ' · state=' + rec.state + ' · FAILED ' + res.failure + (res.detail ? ':' + res.detail : '') + ' — durable checkpoint unchanged, in-memory scan preserved');
+    return res;
+  },
   async freshenFront(acct, have, ctx) {
     if (!acct || !have || !have.length) return have || [];
     const fk = '_front_' + acct;
@@ -4818,7 +4876,7 @@ const Data = {
       const seen = new Set(have.map(t => t.hash).filter(Boolean));
       const merged = have.concat(fresh.filter(t => t.hash && !seen.has(t.hash))).sort((a, b) => a.ts - b.ts);
       this['_ammtr_' + acct] = { data: merged, ts: now() };
-      try { const ls = lsGet('ammhist_' + acct, null) || {}; lsSet('ammhist_' + acct, Object.assign({}, ls, { data: merged, ts: now() })); } catch (e) {}
+      try { const ls = lsGet('ammhist_' + acct, null) || {}; this._ammBankWrite(acct, Object.assign({}, ls, { data: merged, ts: now() }), 'freshen'); } catch (e) {}
       // Candle sets built off the stale series have to be recomputed, but they are marked STALE, NOT
       // deleted: _computeCandles' no-downgrade rule weighs a new render against this entry, and deleting
       // it left nothing to weigh against — which is what let a sparse on-ledger recompute replace a rich
@@ -5070,7 +5128,7 @@ const Data = {
         // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
         // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
         // bank instead of re-serving the shallower cached series. Never shrinks the bank.
-        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
+        try { const d = finalTrades(); this._ammBankWrite(acct, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }, 'checkpoint'); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6). Durability is VERIFIED inside _ammBankWrite (checkpoint hotfix): read back + classified, and a dominated position can no longer overwrite a deeper durable record (the old count-only guard is gone — position decides)
         try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
         redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
@@ -5097,7 +5155,7 @@ const Data = {
       // however many transactions it holds, banks its data as an UNVERIFIED completion, which
       // every reader treats as recoverable. This is also what distinguishes a full walk from
       // the bottom of a truncated node's history.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const ev = createEvidence(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covCreateHash: ev.hash, covCreateLedger: ev.ledger, covCreateValidated: ev.validated, bankCur: scanCode, covOldestTrade: best.length ? best[0].ts : null, verified: 3 }; if (!proofProven(rec)) delete rec.verified; lsSet(lsk, rec); } catch (e) {} }   // the stamp is awarded BY the shared predicate (round 9): the candidate record must satisfy proofProven whole — stamp, evidence, hash, ledger, coverage, validation — or it banks unverified
+      { try { const cov = covNow(); const ev = createEvidence(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covCreateHash: ev.hash, covCreateLedger: ev.ledger, covCreateValidated: ev.validated, bankCur: scanCode, covOldestTrade: best.length ? best[0].ts : null, verified: 3 }; if (!proofProven(rec)) delete rec.verified; const w = this._ammBankWrite(acct, rec, 'complete'); if (!w.ok) DBG.warn('ammTrades ' + TKSYM() + ': completion NOT durably banked (' + w.failure + ') — the durable record keeps its last verified state; this session\'s in-memory history is unaffected'); } catch (e) {} }   // the stamp is awarded BY the shared predicate (round 9): the candidate record must satisfy proofProven whole — stamp, evidence, hash, ledger, coverage, validation — or it banks unverified. The bank write itself is verified (checkpoint hotfix): an unverified WRITE never wears the stamp either.
     } else {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
@@ -5109,7 +5167,7 @@ const Data = {
       // Persist the union series PLUS the advanced marker, so the NEXT chunk continues from
       // here — this is what makes page-cap continuation actually progress. Data and cursor
       // describe the SAME walk (round 6): the union contains every trade the cursor passed.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {} }
+      { try { this._ammBankWrite(acct, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }, 'persist'); } catch (e) {} }
     }
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
