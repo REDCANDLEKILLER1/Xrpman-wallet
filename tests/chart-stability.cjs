@@ -54,8 +54,8 @@ test('queued-cancel spinner survives bar redraw and clears on batch failure',asy
  const c=context();let reject;c.LocalAdapter.signSubmitBatch=()=>new Promise((_,r)=>reject=r);const p=c.LimitUI.cancelQueued();await flush();c.LimitUI._renderBar();assert.match(c.bar.innerHTML,/btn-spin/);assert.match(c.bar.innerHTML,/Stop/);reject(new Error('offline'));await p;assert.equal(c.LimitUI._busy,false);assert.doesNotMatch(c.bar.innerHTML,/btn-spin/);assert.equal(c.LimitUI._queue.size,2);
 });
 
-test('a stalled provider releases the spinner at nine seconds and later real candles can refresh',async()=>{
- const c=context();let resolve;c.Data.ohlc=()=>new Promise(r=>resolve=r);c.Data._poolFallback=()=>({price:1});c.Chart.tf='1m';const p=c.Chart.render();await flush();c.fire(9000);await p;assert.equal(c.Chart._renderBusy,false);assert.equal(c.Chart._candleSource,'demo');assert.equal(c.drawn[1].time-c.drawn[0].time,60);assert.match(c.el('lowact').textContent,/last known price/);
+test('a stalled provider releases the spinner at nine seconds into the honest no-data state (no demo bars)',async()=>{
+ const c=context();let resolve;c.Data.ohlc=()=>new Promise(r=>resolve=r);c.Data._poolFallback=()=>({price:1});c.Chart.tf='1m';const p=c.Chart.render();await flush();c.fire(9000);await p;assert.equal(c.Chart._renderBusy,false);assert.equal(c.Chart._candleSource,null);assert.ok(Array.isArray(c.Chart._rows)&&c.Chart._rows.length===0);assert.match(c.el('chartNoData').innerHTML,/No chart data available/);assert.match(c.el('chartNoData').innerHTML,/Chart\.retry\(\)/);
  resolve(candles(60));await flush();assert.equal(c.Chart._candleSource,'live');assert.equal(c.drawn.length,25);
 });
 test('rapid timeframe changes reuse an in-flight build for the same token/timeframe',async()=>{

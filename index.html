@@ -1266,6 +1266,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
   <div id="chart">
     <div id="chartLoad" class="chart-load"><div class="spinner"></div><span>Loading chart…</span></div>
     <div id="lowact" class="lowact hidden">⚠ Low activity — limited trade history</div>
+    <div id="chartNoData" class="lowact hidden" style="pointer-events:auto"></div>
     <button class="chart-expand" style="right:79px" title="Order book (movable window)" onclick="OrderBookWin.open()">📖</button>
     <button class="chart-expand" style="right:43px" title="Reset zoom / fit" onclick="Chart.resetView()">⤢</button>
     <button id="chartExpand" class="chart-expand" title="Pop out chart (movable window)" onclick="ChartWin.open()">⛶</button>
@@ -2018,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.129-inbox-offer-decline';
+const APP_VERSION = 'v2.6.144-tx-persistence';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3489,7 +3490,7 @@ const DBG = {
       el.scrollTop = el.scrollHeight;
     }
   },
-  text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\n\n' + this.buf.map(e => e.line).join('\n'); },
+  text() { return 'XRPMan Terminal ' + APP_VERSION + '\nUA: ' + navigator.userAgent + '\nURL: ' + location.href + '\nXaman proxy: ' + CONFIG.xamanProxyBase + '\nProviders: ' + JSON.stringify((typeof Data !== 'undefined' && Data.telemetry) ? Data.telemetry() : {}) + '\n\n' + this.buf.map(e => e.line).join('\n'); },
   copy() { navigator.clipboard.writeText(this.text()).then(() => toast('Debug log copied — paste it to share', 'ok', 3000)).catch(() => toast('Copy failed — long-press to select', 'err')); },
   // One-tap bug report: open the user's email to the builder with the log pre-filled. mailto bodies are
   // length-limited, so we send the header + most-recent lines and copy the FULL log to the clipboard too.
@@ -4292,20 +4293,26 @@ const MarketData = {
 
   async _get(url, retries = 2) {
     // Market-cap / volume / token metadata must NEVER be coupled to the chart's rate-limit backoff — a chart
-    // OHLC pause was blanking MC & volume across the app. This path stays independent and simple, exactly as
-    // before. It still attaches the API key (via query param) so it benefits from the higher quota too.
+    // OHLC pause was blanking MC & volume across the app. This path keeps its own lightweight retry, BUT it
+    // shares the coordination layer (PR #55 ticket 5): identical in-flight requests dedupe into one, and a
+    // 429 raises the shared xrpl.to cooldown that every consumer (metadata AND chart) honors — the old
+    // blind 700ms retry against a 429 is gone; retries wait out the shared cooldown instead.
     const isXrplto = /api\.xrpl\.to/.test(url);
     const _a = isXrplto ? xrpltoAuth(url) : { url, headers: {} };
     for (let i = 0; i <= retries; i++) {
       try {
-        if (isXrplto) await Data._xrpltoSlot();   // stagger so metadata + chart calls don't burst the rate limit together
-        const r = await fetch(_a.url, { cache: 'no-store', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });   // never let a stalled socket hang metadata forever
-        if (r.status === 429) { await new Promise(s => setTimeout(s, 700)); continue; }
+        if (isXrplto) {
+          const cool = Data._cooling('xrplto');
+          if (cool > 0) { DBG.info('GET ' + url + ': shared xrpl.to cooldown ' + Math.round(cool / 1000) + 's — not retrying into the 429'); return null; }
+          await Data._xrpltoSlot();   // stagger so metadata + chart calls don't burst the rate limit together
+        }
+        const r = await Data._httpGet(_a.url, _a.url, { provider: isXrplto ? 'xrplto' : 'http', fetchOpts: { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined } });   // never let a stalled socket hang metadata forever
+        if (r.status === 429) { if (isXrplto) Data._note429('xrplto', r.retryAfterMs); if (i < retries) continue; DBG.warn('GET ' + url + ' → 429 (rate limited, gave up)'); return null; }
         if (!r.ok) { DBG.warn('GET ' + url + ' → ' + r.status); return null; }
         return await r.json();
       } catch (e) { DBG.warn('GET fail ' + url + ': ' + e.message); return null; }
     }
-    DBG.warn('GET ' + url + ' → 429 (rate limited, gave up)'); return null;
+    return null;
   },
   async searchTokens(q) {
     q = (q || '').trim(); if (!q) return [];
@@ -4380,8 +4387,21 @@ const MarketData = {
     return null;
   },
   async tokenDetail() {
-    const j = await this._getDetail(TK().issuer + '_' + curCode(TK().currency));
-    return j ? (j.token || j.data || j) : null;
+    // In-flight dedupe (PR #55 ticket 5): two chart-page consumers poll this every ~30s — concurrent
+    // calls for the same token share ONE underlying fetch instead of fanning out duplicates.
+    const slug = TK().issuer + '_' + curCode(TK().currency);
+    this._detailFlight = this._detailFlight || {};
+    if (this._detailFlight[slug]) return this._detailFlight[slug];
+    const flight = (async () => {
+      try {
+        const j = await this._getDetail(slug);
+        return j ? (j.token || j.data || j) : null;
+      } finally {
+        if (this._detailFlight[slug] === flight) delete this._detailFlight[slug];
+      }
+    })();
+    this._detailFlight[slug] = flight;
+    return flight;
   },
   // XRP spot price for ANY token (used to value wallet holdings), cached ~60s. `exch` is already in XRP.
   _priceCache: {},
@@ -4398,8 +4418,89 @@ const MarketData = {
   }
 };
 
+/* PROOF-PREDICATE:BEGIN — the ONE proof standard (round 9, DOT audit) + the ONE resolved-identity
+   derivation (round 11). A bank is PROVEN only when its completion stamp is backed by the full
+   evidence set: the creation claim, the matched creation transaction's hash, a valid creation
+   ledger, coverage, and validation evidence. The completion gate stamps by this predicate and
+   every reader judges by it — one definition, so the standard cannot diverge between the writer
+   and its readers. poolAssetCode is the matching single source for a pool's ledger-true currency:
+   the scan resolves its parse identity by it, and the chart readers judge bank identity against
+   it. (The test harnesses extract this block verbatim; keep the markers intact.) */
+function proofProven(m) { return !!(m && m.verified >= 3 && m.covCreate && m.covCreateHash && m.covCreateLedger > 0 && m.covOldestTx && m.covCreateValidated); }
+function poolAssetCode(pool) { try { const ra = pool && pool.raw; const to = ra && (typeof ra.amount === 'object' ? ra.amount : ra.amount2); return (to && to.currency) || null; } catch (e) { return null; } }
+/* PROOF-PREDICATE:END */
+
 const Data = {
   pool: null, poolTs: 0,
+
+  // ── Provider request coordination (PR #55 ticket 5) ─────────────────────────────────────────
+  // One coordination point for every xrpl.to / GeckoTerminal / OnTheDEX HTTP call: concurrent
+  // identical requests share ONE flight; a 429 anywhere raises ONE shared cooldown the others
+  // honor (exponential backoff + jitter, Retry-After respected); and every call feeds provider
+  // telemetry (ok/fail counts, 429s, last status, last latency) so rate-limit pain is visible in
+  // the debug log instead of being guessed at. Before this, metadata retries hammered a 429
+  // every 700ms and each consumer kept its own idea of the cooldown.
+  _coord: { flights: new Map(), coolUntil: {}, coolN: {}, tele: {} },
+  _retryAfterMs(r) {
+    try {
+      const h = r && r.headers && typeof r.headers.get === 'function' ? r.headers.get('Retry-After') : null;
+      if (h == null) return 0;
+      const s = Number(h);
+      if (Number.isFinite(s) && s >= 0) return s * 1000;
+      const t = Date.parse(h); return Number.isFinite(t) ? Math.max(0, t - Date.now()) : 0;
+    } catch (e) { return 0; }
+  },
+  _coolMs(provider, retryAfterMs) {   // exponential backoff + jitter; Retry-After is a floor, never a ceiling we undercut
+    const n = this._coord.coolN[provider] = (this._coord.coolN[provider] || 0) + 1;
+    const exp = Math.min(60000, 2000 * Math.pow(2, n - 1));
+    const jit = Math.floor(exp * 0.25 * Math.random());
+    return Math.max(retryAfterMs || 0, exp + jit);
+  },
+  _note429(provider, retryAfterMs) {
+    const ms = this._coolMs(provider, retryAfterMs);
+    const until = now() + ms;
+    if (until > (this._coord.coolUntil[provider] || 0)) this._coord.coolUntil[provider] = until;
+    this._tele(provider).r429++;
+    DBG.warn('Provider ' + provider + ': 429 → shared cooldown ' + Math.round(ms / 1000) + 's (strike ' + this._coord.coolN[provider] + ')');
+    return ms;
+  },
+  _cooling(provider) { const u = this._coord.coolUntil[provider] || 0; return u > now() ? u - now() : 0; },
+  _tele(provider) { return this._coord.tele[provider] || (this._coord.tele[provider] = { ok: 0, fail: 0, r429: 0, lastStatus: 0, lastMs: 0 }); },
+  _teleNote(provider, status, ms, ok) { const t = this._tele(provider); if (ok) { t.ok++; this._coord.coolN[provider] = 0; } else t.fail++; t.lastStatus = status || 0; t.lastMs = ms || 0; },
+  telemetry() {   // surfaced for the debug log / support exports
+    const out = {};
+    for (const k of Object.keys(this._coord.tele)) { const t = this._coord.tele[k]; out[k] = { ok: t.ok, fail: t.fail, r429: t.r429, lastStatus: t.lastStatus, lastMs: t.lastMs, coolingMs: this._cooling(k) }; }
+    return out;
+  },
+  // GET JSON with in-flight dedup (keyed by URL) + telemetry. HTTP status stays visible to the
+  // caller ({ok, status, json(), text(), retryAfterMs}) — dedup shares the flight, not the parse.
+  async _httpGet(key, url, opts) {
+    const existing = this._coord.flights.get(key);
+    if (existing) return existing;
+    const t0 = now();
+    const flight = (async () => {
+      const provider = (opts && opts.provider) || 'http';
+      try {
+        const r = await fetch(url, (opts && opts.fetchOpts) || { cache: 'no-store' });
+        // Read the body ONCE, here inside the flight: a fetch Response body is single-use, and this
+        // shaped result is SHARED by every deduped caller — delegating json()/text() to the raw
+        // response made the second reader fail with 'Body has already been read' (reported by DOT,
+        // verified in this code). Callers now read the cached text / a fresh parse of it, any
+        // number of times, in any order.
+        const bodyText = await r.text();
+        const shaped = { ok: r.ok, status: r.status, retryAfterMs: this._retryAfterMs(r), json: () => Promise.resolve().then(() => JSON.parse(bodyText)), text: () => Promise.resolve(bodyText) };
+        this._teleNote(provider, r.status, now() - t0, r.ok);
+        return shaped;
+      } catch (e) {
+        this._teleNote(provider, 0, now() - t0, false);
+        throw e;
+      } finally {
+        if (this._coord.flights.get(key) === flight) this._coord.flights.delete(key);
+      }
+    })();
+    this._coord.flights.set(key, flight);
+    return flight;
+  },
 
   // Currency-code variants to try: the configured one, plus the same with a leading '$' toggled.
   // Most tokens mint the bare ticker (XMEME); a few include the symbol ($XRPMAN). We try both and
@@ -4409,10 +4510,12 @@ const Data = {
     const alt = cur[0] === '$' ? cur.slice(1) : '$' + cur;
     return [cur, alt];
   },
-  async getPool(force, opts = {}) {
+  async getPool(force, opts = {}, pinIss) {
     // Snapshot the token this probe is FOR, before any await. Identity = issuer (tokens are distinct issuers);
     // the currency may legitimately self-heal ($XMEME→XMEME), so we compare issuer, not the mutable currency.
-    const iss = TK().issuer, curSnap = TK().currency, tkey = iss + '|' + curCode(curSnap);
+    // pinIss (round 4): a caller that already pinned its token (the deep scan) passes its issuer so a
+    // mid-flight token switch can't make this probe resolve the NEW token's pool for the OLD scan.
+    const iss = pinIss || TK().issuer, curSnap = TK().currency, tkey = iss + '|' + curCode(curSnap);
     const active = () => TK().issuer === iss;   // is THIS token still the selected one?
     this._poolByToken = this._poolByToken || {};
     if (!force && active() && this.pool && this.pool._tkey === tkey && now() - this.poolTs < 15000) return this.pool;
@@ -4647,6 +4750,29 @@ const Data = {
     const r = await XRPL.req({ command: 'account_tx', account: addr, limit, ledger_index_min: -1, ledger_index_max: -1 });
     return this.parseTxList(r.result.transactions || [], { acct: addr });   // match the XRP leg to the scanned account, not the largest unrelated delta
   },
+  _issTradesMemo: {},
+  // ONE issuer account_tx (limit 80) shared by the Orders pane's All Trades and Traders tabs
+  // (Orders/Tx follow-up, DOT ticket 3): concurrent callers share the single flight, and a
+  // completed result is reused for 60s. Failures are never memoized — the next caller
+  // retries. The parse is pinned to the currency requested, not whatever token is live when
+  // the response lands.
+  issuerTrades(iss, code) {
+    const key = iss + '|' + (code || '');
+    const memo = this._issTradesMemo[key];
+    if (memo && (!memo.ts || Date.now() - memo.ts < 60000)) { memo.shared = true; return memo.promise; }
+    const rec = { ts: 0, shared: false, promise: null };
+    rec.promise = (async () => {
+      const r = await XRPL.req({ command: 'account_tx', account: iss, limit: 80, ledger_index_min: -1, ledger_index_max: -1 });
+      const trades = this.parseTxList(r.result.transactions || [], code ? { code } : {});
+      rec.ts = Date.now();
+      return { trades, shared: rec.shared };
+    })();
+    rec.promise.catch(() => { if (this._issTradesMemo[key] === rec) delete this._issTradesMemo[key]; });
+    this._issTradesMemo[key] = rec;
+    const keys = Object.keys(this._issTradesMemo);
+    if (keys.length > 8) delete this._issTradesMemo[keys[0]];
+    return rec.promise;
+  },
   // ── FUTURE (design note, NOT yet implemented — separate phase) ─────────────────────────────────────────
   // Parallel-history via TWO INDEPENDENT xrpl.Client instances (never the shared singleton), each paginating
   // its OWN non-overlapping ledger range with its OWN marker:
@@ -4729,15 +4855,47 @@ const Data = {
     } catch (e) { DBG.warn('front catch-up failed: ' + ((e && e.message) || e)); return have; }
   },
 
+  // Single-flight owner for the deep scan (round 4, DOT points 2+4): the token identity is PINNED
+  // here, synchronously, before the first await — and the in-flight promise is registered under
+  // that pinned identity in the same tick. The old flow set its scan lock only after getPool() and
+  // freshenFront() had awaited, so overlapping calls could both pass the check and run two scans
+  // over one pool; a token switch mid-flight could also redirect completion work. Concurrent
+  // callers now share the ONE operation; it is released in finally, including on parser failures.
   async ammTrades() {
+    const pinIss = TK().issuer, pinCode = curCode(TK().currency), pinKey = '_scanP_' + pinIss + '|' + pinCode;
+    if (this[pinKey]) return this[pinKey];
+    const op = this._ammTradesRun(pinIss, pinCode);
+    this[pinKey] = op;
+    try { return await op; } finally { if (this[pinKey] === op) delete this[pinKey]; }
+  },
+
+  async _ammTradesRun(pinIss, pinCode) {
     let pool = null;
-    try { pool = await this.getPool(); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
+    try { pool = await this.getPool(false, {}, pinIss); } catch (e) { DBG.warn('ammTrades getPool failed: ' + e.message); }
     const acct = pool && pool.account;
     if (!acct) { DBG.warn('ammTrades: no AMM pool account for ' + TKSYM() + ' (pool=' + (pool ? 'no .account' : 'null') + ') — can\'t reconstruct'); return []; }
-    const scanCode = curCode(TK().currency), scanIss = TK().issuer;   // PIN parse identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
+    // RESOLVED PARSE IDENTITY (round 10, DOT ticket): the pin came from the token's LABEL
+    // (curCode of '$XMEME' keeps its '$'), but the parser matches the LEDGER's currency string
+    // exactly — so a label/ledger mismatch parses every page to ZERO trades while the cursor
+    // advances past them (the XMEME defect, reproduced by DOT and seen in the v138 phone log:
+    // 1,200 transactions read, 0 swaps, cursor banked). The resolved pool's raw amm_info
+    // carries the true string on its token side — re-derive the scan's code from the pool's
+    // ACTUAL asset. Fallback/cache pools carry no raw asset; the pinned label code stands.
+    let scanCode = pinCode;
+    scanCode = poolAssetCode(pool) || pinCode;   // the ONE derivation (shared block) — from the pool's ACTUAL asset
+    if (scanCode !== pinCode) { try { DBG.info('AMM scan identity: label code "' + pinCode + '" → pool asset "' + scanCode + '"'); } catch (e) {} }
+    const scanIss = pinIss;   // PINNED identity for the whole scan — a mid-scan token switch must not reinterpret pages (BLOCKER 8)
     const pdiag = { parsed: 0, priced: 0, accountLeg: 0, deliveredLeg: 0, unresolved: 0, prices: [] };   // parser-stage coverage, BEFORE the positive-price filter
     const ck = '_ammtr_' + acct, lsk = 'ammhist_' + acct, sk = '_scan_' + acct, rk = '_resume_' + acct;
     let ls = lsGet(lsk, null);
+    // Claim the pool the moment it is known (round 4, DOT point 2): freshenFront below awaits, and a
+    // second scan arriving at this pool must see the claim BEFORE that await. The token-pinned
+    // promise (ammTrades) serializes same-token calls; this guard covers cross-token arrivals at
+    // the same pool. Everything after the claim sits in a try whose finally releases it — including
+    // on parser failures, which previously could wedge the pool's scan lock forever.
+    if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan already owns this pool — serve what we have
+    this[sk] = true;
+    try {
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
     // yet (a first scan already starts from the newest).
@@ -4747,28 +4905,73 @@ const Data = {
     }
     const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
     const lsInterrupted = !!(ls && ls.state === 'interrupted');
-    // A busy pool that hit the 200-page cap keeps a marker → it is NOT finished, it is RESUMABLE. Treat page-cap
-    // (with a marker) exactly like interrupted: serve its cache instantly, but keep deepening from the marker.
-    const lsPageCap = !!(ls && ls.state === 'page-cap' && ls.marker);
-    const lsResumable = (lsInterrupted || lsPageCap) && !!(ls && ls.marker);
+    // A busy pool that hit the 200-page cap is NOT finished, it is RESUMABLE. Treat page-cap exactly
+    // like interrupted: serve its cache instantly, but keep deepening from the marker.
+    const lsPageCap = !!(ls && ls.state === 'page-cap');
+    // INCOMPLETE is tracked by STATE, independent of the marker (round 4, DOT point 1): an interrupted
+    // run whose first page failed has NO marker — it is still incomplete, and its resume is a RESTART
+    // from the newest page (the merge dedupes the overlap), never the 6h fresh-cache return below,
+    // which used to strand exactly that state forever while the chart quietly freshened the front.
+    // UNVERIFIED completions are incomplete too (round 5, DOT audit): banks banked by older builds
+    // can carry a 'complete' label the do-while trap handed out for free — without the current
+    // proof they are treated as recoverable and re-proven by a real scan. The trades are
+    // preserved either way; only the LABEL is distrusted. No storage clearing is ever required.
+    // The proof STANDARD rises by version (round 7) and is judged by ONE predicate (round 9,
+    // proofProven): stamp + creation evidence + hash + ledger + coverage + validation, or the
+    // bank is re-proven with its trades preserved. No reader keeps a private copy of the rule.
+    const lsWrongCur = !!(ls && ls.state === 'complete' && ls.bankCur !== scanCode);   // a completed bank walked under a DIFFERENT parse currency than the pool's actual asset — or by a build that recorded none (round 11, DOT ticket: missing bankCur is untrusted too, it can retain wrong-currency history)
+    const lsUnverified = !!(ls && ls.state === 'complete' && (!proofProven(ls) || lsWrongCur));   // a complete bank RECORDED under the wrong currency re-proves too — its walk may have seen nothing it could price
+    const lsResumable = lsInterrupted || lsPageCap || lsUnverified;
     // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
     if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsResumable) return this[ck].data;
     // A COMPLETE persistent cache (or a still-fresh non-resumable one) → serve instantly, no rescan.
     if (lsFresh && !lsResumable) { this[ck] = { data: ls.data, ts: now() }; DBG.info('AMM trades ' + TKSYM() + ': ' + ls.data.length + ' (cached)'); return ls.data; }
-    if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan is already running — return what we have
     // Resume cooldown: if we attempted a resume very recently, serve what we have instead of re-scanning. The
     // scan's own redraw() re-invokes this, so without a cooldown a still-down provider would loop resume→fail.
     if (this[rk] && this[rk].at && (now() - this[rk].at < 20000)) { const have = (this[ck] && this[ck].data) || (ls && ls.data) || []; if (have.length) { this[ck] = { data: have, ts: now() }; return have; } }
-    this[sk] = true;
     // Whatever deep history we already have — an INTERRUPTED scan must NEVER shrink this (BLOCKER 1/2).
     const existing = (this[ck] && this[ck].data && this[ck].data.length) ? this[ck].data.slice()
                    : (ls && ls.data && ls.data.length) ? ls.data.slice() : [];
     if (existing.length) this[ck] = { data: existing, ts: now() };   // keep it available to concurrent callers during the (re)scan
+    // UNTRUSTED CURSOR (round 10, DOT ticket): saved progress is only as good as the identity
+    // that walked it. An interrupted/page-cap bank whose marker was banked under a different
+    // parse currency — or by a build that recorded none — may have paged PAST trades it could
+    // not see. Its marker (and any same-session resume record) is discarded: the walk restarts
+    // from the newest page under the resolved identity and re-covers the skipped pages. The
+    // TRADES are preserved — the union seed below already holds them, and the restart's pages
+    // dedupe against them. A bank whose bankCur matches the pool's asset resumes normally.
+    if (ls && ls.bankCur !== scanCode && (lsInterrupted || lsPageCap) && ls.marker) { try { DBG.info('AMM scan ' + acct + ': banked cursor discarded (walked under ' + (ls.bankCur || 'an unrecorded currency') + ', pool asset is ' + scanCode + ') — restarting, trades preserved'); } catch (e) {} ls = Object.assign({}, ls, { marker: null }); if (this[rk]) delete this[rk]; }
     // RESUME: continue an interrupted OR page-capped scan from its last successful marker instead of restarting.
     const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
-    const seed = (resume && existing.length) ? existing.slice() : [];   // already-parsed trades to merge back in
+    // UNION SEEDING (round 6, DOT blocker 1): EVERY run — resume or restart — seeds its merge
+    // from the preserved bank. A restart used to seed nothing, so the merge held only the new
+    // fetches; the end block then chose between the arrays BY COUNT, kept the old bank — and
+    // still saved the ADVANCED cursor, discarding the fetched trades the cursor had passed.
+    // Seeded, the union is the only array there is: fetched trades can never be dropped while
+    // their cursor is kept.
+    const seed = existing.length ? existing.slice() : [];   // already-parsed trades to merge back in
     const resuming = !!(resume && resume.marker);
-    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false;
+    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false, pageStartedAt = 0, oldestSeenTx = 0;
+    // COVERAGE CHAIN (round 6, DOT blocker 2): how far back the walk has PROVABLY reached.
+    // A resumed run inherits the bank's coverage — its marker continues the same walk. A
+    // RESTART inherits nothing: it re-walks from the newest page and must re-earn coverage
+    // with its own eyes. The chain is preserved across checkpoints, pauses and resumes.
+    const bankCov = (ls && ls.covOldestTx) || 0;
+    const inheritedCov = resuming ? bankCov : 0;
+    // CREATION EVIDENCE (round 7, DOT audit): the chain also tracks whether any segment SAW
+    // the pool account's AMMCreate — the transaction that BORNED the account. Nothing older
+    // exists, so a chain that saw it demonstrably reached the beginning; a chain that never
+    // did may merely have reached the bottom of a truncated node's history. Inherited on
+    // resume like coverage; a restart starts unproven.
+    const inheritedCreate = resuming ? !!(ls && ls.covCreate) : false;
+    let sawCreate = false;
+    // The EVIDENCE behind the creation claim (round 8, DOT audit): the matched creation
+    // transaction's hash + ledger, carried through the chain like the claim itself. A bare
+    // covCreate flag without its hash is not proof any reader accepts.
+    const inheritedCreateHash = resuming ? ((ls && ls.covCreateHash) || null) : null;
+    const inheritedCreateLedger = resuming ? ((ls && ls.covCreateLedger) || null) : null;
+    const inheritedCreateValidated = resuming ? !!(ls && ls.covCreateValidated) : false;
+    let createHash = null, createLedger = null, createValidated = false;
     if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
     const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
     const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
@@ -4799,39 +5002,108 @@ const Data = {
     };
     const commitProgress = () => { const d = finalTrades(); if (!(this[ck] && this[ck].data) || d.length >= this[ck].data.length) this[ck] = { data: d, ts: now() }; return d; };
     const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
+    // Clean pause (round 5, DOT audit point 4): the scan belongs to the screen and token that
+    // started it. Before every page (and every retry) it re-checks: same pinned token, chart tab
+    // still showing, page visible. On any change it stops WITHOUT completing — the shared end
+    // block persists the last fully processed page + cursor and releases the locks, and the
+    // chart's drive resumes it when the user comes back. This is also what keeps the loader
+    // concentrated on the screen the user is actually looking at.
+    const shouldPause = () => { try { if (typeof document !== 'undefined' && document.hidden) return true; if (typeof App !== 'undefined' && App.tab !== 'trades') return true; if (TK().issuer !== scanIss) return true; } catch (e) {} return false; };
+    // The coverage this run can claim SO FAR: the chain's oldest seen, extended by this run's
+    // own eyes. Null until the walk has seen at least one transaction — a terminal page over
+    // an unseen range proves nothing (round 6, DOT blocker 2).
+    const covNow = () => { const seen = oldestSeenTx || 0; const c = (inheritedCov && seen) ? Math.min(inheritedCov, seen) : (inheritedCov || seen); return c || null; };
+    const createNow = () => inheritedCreate || sawCreate;   // has the CHAIN reached the pool's creation transaction yet?
+    const createEvidence = () => ({ hash: createHash || inheritedCreateHash || null, ledger: createLedger != null ? createLedger : (inheritedCreateLedger != null ? inheritedCreateLedger : null), validated: (createValidated || inheritedCreateValidated) || null });
+    // CREATION MATCH (round 8, DOT audit; envelope + validation tightened round 9): transaction
+    // TYPE alone is not evidence — an AMMCreate can fail, and one in the stream could concern a
+    // different account. The match requires a SUCCESSFUL AMMCreate whose metadata shows a
+    // CreatedNode AccountRoot for THE PINNED POOL ACCOUNT — the exact moment this account was
+    // born — delivered VALIDATED: an explicit validated:false on either envelope layer
+    // disqualifies, and validation evidence must be present (the app's history requests span
+    // the validated range, so real entries carry it). Both response envelopes are normalized:
+    // legacy places hash/ledger inside the transaction; API v2 places them on the enclosing
+    // entry alongside tx_json — read either, or the hash is lost and proof can never be earned.
+    const matchCreate = (e) => {
+      const t = (e && (e.tx || e.tx_json)) || e || {};
+      if (t.TransactionType !== 'AMMCreate') return null;
+      const meta = (e && (e.meta || e.metadata)) || t.meta || null;
+      if (!meta || meta.TransactionResult !== 'tesSUCCESS') return null;   // a failed create creates nothing
+      const evFlag = e && e.validated, tvFlag = t.validated;
+      if (evFlag === false || tvFlag === false) return null;              // explicitly unvalidated never qualifies
+      if (!(evFlag === true || tvFlag === true)) return null;             // validation evidence must be present
+      const nodes = Array.isArray(meta.AffectedNodes) ? meta.AffectedNodes : [];
+      for (const n of nodes) { const cn = n && n.CreatedNode; if (cn && cn.LedgerEntryType === 'AccountRoot' && cn.NewFields && cn.NewFields.Account === acct) return { hash: t.hash || (e && e.hash) || null, ledger: (t.ledger_index != null ? t.ledger_index : (e && e.ledger_index != null ? e.ledger_index : null)), validated: true }; }
+      return null;
+    };
     do {
-      let r;
-      try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }); }
-      catch (e) {
-        // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
-        // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
-        // then may we drop it) vs. a transport/timeout/overload failure (marker must be KEPT for resume).
-        const em = (e && e.message || '') + ' ' + ((e && e.data && (e.data.error || '')) + ' ' + ((e && e.data && e.data.error_message) || ''));
-        if (/too much load|slow down|rate limit|not (?:enabled|available)/i.test(em) && throttleRetries < 5) { throttleRetries++; await new Promise(s => setTimeout(s, 1500)); continue; }
-        markerInvalid = /marker/i.test(em) && /invalid|malformed|\bbad\b|not ?found|deprecated/i.test(em);   // ONLY an explicit marker rejection — never a transport/timeout/overload failure
-        // A transient TRANSPORT failure (socket closed / node hiccup mid-scan) used to STOP the whole scan, so a
-        // fresh token's deep 7d/24h history only trickled in over many slow 20s resume cycles. XRPL.req already
-        // fails the request over to a fresh node once; give the SAME page a few more attempts (riding that
-        // failover) before giving up, so a healthy node lets the scan run to full depth in ONE pass. Bounded by
-        // the retry counter (reset on every successful page) → never an infinite loop; worst case = prior behavior.
-        if (!markerInvalid && transportRetries < 4) { transportRetries++; await new Promise(s => setTimeout(s, 800 * transportRetries)); continue; }
-        interrupted = true;
-        failReason = markerInvalid ? 'marker-invalid' : (/overload|too much load|too ?busy|slow ?down/i.test(em) ? 'overload' : 'transport');
-        DBG.warn('ammTrades page ' + (guard + 1) + ' failed [' + failReason + ']: ' + (e && e.message));
-        break;
+      let r = null, pageFailed = false;
+      if (shouldPause()) { interrupted = true; failReason = 'paused'; break; }   // navigated away / token switched / page hidden — stop clean, the end block banks the cursor
+      if (!pageStartedAt) pageStartedAt = now();   // each page's retry budget is WALL-CLOCK (round 4, DOT point 5): request time counts, not just sleeps
+      // RETRIES LIVE IN AN INNER LOOP (round 4 fix): a `continue` in the old do-while catch jumped
+      // to the OUTER condition (marker && guard < 200) — so on a fresh scan's first page (marker
+      // still undefined) one transport failure silently exited the loop as if the scan had
+      // COMPLETED, and the end block banked a bogus 'complete' over shallow data. That trap is
+      // how banks got certified complete at partial depth. Retrying the page here makes
+      // 'complete' reachable only through a genuinely successful terminal page (DOT: completion
+      // needs proof, not merely a missing marker).
+      for (;;) {
+        if (shouldPause()) { interrupted = true; failReason = 'paused'; pageFailed = true; break; }
+      // Focused loading (round 2): while the CHART is the screen on display, this scan's pages take
+      // the governor's foreground lane; on any other screen it stays background so the wallet
+      // screen's own work wins. Evaluated per page — switching screens re-focuses the loader.
+        try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' });
+          // Validate the response SHAPE before anything trusts it (round 5, DOT audit point 2):
+          // a malformed reply ({result:{}} — no transactions array) used to read as an empty
+          // TERMINAL page and certify completion. It is a page failure like any other: retried
+          // inside the budget, then interrupted — it can never advance the cursor or complete.
+          if (!r || !r.result || !Array.isArray(r.result.transactions)) throw new Error('malformed account_tx response');
+          break; }
+        catch (e) {
+          // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
+          // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
+          // then may we drop it) vs. a transport/timeout/overload failure (marker must be KEPT for resume).
+          const em = (e && e.message || '') + ' ' + ((e && e.data && (e.data.error || '')) + ' ' + ((e && e.data && e.data.error_message) || ''));
+          if (/too much load|slow down|rate limit|not (?:enabled|available)/i.test(em) && throttleRetries < 12 && now() - pageStartedAt < 45000) { throttleRetries++; await new Promise(s => setTimeout(s, 1500)); continue; }   // ride out a ~30s overload burst inside the page's 45s wall-clock budget instead of dying in it
+          markerInvalid = /marker/i.test(em) && /invalid|malformed|\bbad\b|not ?found|deprecated/i.test(em);   // ONLY an explicit marker rejection — never a transport/timeout/overload failure
+          // A transient TRANSPORT failure (socket closed / node hiccup mid-scan) used to STOP the whole scan, so a
+          // fresh token's deep 7d/24h history only trickled in over many slow 20s resume cycles. XRPL.req already
+          // fails the request over to a fresh node once; give the SAME page a few more attempts (riding that
+          // failover) before giving up, so a healthy node lets the scan run to full depth in ONE pass. Bounded by
+          // the retry counter (reset on every successful page) → never an infinite loop; worst case = prior behavior.
+          if (!markerInvalid && transportRetries < 12 && now() - pageStartedAt < 45000) { transportRetries++; await new Promise(s => setTimeout(s, Math.min(800 * transportRetries, 4000))); continue; }
+          interrupted = true;
+          failReason = markerInvalid ? 'marker-invalid' : (/overload|too much load|too ?busy|slow ?down/i.test(em) ? 'overload' : 'transport');
+          DBG.warn('ammTrades page ' + (guard + 1) + ' failed [' + failReason + ']: ' + (e && e.message));
+          pageFailed = true; break;
+        }
       }
-      throttleRetries = 0; transportRetries = 0;   // a clean page resets both retry budgets so a later independent hiccup still gets its own retries
+      if (pageFailed) break;
+      throttleRetries = 0; transportRetries = 0; pageStartedAt = 0;   // a clean page resets both retry budgets so a later independent hiccup still gets its own retries
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
+      // Coverage evidence (round 5): the oldest transaction this run actually SAW — including
+      // zero-swap entries — recorded apart from the oldest priceable trade, so a verified
+      // completion states how far back the walk truly went (AMM creation itself makes no trade).
+      for (const e of txs) { const t = (e && (e.tx || e.tx_json)) || e || {}; const ms = t.date != null ? (Number(t.date) + 946684800) * 1000 : (t.ts || 0); if (ms && (!oldestSeenTx || ms < oldestSeenTx)) oldestSeenTx = ms; const cm = matchCreate(e); if (cm) { sawCreate = true; createHash = cm.hash; createLedger = cm.ledger; createValidated = !!cm.validated; } }
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
-      if (guard % 6 === 0 && marker) { commitProgress(); redraw(); }   // PROGRESSIVE: deepen the chart as history loads
+      if (guard % 2 === 0 && marker) { commitProgress();
+        // CHECKPOINT (round 4, DOT point 3): persist data + cursor together every 2 pages (was 6), so
+        // short sessions bank more frontier — including zero-swap pages (the cursor still advanced;
+        // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
+        // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
+        // bank instead of re-serving the shallower cached series. Never shrinks the bank.
+        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
+        try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
+        redraw();
+      }   // PROGRESSIVE: deepen the chart as history loads
       if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
     } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth)
 
     const merged = finalTrades();
     const state = interrupted ? 'interrupted' : (marker ? 'page-cap' : 'complete');
-    const grew = merged.length > existing.length;
-    const best = grew ? merged : existing;              // keep the RICHER of {new, existing} — a transient failure must never shrink known history
+    const grew = merged.length > existing.length;   // log/stat only — persistence no longer chooses by count
+    const best = merged;              // THE UNION (round 6): seed ⊇ preserved bank, fetches merged in — there is no second array to lose trades to
     this[ck] = { data: best, ts: now() };
     if (state === 'complete') {
       delete this[rk];   // natural end (marker == null) → terminal, no continuation
@@ -4841,7 +5113,14 @@ const Data = {
       // the full resume scan on essentially every render — a ~20s loop re-fetching thousands of already-cached
       // trades (needless node load, battery, and xrpl.to 429s). `best` is the richest series (never shrinks), so
       // recording complete here is always safe and lets the 120s cache actually take hold.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state: 'complete', marker: null, pages: guard }); } catch (e) {} }
+      // VERIFIED IS EARNED AT THE CREATION BOUNDARY (round 7, DOT audit — supersedes the round-6
+      // non-null gate): verified:3 is written ONLY when the coverage chain demonstrably reached
+      // the pool's beginning — some segment of this connected walk SAW the AMMCreate transaction
+      // (nothing older exists) — AND coverage is non-null. A terminal page over a recent range,
+      // however many transactions it holds, banks its data as an UNVERIFIED completion, which
+      // every reader treats as recoverable. This is also what distinguishes a full walk from
+      // the bottom of a truncated node's history.
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const ev = createEvidence(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covCreateHash: ev.hash, covCreateLedger: ev.ledger, covCreateValidated: ev.validated, bankCur: scanCode, covOldestTrade: best.length ? best[0].ts : null, verified: 3 }; if (!proofProven(rec)) delete rec.verified; lsSet(lsk, rec); } catch (e) {} }   // the stamp is awarded BY the shared predicate (round 9): the candidate record must satisfy proofProven whole — stamp, evidence, hash, ledger, coverage, validation — or it banks unverified
     } else {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
@@ -4849,12 +5128,12 @@ const Data = {
       else if (marker) { this[rk] = { marker, at: now() }; }                                    // page-cap always, or interrupted with progress
       else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }  // transport-fail before page 1 → KEEP the resume marker
       else if (!this[rk] && lsResumable && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
-      else { delete this[rk]; }   // interrupted with no marker at all (page-1 fail) → nothing to resume
-      // Persist the richer series (best ⊇ existing ⊇ ls, so this never shrinks) PLUS the advanced marker, so the
-      // NEXT chunk continues from here — this is what makes page-cap continuation actually progress.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard }); } catch (e) {} }
+      else { this[rk] = { marker: null, at: now() }; }   // interrupted with NO marker at all (page-1 fail) → still INCOMPLETE (round 4, DOT point 1): the record keeps the cooldown honest, and the next run RESTARTS from the newest page instead of treating this as finished
+      // Persist the union series PLUS the advanced marker, so the NEXT chunk continues from
+      // here — this is what makes page-cap continuation actually progress. Data and cursor
+      // describe the SAME walk (round 6): the union contains every trade the cursor passed.
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {} }
     }
-    this[sk] = false;
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
     const label = state === 'complete' ? '[complete]' : state === 'page-cap' ? ('[page-cap · next marker=' + nextMarker + ']') : ('[interrupted: ' + (failReason || 'transport') + ' · next marker=' + nextMarker + ']');
@@ -4871,19 +5150,17 @@ const Data = {
     // deep scan produced (possibly deeper) history → drop THIS token's chart caches + re-arm preload so its
     // tabs rebuild. Safe: _computeCandles never downgrades (a deeper rebuild replaces, a shallow one is ignored).
     try {
-      const tk = TK(), suf = '|' + tk.issuer + '|' + curCode(tk.currency);
+      const suf = '|' + scanIss + '|' + scanCode;   // PINNED identity ONLY (round 4, DOT point 4) — completion invalidation must never key off live TK(): after a mid-scan token switch, the new token's caches are not this scan's to touch
       // Stale, not deleted — see the note in freshenFront: the no-downgrade rule needs this entry.
       if (Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0;
       Chart._preloadTok = null;
     } catch (e) {}
     redraw();
-    // AUTO-CONTINUE: a page-capped / interrupted pool still has a marker → schedule the next chunk just past the
-    // 20s resume cooldown so it deepens on its OWN without user interaction. Bounded: when the scan reaches its
-    // natural end (marker == null → complete → this[rk] cleared), the scheduled kick self-cancels. Chart-tab only.
-    if (this[rk] && this[rk].marker) {
-      try { clearTimeout(this['_cont_' + acct]); this['_cont_' + acct] = setTimeout(() => { try { if (App.tab === 'trades' && !document.hidden && this[rk] && this[rk].marker && !this[sk]) this.ammTrades(); } catch (e) {} }, 21000); } catch (e) {}
-    }
+    // NO scan-internal continuation (round 4, DOT point 5): exactly ONE scheduler owns restarts —
+    // the chart's history drive, which re-dispatches this scan while the user watches and the bank
+    // is incomplete, yielding to node cooldowns between ticks. The old 21s self-timer raced it.
     return best;
+    } finally { this[sk] = false; }   // the pool claim ALWAYS releases — completion, interruption, or a parser exception alike
   },
 
   // Reconstruct trades from an account_tx page. Identity (token code/issuer + the resolved pool/scanned
@@ -4975,17 +5252,25 @@ const Data = {
   async _fetchGecko(tf) {
     const tfmap = { '1h': ['hour', 1], '24h': ['day', 1], '7d': ['day', 1] };
     const spec = tfmap[tf]; if (!spec) return null;
-    const cur = curCanon(TK().currency), iss = TK().issuer;   // canonical (strip display '$') so $XMEME/$XRPMAN hit the real pool id, not hex(0x24…), even before the AMM self-heal runs
+    const cur = curCode(TK().currency), iss = TK().issuer;   // the token's TRUE ledger currency (round 4): $XRPMAN is the 40-char hex 2458… — never the $-stripped display form
     if (!cur || !iss) { DBG.info('Gecko ' + tf + ': no token id → skip'); return null; }
-    const poolId = cur + '.' + iss + '_XRP';   // GeckoTerminal XRPL pool id (base token vs native XRP)
+    // Pool-id (round 4, DOT's correction — verified live): GeckoTerminal's XRPL pool id is
+    // CURRENCY.ISSUER_XRP with the currency in its true ledger form. The ticket-5 'issuer-first'
+    // conclusion was a testing error: issuer-first 404s in every currency form, while
+    // '245852504D414E….rpCB8upQziQR6P5YbHnZZAqqTMePQ8pCTR_XRP' returns $XRPMAN's real daily
+    // candles (183 of them). The '$' is part of the currency's identity — stripping it, or
+    // reordering the pair, names a different (nonexistent) pool. No fallback order: one form,
+    // verified — a second guess only adds requests and confusion (DOT).
+    const poolId = cur + '.' + iss + '_XRP';   // GeckoTerminal XRPL pool id (token vs native XRP)
     const ck = poolId + '|' + tf;
     this._gtCache = this._gtCache || {};
     const hit = this._gtCache[ck]; if (hit && now() - hit.ts < 45000) return hit.data;
+    if (this._cooling('gecko') > 0) { DBG.info('Gecko ' + tf + ': skipped — shared cooldown ' + Math.round(this._cooling('gecko') / 1000) + 's'); return hit ? hit.data : null; }
     if (this._gtBackoff && now() < this._gtBackoff) { DBG.info('Gecko ' + tf + ': skipped — paused ' + Math.round((this._gtBackoff - now()) / 1000) + 's'); return hit ? hit.data : null; }
     try {
-      const url = 'https://api.geckoterminal.com/api/v2/networks/xrpl/pools/' + encodeURIComponent(poolId) + '/ohlcv/' + spec[0] + '?aggregate=' + spec[1] + '&limit=1000&currency=token';
-      const r = await fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined });
-      if (!r.ok) { DBG.warn('Gecko ' + tf + ': HTTP ' + r.status + ' pool=' + poolId + (r.status === 404 ? ' (pool not indexed)' : '')); if (r.status === 429) this._gtBackoff = now() + 120000; return null; }
+      const url = 'https://api.geckoterminal.com/api/v2/networks/xrpl/pools/' + encodeURIComponent(poolId) + '/ohlcv/' + spec[0] + '?aggregate=' + spec[1] + '&limit=1000&currency=usd';
+      const r = await this._httpGet(url, url, { provider: 'gecko', fetchOpts: { cache: 'no-store', headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(7000) : undefined } });
+      if (!r.ok) { DBG.warn('Gecko ' + tf + ': HTTP ' + r.status + ' pool=' + poolId + (r.status === 404 ? ' (pool not indexed)' : '')); if (r.status === 429) { const shared = this._note429('gecko', r.retryAfterMs); this._gtBackoff = now() + Math.max(120000, shared); } return null; }
       const j = await r.json();
       const list = j && j.data && j.data.attributes && j.data.attributes.ohlcv_list;
       if (!list || !list.length) { DBG.warn('Gecko ' + tf + ': 200 but 0 candles pool=' + poolId); return null; }
@@ -5057,18 +5342,20 @@ const Data = {
     if (c && now() - c.ts < 45000) return c.data;
     // xrpl.to rate-limits (HTTP 429) when we burst requests (preload fires several timeframes at once). After a
     // 429, BACK OFF for a bit and serve the cache instead of piling on — piling on just extends the throttle.
-    if (this._xrpltoBackoff && now() < this._xrpltoBackoff) { DBG.info('OHLC ' + interval + ': skipped — xrpl.to paused ' + Math.round((this._xrpltoBackoff - now()) / 1000) + 's (backoff)'); return c ? c.data : null; }
+    // The shared ticket-5 cooldown counts too: a 429 seen by the metadata path pauses OHLC as well.
+    // (Coordination calls are guarded — partial consumers/slices of this object may not carry them.)
+    if ((this._xrpltoBackoff && now() < this._xrpltoBackoff) || (this._cooling && this._cooling('xrplto') > 0)) { DBG.info('OHLC ' + interval + ': skipped — xrpl.to paused (backoff/cooldown)'); return c ? c.data : null; }
     const keyed = !!xrpltoKey();   // is the API key attached to this request?
     let rows = null;
     try {
       await this._xrpltoSlot();     // stagger so we don't burst xrpl.to's per-second limit
-      if (this._xrpltoBackoff && now() < this._xrpltoBackoff) return c ? c.data : null; // a preceding slot may have received 429
+      if ((this._xrpltoBackoff && now() < this._xrpltoBackoff) || (this._cooling && this._cooling('xrplto') > 0)) return c ? c.data : null; // a preceding slot may have received 429
       const _a = xrpltoAuth(CONFIG.ohlcBase + '/ohlc/' + slug + '?interval=' + interval + '&limit=' + limit);
-      const r = await fetch(_a.url, { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined });
+      const r = await this._httpGet(_a.url, _a.url, { provider: 'xrplto', fetchOpts: { cache: 'no-store', headers: _a.headers, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined } });
       if (r.ok) { const j = await r.json(); if (j && j.ohlc && j.ohlc.length) { rows = this._normOHLC(j.ohlc, { interval, sec: this._ivSec(interval) }); DBG.info('OHLC ' + interval + ': 200 keyed=' + keyed + ' → ' + rows.length + ' rows'); } else DBG.warn('OHLC ' + interval + ': 200 keyed=' + keyed + ' but 0 rows (xrpl.to has no ' + interval + ' history for this token)'); }
       else {
         DBG.warn('OHLC ' + interval + ': HTTP ' + r.status + ' keyed=' + keyed);
-        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} this._xrpltoBackoff = now() + (daily ? 3600000 : 8000); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 (burst) → backing off 8s'); }
+        if (r.status === 429) { let daily = false; try { daily = /daily (request )?limit|limit reached/i.test(await r.text()); } catch (e) {} const shared = this._note429 ? this._note429('xrplto', r.retryAfterMs) : 0; this._xrpltoBackoff = now() + (daily ? 3600000 : Math.max(8000, shared)); DBG.warn(daily ? 'xrpl.to DAILY quota exhausted (keyed=' + keyed + ') → pausing xrpl.to 60 min' : 'xrpl.to 429 (burst) → shared cooldown ' + Math.round(shared / 1000) + 's'); }
       }
     } catch (e) { DBG.warn('OHLC ' + interval + ' fetch FAILED (keyed=' + keyed + ', CORS/network): ' + (e && e.message)); }
     if (rows && rows.length) this._ohlcRaw[key] = { data: rows, ts: now() };
@@ -5095,7 +5382,7 @@ const Data = {
     const sig = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined;  // fail FAST (was 7s) so a dead OnTheDEX can't stall the chart
     const attempt = async (cur, interval) => {
       const url = 'https://api.onthedex.live/public/v1/ohlc?base=' + encodeURIComponent(cur) + '.' + iss + '&quote=XRP&interval=' + interval + '&bars=5000';
-      const r = await fetch(url, { cache: 'no-store', signal: sig() });
+      const r = await this._httpGet(url, url, { provider: 'onthedex', fetchOpts: { cache: 'no-store', signal: sig() } });   // deduped + telemetry via the coordination layer (PR #55 ticket 5)
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const arr = j && j.data && j.data.ohlc;
@@ -5304,18 +5591,43 @@ const App = {
       { name: 'CoinGecko', url: 'https://api.coingecko.com/api/v3/simple/price?ids=ripple&vs_currencies=usd', read: j => j && j.ripple && j.ripple.usd }
     ];
     const failed = [];
-    for (const src of sources) {
-      try {
-        const r = await fetch(src.url, { cache: 'no-store', signal: timeout() });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const j = await r.json();
-        const p = Number(src.read(j));
-        if (!(p > 0)) throw new Error('invalid price');
-        paint(p, src.name, Date.now(), true);
-        return p;
-      } catch (e) {
-        failed.push(src.name + ': ' + ((e && e.message) || 'failed'));
-      }
+    // Fire all sources in PARALLEL with priority-preserving EARLY RETURN (PR #55 ticket 2): a
+    // valid higher-priority source returns immediately, without waiting for hung backups; a valid
+    // fallback is taken as soon as every higher-priority source has failed or timed out. Publish
+    // once — late results are ignored. Deliberately NOT Promise.all (waits for everyone),
+    // allSettled (same), race (can take a fast failure), or Promise.any (fastest-valid changes
+    // the preferred-source policy to a speed contest).
+    const price = await new Promise((resolve) => {
+      const state = sources.map(() => 'pending');   // 'pending' | 'failed' | price number
+      let done = false;
+      const settle = () => {
+        if (done) return;
+        for (let i = 0; i < sources.length; i++) {
+          if (typeof state[i] === 'number') { done = true; resolve({ p: state[i], name: sources[i].name }); return; }
+          if (state[i] === 'pending') return;   // a higher-priority source is still in flight — keep waiting
+        }
+        done = true; resolve(null);   // every source failed
+      };
+      sources.forEach((src, i) => {
+        (async () => {
+          try {
+            const r = await fetch(src.url, { cache: 'no-store', signal: timeout() });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const j = await r.json();
+            const p = Number(src.read(j));
+            if (!(p > 0)) throw new Error('invalid price');
+            state[i] = p;
+          } catch (e) {
+            failed.push(src.name + ': ' + ((e && e.message) || 'failed'));
+            state[i] = 'failed';
+          }
+          settle();
+        })();
+      });
+    });
+    if (price) {
+      paint(price.p, price.name, Date.now(), true);
+      return price.p;
     }
     DBG.warn('XRP/USD live fetch failed — ' + failed.join(' | ') + (Chart._xrpUsd > 0 ? ' · keeping recent last-good' : ''));
     return Chart._xrpUsd || null;
@@ -5636,10 +5948,43 @@ const Chart = {
     if (out.length !== rows.length) { try { DBG.info('Chart: cleaned ' + (rows.length - out.length) + ' spike bar(s) [anchor ' + anchor.toPrecision(3) + ']'); } catch (e) {} }
     return out;
   },
+  // PR #55 ticket 4: synthetic flat candles are DEMO-ONLY — behind an explicit dev/demo flag
+  // (?demo=1 in the URL, or localStorage xrpl_demo=1) and labeled as such. Production NEVER
+  // fabricates candles: when every source fails it shows the persisted real candles (stale-
+  // labeled) or an honest no-data state instead.
+  _demoMode() { try { return /[?&]demo=1\b/.test(location.search) || lsGet('xrpl_demo', 0) === 1; } catch (e) { return false; } },
+  _persistedCandles(tf, token) {
+    // The aggregator's last REAL series for this exact token+timeframe (persisted by Data.ohlc).
+    // Rows are clones and NEVER synthetic — a demo row must not round-trip into a "real" render.
+    try {
+      const slug = token.issuer + '_' + curCode(token.currency);
+      const local = lsGet('ohlc_' + tf + '_' + slug, null);
+      if (!local || !local.data || !local.data.length) return null;
+      const rows = local.data.filter(c => c && !c.synthetic).map(c => ({ ...c }));
+      if (!rows.length) return null;
+      return { data: rows, src: 'stale', ts: Number(local.ts) || 0 };
+    } catch (e) { return null; }
+  },
+  // Which sources the last aggregator pass actually tried, for the honest no-data message.
+  // (Source names are fixed app-side strings — safe to interpolate.)
+  _failedSources() {
+    const d = Data._ohlcDiag || {};
+    const out = [];
+    if (d.xrplto != null) out.push('xrpl.to');
+    if (d.otd != null) out.push('OnTheDEX');
+    if (d.gecko != null) out.push('GeckoTerminal');
+    out.push('on-ledger history');
+    return out.join(' · ');
+  },
   _cachedCandles(tf, token) {
     const key = tf + '|' + token.issuer + '|' + curCode(token.currency);
     const cached = this._cc && this._cc[key];
-    if (cached && cached.data && cached.data.length) return { data: cached.data.map(c => ({ ...c })), src: cached.src || 'cache', coverage: cached.coverage };
+    if (cached && cached.data && cached.data.length) return { data: cached.data.map(c => ({ ...c })), src: cached.src || 'cache', coverage: cached.coverage, ts: cached.ts };
+    // Persisted real OHLC is consulted BEFORE the synthetic fallback (PR #55 ticket 4 — the old
+    // order checked it only after the 9s deadline had already served demo bars on reload).
+    const persisted = this._persistedCandles(tf, token);
+    if (persisted) return persisted;
+    if (!this._demoMode()) return { data: null, src: null };
     const pool = Data._poolFallback(token.issuer + '|' + curCode(token.currency));
     if (!(pool && pool.price > 0)) return { data: null, src: null };
     const sec = this._tfSec(tf), end = Math.floor(now() / 1000 / sec) * sec;
@@ -5867,6 +6212,11 @@ const Chart = {
       const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
       const acct = pj && pj.account;
       const haveCache = acct && ((Data['_ammtr_' + acct] || {}).data || (lsGet('ammhist_' + acct, null) || {}).data);
+      // Focused loading (round 3): on the CHART screen the deep scan is user-waiting work, not
+      // background — backpressure must not veto its start (its pages take the foreground lane there
+      // anyway and bypass the freeze). The round-2 log showed the veto landing at the one compute
+      // that ran during a node-overload burst, after which nothing ever retried the kick.
+      const mayKick = (typeof App !== 'undefined' && App.tab === 'trades') || !XRPL.shouldDeferBackground();
       if (haveCache) {
         try {
           const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, cachedOnly: true });
@@ -5874,14 +6224,23 @@ const Chart = {
             ledgerData = b;
             if (!data || !data.length) { data = b; src = 'computed'; }
             else if (thin) { const before = data.length; const merged = this._mergeCandles(b, data); if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
+            else if (wantDeep) {
+              // Deep tabs keep the provider's values inside its own window, but the provider must
+              // not ERASE the older ledger history before its first bar (round 4, DOT point 6):
+              // with a rich provider series the old code never merged at all, so launch-era bars
+              // stayed invisible even with a complete bank. Prepend only bars strictly older
+              // than the provider's window — no overlap, no provider value is ever overwritten.
+              const older = b.filter(c => c && c.time < data[0].time);
+              if (older.length) { const before = data.length; data = this._mergeCandles(older, data); if (data.length > before) { src = 'merged'; DBG.info('Chart: prepended ' + older.length + ' older on-ledger candles before the provider window (' + before + ' → ' + data.length + ')'); } }
+            }
           }
         } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
         // A page-cap / interrupted history still has a marker → keep deepening past 200 pages in the background.
         // Self-throttled by ammTrades' 20s resume cooldown + the _scan_ guard, so it's safe to call every render.
         try {
           const meta = lsGet('ammhist_' + acct, null);
-          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker);
-          if (!opts.ledgerOnly && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted' || (meta.state === 'complete' && !proofProven(meta)) || (meta.state === 'complete' && this._bankCurMismatch(acct, meta))));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart; a 'complete' failing the shared proof predicate (round 9) OR the resolved-identity check (round 11) is recoverable too, so don't demand a marker here either
+          if (!opts.ledgerOnly && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
             this._historyJobs = this._historyJobs || {};
             if (!this._historyJobs[acct]) {
               const job = resumable && !Data['_scan_' + acct] ? Data.ammTrades() : Data.freshenFront(acct, haveCache, { acct, code: tokCur, iss: tokIss });
@@ -5890,7 +6249,7 @@ const Chart = {
             }
           }
         } catch (e) {}
-      } else if (!opts.ledgerOnly && acct && !Data['_scan_' + acct] && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+      } else if (!opts.ledgerOnly && acct && !Data['_scan_' + acct] && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
         // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
         Data.ammTrades();
@@ -5917,7 +6276,9 @@ const Chart = {
     }
     if (!data || !data.length) {
       const fallback = this._cachedCandles(tf, { issuer: tokIss, currency: tokCur });
-      if (fallback.data && (fallback.src !== 'demo' || !opts.ledgerOnly)) return fallback;
+      // Production NEVER returns synthetic demo candles as a silent fallback (PR #55 ticket 4):
+      // demo rows pass only behind the explicit demo flag. Real cached/persisted series pass.
+      if (fallback.data && (fallback.src !== 'demo' || this._demoMode())) return fallback;
     }
     if (!data || !data.length) return { data: null, src: null };
     if (src !== 'demo') {   // sparse/low-liq tokens render continuously instead of as stranded candles
@@ -6011,7 +6372,7 @@ const Chart = {
     const ckey = tf + '|' + tokIss + '|' + tokCur;
     this._cc = this._cc || {};
     const cc = this._cc[ckey];
-    let data, src, coverage = null;   // coverage is render-LOCAL (owned like tf/token) — never a shared mutable that a later render of another token/tf could inherit
+    let data, src, coverage = null, builtTs = 0;   // coverage is render-LOCAL (owned like tf/token) — never a shared mutable that a later render of another token/tf could inherit
     if (!forceFresh && cc && cc.data && cc.data.length && (now() - cc.ts) < 180000) {
       data = cc.data.map(c => ({ ...c }));            // clone so the live-tick mutation can't corrupt the cache
       src = cc.src || 'cache';
@@ -6026,13 +6387,34 @@ const Chart = {
         this._rows = []; this._clearOverlays(); this._clearPriceLines(); this._applyMarkers();
         if (this.lastLine && this.series) { try { this.series.removePriceLine(this.lastLine); } catch {} } this.lastLine = null;
         this._viewKey = null; this._candleSource = null;
-        const note = $('lowact'); if (note) { note.textContent = t('History temporarily unavailable — retrying.'); note.classList.remove('hidden'); }
+        // ONE notice, centered (round 2): the short lowact note used to show at the same centered
+        // spot as the detailed notice below — two stacked banners read as a rendering artifact.
+        const note = $('lowact'); if (note) note.classList.add('hidden');
+        // Honest no-data state (PR #55 ticket 4): name what failed and offer a retry — never fake bars.
+        const nd = $('chartNoData');
+        if (nd) {
+          nd.innerHTML = '⚠ ' + t('No chart data available') + '<br><span style="opacity:.8">' + t('Sources failed') + ': ' + this._failedSources() + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
+          nd.classList.remove('hidden');
+        }
+        this._driveMode = 'recover'; this._armNoDataRetry();   // recover on our own while the user watches — no manual retry needed
         this.startLive(); this._retrySource(); return;
       }
-      data = built.data; src = built.src; coverage = built.coverage || null;
+      data = built.data; src = built.src; coverage = built.coverage || null; builtTs = built.ts || 0;
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
     this._candleSource = src;
+    { const nd = $('chartNoData'); if (nd) nd.classList.add('hidden');
+      // A fragile deep stub (round 3) is NOT a healthy commit: keep the self-recovery loop armed so
+      // the deep scan gets re-kicked until real depth lands. The try budget is only reset by a
+      // healthy commit (or a manual Retry) — otherwise every stub render would refund the budget
+      // and the loop would never stop.
+      // A deep chart whose on-ledger bank is still INCOMPLETE (round 4) is not finished either:
+      // the history drive stays armed in scheduler mode and keeps dispatching the resumable scan
+      // until the bank proves complete — that is how the chart finally reaches the token's launch.
+      const deepStub = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d') && data && data.length < 6 && src !== 'computed' && src !== 'merged';
+      if (deepStub) { this._driveMode = 'recover'; this._armNoDataRetry(); }
+      else if ((this.tf === '6h' || this.tf === '24h' || this.tf === '7d') && this._bankIncomplete()) { this._driveMode = 'complete'; this._armNoDataRetry(); }
+      else this._clearNoDataRetry(); }   // real data is on screen — clear any no-data notice + its retry timer
     const cov = coverage;
     try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src + (cov ? ' [real=' + cov.real + ' synth=' + cov.synth + ' occupancy=' + (cov.occupancyPct == null ? '?' : cov.occupancyPct + '%') + ']' : '')); } catch (e) {}
     // Flag a thin chart (<6 bars) OR a SPARSE one: a ledger-derived series covering <25% of its span is
@@ -6042,8 +6424,12 @@ const Chart = {
     const low = !data || data.length < 6;
     const la = $('lowact');
     if (la) {
-      la.classList.toggle('hidden', !(low || sparse || src === 'demo'));
-      if (src === 'demo') { la.textContent = t('History temporarily unavailable — showing last known price.'); }
+      la.classList.toggle('hidden', !(low || sparse || src === 'demo' || src === 'stale'));
+      if (src === 'demo') { la.textContent = t('DEMO data — not real market history.'); }   // demo flag only; production never reaches this (PR #55 ticket 4)
+      else if (src === 'stale') {   // persisted REAL candles shown because live sources failed — label them, with their age
+        la.innerHTML = '⚠ ' + t('Stale data — last updated') + ' ' + (builtTs ? new Date(builtTs).toLocaleTimeString() : '—') +
+          '<br><span style="opacity:.8">' + t('live sources unavailable — showing saved history') + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
+      }
       else if (low) {   // thin chart → show WHY (source + aggregator bar counts) so it can be diagnosed on-device
         const d = Data._ohlcDiag || {};
         la.innerHTML = '⚠ Limited history · ' + tf +
@@ -6179,6 +6565,81 @@ const Chart = {
       if (this._preloadTok !== tok) { this._preloadTok = tok; setTimeout(() => { try { this.preload(); } catch (e) {} }, 700); }
     }
     if (src !== 'live') this._retrySource();
+  },
+  // Manual retry from the no-data / stale banners (PR #55 ticket 4): drop this selection's warm
+  // cache so the retry actually re-fetches, force a fresh build, and re-render.
+  retry() {
+    try {
+      const key = this.tf + '|' + TK().issuer + '|' + curCode(TK().currency);
+      if (this._cc) delete this._cc[key];
+      const nd = $('chartNoData'); if (nd) nd.classList.add('hidden');
+      this._clearNoDataRetry();   // a manual retry also resets the automatic retry budget
+      this._forceFresh = true;
+      Promise.resolve(this.render()).catch(() => {});
+    } catch (e) {}
+  },
+  // The chart's HISTORY DRIVE (rounds 2–4) — the ONE scheduler that restarts the deep scan.
+  // Two modes: 'recover' (empty/stub chart — the user is staring at a broken-looking screen, so
+  // the kick is user-waiting work and fires immediately) and 'complete' (the chart looks fine
+  // but the on-ledger bank is unfinished — a polite scheduler that yields to node cooldown and
+  // transaction-critical states between ticks; DOT point 5). A first attempt that failed during
+  // a node overload previously left NOTHING scheduled — the chart sat empty forever, exactly like
+  // a broken app. Now it heals itself while the user watches. Bounded tries per mode; a healthy
+  // commit or a manual Retry resets the budget. The scan's own continuation timer is gone —
+  // two schedulers racing was its own failure mode. Leaving the tab stops it.
+  _armNoDataRetry() {
+    if (this._nodataTimer) return;
+    this._nodataTimer = setTimeout(() => {
+      this._nodataTimer = null;
+      if (typeof App !== 'undefined' && App.tab !== 'trades') return;
+      if (typeof document !== 'undefined' && document.hidden) { this._armNoDataRetry(); return; }
+      // Scheduler discipline BEFORE spending budget: in 'complete' mode a deferral costs nothing —
+      // re-arm and let a later tick dispatch once the node has cooled (DOT point 5).
+      if (this._driveMode !== 'recover' && typeof XRPL !== 'undefined' && XRPL.shouldDeferBackground && XRPL.shouldDeferBackground()) { this._armNoDataRetry(); return; }
+      this._nodataTries = (this._nodataTries || 0) + 1;
+      const cap = this._driveMode === 'recover' ? 16 : 80;   // ~4 min of recovery kicks; ~20 min of completion scheduling (a full-history scan runs for minutes)
+      if (this._nodataTries > cap) return;
+      try { if (typeof Data !== 'undefined' && Data.ammTrades) Data.ammTrades(); } catch (e) {}
+      try { this.render(); } catch (e) {}
+      // The render above re-arms the drive when the bank is still incomplete; re-arm here too if
+      // it did not (e.g. the render was superseded), so the scheduler lives until its budget ends.
+      if (!this._nodataTimer && this._nodataTries <= cap && (this._driveMode === 'recover' || this._bankIncomplete())) this._armNoDataRetry();
+    }, 15000);
+  },
+  _clearNoDataRetry() { if (this._nodataTimer) { clearTimeout(this._nodataTimer); this._nodataTimer = null; } this._nodataTries = 0; this._driveMode = null; },
+  // Is the on-ledger bank for the token on screen still incomplete? (round 4) Complete must be
+  // PROVEN by the bank's terminal state — anything else (interrupted, page-cap, a resolvable pool
+  // with no bank at all) keeps the drive working while the user watches.
+  // IDENTITY CHECK for bank readers (round 11, DOT ticket): does this bank's recorded parse
+  // currency match the pool's RESOLVED asset? The chart layer cannot run the scan's pool
+  // resolution, so it judges against the best pool it can see — Data.pool, the per-token pool
+  // cache (aliased under BOTH the label and resolved keys by getPool, so it is found either
+  // way), then the persisted fallback — deriving the asset by the ONE shared poolAssetCode.
+  // Only a pool carrying raw amm_info can convict: with no resolved asset in view the label
+  // code stands (the scan remains the authority when it runs). A bank with NO bankCur was
+  // walked by a build that recorded none — untrusted (missing counts, per the ticket).
+  _bankCurMismatch(acct, meta) {
+    try {
+      if (!meta) return false;
+      const tkey = TK().issuer + '|' + curCode(TK().currency);
+      const byTok = Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool;
+      const pool = (Data.pool && Data.pool.account === acct) ? Data.pool : (byTok && byTok.account === acct ? byTok : (Data._poolFallback ? Data._poolFallback(tkey) : null));
+      const resolved = poolAssetCode(pool);
+      if (!resolved) return false;   // no resolved asset in view — cannot convict from here
+      return meta.bankCur !== resolved;
+    } catch (e) { return false; }
+  },
+  _bankIncomplete() {
+    try {
+      if (typeof Data === 'undefined') return false;
+      const tkey = TK().issuer + '|' + curCode(TK().currency);
+      const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
+      const acct = pj && pj.account;
+      if (!acct) return false;   // pool unresolved — the compute's own cold-start kick owns that case
+      const meta = lsGet('ammhist_' + acct, null);
+      if (!meta) return true;    // pool known, no bank yet → incomplete
+      return meta.state !== 'complete' || !proofProven(meta) || this._bankCurMismatch(acct, meta);   // judged by the ONE shared predicate (round 9) PLUS the resolved-identity check (round 11) — a bank short any evidence item, or walked under the wrong currency, keeps the drive working
+    } catch (e) { return false; }
   },
   _retrySource() {
     if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending) {
@@ -6903,7 +7364,10 @@ const Tape = {
     const acct = this._acct || this._accts[0]; if (!acct) return;
     this._seeding = run; this._lastSeedAt = now();
     try {
-      const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 });
+    // Foreground: the tape's single seed page jumps ahead of background history scans in the read
+    // queue (the 2s node-health gap between account_tx requests still applies — this only fixes
+    // ordering, not pacing). Without it the seed waited behind the chart's whole deep-history scan.
+    const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 }, { foreground: true, timeoutMs: 20000 });
       if (!this._started || this._run !== run || this._key !== key) return;
       const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: poolAccount, code });
       list.forEach(t => this._push(t, true));
@@ -7613,6 +8077,7 @@ const Xaman = {
         else if (ok === false) toast(I18N.t('⚠ {x} did not succeed on-ledger').replace('{x}', () => label), 'err', 6000);
         else toast(label + ' submitted — confirming…', 'work', 5000);
         try { Wallet.refresh(); } catch (e) {}
+        try { Tx.invalidate(); } catch (e) {}   // a validated trade just landed — the Orders pane's saved tabs must not serve pre-trade data
         if (isTrade) this._showMyTrades();
         // ledger + indexer can lag a few seconds — refresh once more so the new trade shows
         setTimeout(() => { try { Wallet.refresh(); if (isTrade) this._showMyTrades(); else if (typeof App !== 'undefined' && App.tab === 'tx') Tx.render(); } catch (e) {} }, 4500);
@@ -8319,11 +8784,18 @@ const Wallet = {
       this.refresh();
     }
     this.renderPending();
-    try { if (Pools.mineVisible()) Pools.renderMine(); } catch {}
-    try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}
-    try { Tickets.scan(); } catch {}
-    try { Skyfall.refreshCard(); } catch {}
+    // Background conveniences (inbox/tickets/skyfall badges + "my pools") must not race the balance
+    // snapshot for read slots on first paint — the cheap badge counts stay sync, the network scans
+    // run a beat later. Re-armed per render so rapid tab-hopping never stacks timers.
+    try { Inbox.refreshCard(); } catch {}
     try { Contacts.refreshCard(); } catch {}
+    try { clearTimeout(this._bgDeferT); } catch {}
+    this._bgDeferT = setTimeout(() => {
+      try { Inbox.scanQuiet(); } catch {}
+      try { Tickets.scan(); } catch {}
+      try { Skyfall.refreshCard(); } catch {}
+      try { if (Pools.mineVisible()) Pools.renderMine(); } catch {}
+    }, 1200);
   },
   async refresh(_attempt) {
     if (!this.addr) return;
@@ -14099,43 +14571,115 @@ const Tx = {
       <div class="amt"><div>${fmt(t.amountTok, 2)}</div><div class="age">${fmt(t.amountXRP, 4)} XRP</div></div>
     </div>`;
   },
+  // ── Orders/Tx persistence (follow-up PR, DOT ticket): in-memory stale-while-revalidate
+  // cache per sub-tab. Switching tabs used to wipe the list to a spinner and re-fetch from
+  // zero every time; now a loaded tab paints instantly from its cache and refreshes in the
+  // background once stale (60s) — and a failed refresh keeps the saved rows on screen.
+  // Late results always land in their own cache entry; only the live selection paints.
+  _cache: new Map(),
+  _gen: 0,
+  _selKey: '',
+  invalidate() { this._cache.clear(); },
+  _key(sub) {
+    const t = TK();
+    let k = 'xrpl|' + t.issuer + '|' + curCode(t.currency) + '|' + sub;
+    if (sub === 'my' || sub === 'limit') k += '|' + (Wallet.addr || '');
+    return k;
+  },
+  _cacheSet(key, entry) {
+    this._cache.set(key, entry);
+    if (this._cache.size > 24) { const first = this._cache.keys().next().value; if (first !== key) this._cache.delete(first); }
+  },
+  _current(gen, key) { return gen === this._gen && key === this._selKey && (typeof App === 'undefined' || App.tab === 'tx'); },
+  _failClass(e) { const m = (e && e.message) || ''; return /timeout|timed out/i.test(m) ? 'timeout' : (/rate|too much load|overload|slow down/i.test(m) ? 'overload' : 'error'); },
+  _paintCached(sub, entry, el) {
+    const note = entry.staleError ? '<p class="note">⚠ Couldn\'t refresh — showing saved results.</p>' : '';
+    if (sub === 'limit') {
+      el.innerHTML = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ ' + t('Place / ladder limit orders') + '</button>' + note + '<div class="lim-open"><div class="lim-oo-host">' + (entry.data.html || '') + '</div></div>';
+      return;
+    }
+    const d = entry.data || {};
+    if (sub === 'my' || sub === 'all') {
+      const trades = (d.trades || []).filter(x => this._mf(x.maker));
+      el.innerHTML = note + (trades.length ? trades.map(x => this.rowHtml(x)).join('') : (sub === 'my' ? '<p class="note">No trades found.</p>' : '<p class="note">⚠ Low activity — limited on-ledger trade history.</p>'));
+    } else if (sub === 'traders') {
+      const agg = {}; (d.trades || []).forEach(x => { agg[x.maker] = (agg[x.maker] || 0) + x.amountXRP; });
+      const list = Object.entries(agg).filter(([a]) => this._mf(a)).sort((a, b) => b[1] - a[1]);
+      el.innerHTML = note + (list.length ? list.slice(0, 50).map(([a, v], i) =>
+        `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${a}')">${short(a)} 🕵️</div><div class="amt">${fmt(v, 2)} XRP</div></div>`
+      ).join('') : '<p class="note">No traders found.</p>');
+    } else if (sub === 'holders') {
+      const holders = (d.holders || []).filter(h => this._mf(h.addr));
+      el.innerHTML = note + (holders.length ? holders.slice(0, 100).map((h, i) =>
+        `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${h.addr}')">${short(h.addr)} 🕵️</div><div class="amt">${fmt(h.bal, 2)}</div></div>`
+      ).join('') : '<p class="note">No holders found.</p>');
+    }
+  },
+  async _load(sub) {
+    if (sub === 'all' || sub === 'traders') {
+      const out = await Data.issuerTrades(TK().issuer, curCode(TK().currency));
+      return { data: { trades: out.trades }, rows: out.trades.length, shared: !!out.shared };
+    }
+    if (sub === 'my') { const trades = await Data.accountTrades(Wallet.addr); return { data: { trades }, rows: trades.length, shared: false }; }
+    if (sub === 'holders') {
+      const r = await XRPL.req({ command: 'account_lines', account: TK().issuer, limit: 200 });
+      const code = curCode(TK().currency);
+      const holders = (r.result.lines || []).filter(l => l.currency === code && Number(l.balance) !== 0)
+        .map(l => ({ addr: l.account, bal: Math.abs(Number(l.balance)) })).sort((a, b) => b.bal - a.bal);
+      return { data: { holders }, rows: holders.length, shared: false };
+    }
+    throw new Error('no loader for ' + sub);
+  },
   async render() {
-    const el = $('txList'); el.innerHTML = '<div class="spinner"></div>';
+    const el = $('txList'); if (!el) return;
+    const sub = this.sub, key = this._key(sub), gen = ++this._gen; this._selKey = key;
+    if ((sub === 'my' || sub === 'limit') && !Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your ' + (sub === 'my' ? 'trades' : 'limit orders') + '.</p>'; return; }
+    const entry = this._cache.get(key);
+    const age = entry ? Date.now() - entry.ts : Infinity;
+    const fresh = !!entry && age < 60000 && sub !== 'limit';   // limit orders are actionable state — paint the cache, but always revalidate behind it
+    if (entry) {
+      this._paintCached(sub, entry, el);
+      DBG.info('Tx ' + sub + ': cache paint · ' + entry.rows + ' rows · age ' + Math.round(age / 1000) + 's' + (fresh ? '' : ' · refreshing'));
+      if (fresh) return;
+    } else el.innerHTML = '<div class="spinner"></div>';
+    const t0 = Date.now();
+    if (sub === 'limit') { await this._loadLimit(el, key, gen, entry, t0); return; }
     try {
-      if (this.sub === 'my') {
-        if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your trades.</p>'; return; }
-        const trades = (await Data.accountTrades(Wallet.addr)).filter(t => this._mf(t.maker));
-        el.innerHTML = trades.length ? trades.map(t => this.rowHtml(t)).join('') : '<p class="note">No trades found.</p>';
-      } else if (this.sub === 'all') {
-
-        const r = await XRPL.req({ command: 'account_tx', account: TK().issuer, limit: 60, ledger_index_min: -1, ledger_index_max: -1 });
-        const trades = Data.parseTxList(r.result.transactions || []).filter(t => this._mf(t.maker));
-        el.innerHTML = trades.length ? trades.map(t => this.rowHtml(t)).join('') : '<p class="note">⚠ Low activity — limited on-ledger trade history.</p>';
-      } else if (this.sub === 'holders') {
-        const r = await XRPL.req({ command: 'account_lines', account: TK().issuer, limit: 200 });
-        const code = curCode(TK().currency);
-        const holders = (r.result.lines || []).filter(l => l.currency === code && Number(l.balance) !== 0 && this._mf(l.account))
-          .map(l => ({ addr: l.account, bal: Math.abs(Number(l.balance)) })).sort((a, b) => b.bal - a.bal);
-        el.innerHTML = holders.length ? holders.slice(0, 100).map((h, i) =>
-          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${h.addr}')">${short(h.addr)} 🕵️</div><div class="amt">${fmt(h.bal, 2)}</div></div>`
-        ).join('') : '<p class="note">No holders found.</p>';
-      } else if (this.sub === 'traders') {
-        const r = await XRPL.req({ command: 'account_tx', account: TK().issuer, limit: 80, ledger_index_min: -1, ledger_index_max: -1 });
-        const trades = Data.parseTxList(r.result.transactions || []);
-        const agg = {}; trades.forEach(t => { agg[t.maker] = (agg[t.maker] || 0) + t.amountXRP; });
-        const list = Object.entries(agg).filter(([a]) => this._mf(a)).sort((a, b) => b[1] - a[1]);
-        el.innerHTML = list.length ? list.slice(0, 50).map(([a, v], i) =>
-          `<div class="txrow"><div class="age">#${i + 1}</div><div class="maker" onclick="WalletScan.open('${a}')">${short(a)} 🕵️</div><div class="amt">${fmt(v, 2)} XRP</div></div>`
-        ).join('') : '<p class="note">No traders found.</p>';
-      } else if (this.sub === 'limit') {
-        if (!Wallet.addr) { el.innerHTML = '<p class="note">Connect wallet to view your limit orders.</p>'; return; }
-        // Reuse LimitUI's rich open-orders UI (per-token dropdowns · tap-for-card · ☐ multi-select cancel queue)
-        // — same component as the chart-tab popup, rendered into this tab's own container.
-        const newBtn = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ ' + t('Place / ladder limit orders') + '</button>';
-        el.innerHTML = newBtn + '<div class="lim-open"><div class="lim-oo-host"><p class="note">Loading…</p></div></div>';
-        try { LimitUI.loadOpen(el.querySelector('.lim-oo-host')); } catch (e) { el.querySelector('.lim-oo-host').innerHTML = '<p class="note">Could not load orders.</p>'; }
+      const out = await this._load(sub);
+      const ent = { data: out.data, rows: out.rows, ts: Date.now(), staleError: false };
+      this._cacheSet(key, ent);
+      DBG.info('Tx ' + sub + ': ' + (out.shared ? 'shared-flight' : (entry ? 'network refresh' : 'network')) + ' · ' + out.rows + ' rows · ' + (Date.now() - t0) + 'ms');
+      if (this._current(gen, key)) this._paintCached(sub, ent, el);
+      else DBG.info('Tx ' + sub + ': late result cached, not painted (selection moved)');
+    } catch (e) {
+      const cls = this._failClass(e);
+      if (entry) {
+        entry.staleError = true;
+        DBG.warn('Tx ' + sub + ': refresh failed (' + cls + ') — kept ' + entry.rows + ' saved rows');
+        if (this._current(gen, key)) this._paintCached(sub, entry, el);
+      } else {
+        DBG.warn('Tx ' + sub + ': load failed (' + cls + '): ' + (e && e.message));
+        if (this._current(gen, key)) el.innerHTML = '<p class="note">Could not load: ' + e.message + '</p>';
       }
-    } catch (e) { el.innerHTML = '<p class="note">Could not load: ' + e.message + '</p>'; }
+    }
+  },
+  // Limit Orders ride on LimitUI.loadOpen, which fetches AND paints into the host (and
+  // swallows its own errors into the host's HTML). The cache stores the host's HTML once a
+  // load completes cleanly; revisits paint it instantly while a fresh loadOpen revalidates.
+  async _loadLimit(el, key, gen, entry, t0) {
+    if (!entry) el.innerHTML = '<button class="btn btn-neon" style="margin-bottom:10px" onclick="LimitUI.open()">＋ ' + t('Place / ladder limit orders') + '</button><div class="lim-open"><div class="lim-oo-host"><p class="note">Loading…</p></div></div>';
+    const host = el.querySelector('.lim-oo-host');
+    await LimitUI.loadOpen(host);
+    const html = host ? host.innerHTML : '';
+    if (/Could not load/.test(html)) {
+      if (entry) { entry.staleError = true; DBG.warn('Tx limit: refresh failed — kept saved orders'); if (this._current(gen, key)) this._paintCached('limit', entry, el); }
+      else DBG.warn('Tx limit: load failed');
+      return;
+    }
+    const ent = { data: { html }, rows: (typeof LimitUI !== 'undefined' && LimitUI._openTotal) || 0, ts: Date.now(), staleError: false };
+    this._cacheSet(key, ent);
+    DBG.info('Tx limit: network · ' + ent.rows + ' orders · ' + (Date.now() - t0) + 'ms');
+    if (!this._current(gen, key)) DBG.info('Tx limit: refreshed in background (selection moved)');
   }
 };
 
@@ -15405,7 +15949,16 @@ const Alerts = {
 const Portfolio = {
   _busy: false,
   fmtXRP(v) { return (v >= 1000 ? fmt(v, 2) : fmt(v, 4)) + ' XRP'; },
-  reset() { this._lines = null; const el = $('portfolioTotal'); if (el) el.textContent = '—'; },
+  reset() {
+    this._lines = null;
+    // Wallet isolation (PR #55 ticket 1): positions, history and their ownership stamps belong to
+    // ONE wallet. Clear them all on switch — leaving _positions behind let the next wallet inherit
+    // the old wallet's cost basis, P&L and held-since for any shared token (issuer+code match only).
+    this._positions = null; this._positionsOwner = null; this._positionsGen = -1;
+    this._txRaw = null; this._txAddr = null; this._exhausted = false;
+    this._total = 0; this._lpVal = 0; this._totalPnl = null; this._totalCost = 0;
+    const el = $('portfolioTotal'); if (el) el.textContent = '—';
+  },
   // Run async work with a small concurrency cap (instead of one big Promise.all burst) so valuing a wallet
   // with many tokens doesn't hammer the price API all at once and trip its rate limit (429).
   async _mapLimit(arr, limit, fn) {
@@ -15442,7 +15995,9 @@ const Portfolio = {
       // LP positions valued via amm_info (XRP side × 2 × ownership share). Best-effort per line.
       let lpVal = 0;
       const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
-      for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+      // LP positions were valued SEQUENTIALLY (one amm_info round-trip per LP line). Value them with
+      // the same bounded fan-out used for token prices — same calls, same results, ~N/3 the wait.
+      for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) lpVal += v || 0;
 
       if (Wallet.addr !== addr || Wallet._balanceGen !== generation) return;
       // re-render holdings WITH their XRP values now that prices are in (value-sorted)
@@ -15491,6 +16046,7 @@ const Portfolio = {
 
   // ══════════════════ FULL PORTFOLIO SCREEN — holdings · cost basis · PnL · activity · history ══════════════════
   _txRaw: null, _txAddr: null, _txFilter: 'all', _scanning: false, _exhausted: false, _positions: null,
+  _positionsOwner: null, _positionsGen: -1, _scanGen: -1,
   _lines: null, _total: 0, _lpVal: 0, _totalPnl: null, _totalCost: 0,
   _esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
   _rippleMs(d) { return d == null ? 0 : (d + 946684800) * 1000; },
@@ -15520,7 +16076,8 @@ const Portfolio = {
       if (!lines) { try { lines = (await Data.account(addr)).lines || []; } catch { lines = []; } this._lines = lines; }
       await this._snapshot(addr, lines);
       if (this.tracked().length) this._refreshTracked(); else this._applyGrandTotal();
-      if (force || this._txAddr !== addr || !this._txRaw) { this._txAddr = addr; this._scan(addr); }
+      const gen = Wallet._balanceGen;
+      if (force || this._txAddr !== addr || this._scanGen !== gen || !this._txRaw) { this._txAddr = addr; this._scan(addr, gen); }
       else { this._renderHeat(); this._renderTxList(); }
     })();
   },
@@ -15574,7 +16131,8 @@ const Portfolio = {
       return { currency: l.currency, issuer: l.account, code: curCode(l.currency), ticker: curDisplay(l.currency), balance: bal, price, value: price != null ? price * bal : null };
     });
     const lpLines = (acct.lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
-    for (const lp of lpLines) { try { out.lp += await this._lpValue(lp); } catch {} }
+    // (parallel — see update(): one amm_info per LP line, bounded fan-out instead of sequential)
+    for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) out.lp += v || 0;
     out.total = out.xrp + out.tokens.reduce((s, tk) => s + (tk.value || 0), 0) + out.lp;
     return out;
   },
@@ -15925,6 +16483,10 @@ const Portfolio = {
 
   // value every held token in XRP (cached, 4-at-a-time) → position rows + header + allocation bar
   async _snapshot(addr, lines) {
+    // Wallet isolation (PR #55 ticket 1): capture owner + generation up front and re-check before
+    // publishing. A snapshot started for wallet A must never land in wallet B's state, and cost
+    // basis may only carry over from positions this same wallet+generation already owns.
+    const gen = Wallet._balanceGen;
     const held = (lines || []).filter(l => Number(l.balance) > 0 && !isLPCurrency(l.currency));
     const valued = await this._mapLimit(held, 4, async l => {
       let price = null; try { price = await this._priceXRP(l.currency, l.account); } catch {}
@@ -15933,10 +16495,27 @@ const Portfolio = {
                balance: bal, price, value: price != null ? price * bal : null, cb: null };
     });
     let lpVal = 0; const lpLines = (lines || []).filter(l => Number(l.balance) > 0 && isLPCurrency(l.currency));
-    for (const lp of lpLines) { try { lpVal += await this._lpValue(lp); } catch {} }
+    // LP positions were valued SEQUENTIALLY (one amm_info round-trip per LP line). Value them with
+    // the same bounded fan-out used for token prices — same calls, same results, ~N/3 the wait.
+    for (const v of await this._mapLimit(lpLines, 3, lp => this._lpValue(lp).catch(() => 0))) lpVal += v || 0;
+    if (Wallet.addr !== addr || Wallet._balanceGen !== gen) return;   // switched mid-valuation → drop it
     valued.sort((a, b) => (b.value || 0) - (a.value || 0) || b.balance - a.balance);
-    if (this._positions) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot
-    this._positions = valued; this._lpVal = lpVal;
+    if (this._positions && this._positionsOwner === addr && this._positionsGen === gen) for (const np of valued) { const old = this._positions.find(o => o.issuer === np.issuer && o.code === np.code); if (old && old.cb) np.cb = old.cb; }   // keep cost basis across a re-snapshot — same wallet/generation ONLY
+    // Cold start: no in-memory positions yet — hydrate the last persisted cost basis so avg-buy /
+    // P&L / held-since paint with the snapshot instead of waiting ~60s for the history scan.
+    // Only fills positions the scan hasn't reached yet; the background _scan overwrites with fresh.
+    if (!this._positions) {
+      try {
+        const c = lsGet('pfCb_' + addr, null);
+        if (c && now() - c.ts < 6 * 3600 * 1000 && Array.isArray(c.positions)) {
+          for (const np of valued) {
+            const hit = c.positions.find(o => o.issuer === np.issuer && o.code === np.code);
+            if (hit && hit.cb) np.cb = hit.cb;
+          }
+        }
+      } catch {}
+    }
+    this._positions = valued; this._positionsOwner = addr; this._positionsGen = gen; this._lpVal = lpVal;
     this._total = (Number(Wallet._xrpBal) || 0) + valued.reduce((s, p) => s + (p.value || 0), 0) + lpVal;
     this._recomputeTotals(); this._renderHeader(); this._renderPositions(); this._applyGrandTotal();
   },
@@ -15999,41 +16578,62 @@ const Portfolio = {
   },
 
   // page the wallet's OWN account_tx (newest→oldest, capped) → cost basis + activity heatmap + history list
-  async _scan(addr) {
+  async _scan(addr, gen) {
     // A scan already running is not a reason to drop this one: switch wallets mid-scan and the
     // in-flight scan abandons itself below, leaving _txAddr on the NEW wallet and _txRaw holding the
     // OLD wallet's history — which the render guard then reads as "already scanned". Queue instead.
-    if (this._scanning) { this._want = addr; return; }
+    // gen pins the scan to the Wallet._balanceGen that requested it: a result may only publish into
+    // state still owned by that same wallet+generation (PR #55 ticket 1).
+    if (gen == null) gen = Wallet._balanceGen;
+    if (this._scanning) { this._want = addr; this._wantGen = gen; return; }
     this._scanning = true;
-    const note = $('pfScanNote'); if (note) { note.style.display = ''; note.textContent = t('Scanning your history…'); }
+    const stale = () => addr !== Wallet.addr || Wallet._balanceGen !== gen || this._scanGen === gen;
+    const note = $('pfScanNote'); if (note && !stale()) { note.style.display = ''; note.textContent = t('Scanning your history…'); }
     try {
       const all = []; let marker = null, pages = 0, failed = false; const MAXP = 12;   // ~2400 txns; deeper wallets flag "beyond scan"
       do {
         const req = { command: 'account_tx', account: addr, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false };
         if (marker) req.marker = marker;
-        let r; try { r = await XRPL.req(req); } catch (e) { failed = true; break; }
+        // Focused loading (round 2, Michael's directive): when the portfolio IS the screen on
+        // display, its history scan takes the governor's foreground lane — it no longer queues
+        // behind every background scan, and it keeps moving through node backpressure. Off-screen
+        // it stays a background citizen.
+        let r; try { r = await XRPL.req(req, { foreground: typeof App !== 'undefined' && App.tab === 'portfolio' }); } catch (e) { failed = true; break; }
         const txs = (r && r.result && r.result.transactions) || [];
         all.push(...txs); marker = (r && r.result && r.result.marker) || null; pages++;
-        if (addr !== Wallet.addr) { this._txAddr = null; return; }   // switched mid-scan → abandon, and forget
+        if (stale()) { if (this._txAddr === addr) this._txAddr = null; return; }   // switched mid-scan → abandon, and forget
                                                                      // the addr so the next render re-scans
-        if (note) note.textContent = t('Scanning your history…') + ' ' + all.length;
+        if (note && !stale()) note.textContent = t('Scanning your history…') + ' ' + all.length;
+        // PROGRESSIVE PUBLISH (round 2): paint each page as it lands — history list, heatmap and
+        // cost basis (flagged partial until the scan completes) — instead of holding everything
+        // until the last of ~12 governed pages. On a cold start the user sees their history after
+        // the FIRST page. _scanGen is stamped only at completion (below), so the ticket-1 staleness
+        // guard keeps its meaning; the partial apply passes this scan's gen explicitly.
+        if (!stale()) { this._txRaw = all.slice(); this._txAddr = addr; this._exhausted = false; this._applyCostBasis(addr, gen); this._renderHeat(); this._renderTxList(); }
       } while (marker && pages < MAXP);
       // The first page failing leaves all=[] and marker=null, which _exhausted would read as "we have
       // your entire history and it is empty" — blank cost basis, "No transactions found.", and the
       // scan note hidden so nothing even hints at the failure. Don't record that as a result.
       if (failed && !all.length) {
-        this._txAddr = null;                       // so the next render retries rather than trusting this
-        if (note) { note.style.display = ''; note.textContent = t(POOL_OFFLINE); }
+        if (this._txAddr === addr) this._txAddr = null;   // so the next render retries rather than trusting this
+        if (note && !stale()) { note.style.display = ''; note.textContent = t(POOL_OFFLINE); }
         return;
       }
-      this._txRaw = all; this._exhausted = !marker && !failed;
+      // Completion AND failure paths are identity-checked: a scan that went stale at any point —
+      // including a history page that failed after the switch — must never publish partial history,
+      // display an error, or persist cost basis into the new wallet's state.
+      if (stale()) { if (this._txAddr === addr) this._txAddr = null; return; }
+      this._txRaw = all; this._txAddr = addr; this._scanGen = gen; this._exhausted = !marker && !failed;
       this._applyCostBasis(addr); this._renderHeat(); this._renderTxList();
-      if (note) { if (this._exhausted) note.style.display = 'none'; else note.textContent = t('Cost basis from your last ') + all.length + t(' transactions — older history isn\'t counted yet.'); }
-    } catch (e) { DBG.warn('Portfolio scan failed: ' + (e && e.message)); if (note) note.style.display = 'none'; }
+      if (note && !stale()) { if (this._exhausted) note.style.display = 'none'; else note.textContent = t('Cost basis from your last ') + all.length + t(' transactions — older history isn\'t counted yet.'); }
+    } catch (e) { DBG.warn('Portfolio scan failed: ' + (e && e.message)); if (!stale() && note) note.style.display = 'none'; }
     finally {
       this._scanning = false;
-      const want = this._want; this._want = null;
-      if (want && want !== addr && want === Wallet.addr) this._scan(want);   // the queued switch
+      const want = this._want, wantGen = this._wantGen; this._want = null; this._wantGen = null;
+      // Hand the lock to the newest queued request even when it's the SAME wallet at a NEWER
+      // generation (A→B→A): the switch back bumped the gen, so the queued scan is the only scan
+      // that can still publish for the wallet on screen.
+      if (want && want === Wallet.addr && (want !== addr || wantGen !== gen)) this._scan(want, wantGen);
     }
   },
 
@@ -16067,7 +16667,15 @@ const Portfolio = {
     return out;
   },
   // AVERAGE-COST basis per held token, applied oldest→newest, merged onto each position.
-  _applyCostBasis(addr) {
+  _applyCostBasis(addr, scanGen) {
+    // Defense in depth (PR #55 ticket 1): never apply or persist one wallet's history into
+    // another wallet's state. The completion caller runs synchronously after _scan stamps
+    // _txRaw/_txAddr/_scanGen, so the stamp check proves the history is the current wallet's own.
+    // The progressive mid-scan publisher passes its own gen instead (verified non-stale by the
+    // caller immediately before): the stamp is only written when the scan completes, but the
+    // history being applied is still provably this wallet+generation's — same invariant.
+    if (addr !== Wallet.addr || this._txAddr !== addr) return;
+    if (this._scanGen !== Wallet._balanceGen && scanGen !== Wallet._balanceGen) return;
     const raw = this._txRaw || [];
     for (const p of (this._positions || [])) {
       const trades = this._walletTrades(raw, addr, p.code, p.issuer).sort((a, b) => a.ts - b.ts);
@@ -16078,6 +16686,10 @@ const Portfolio = {
       }
       p.cb = { avg: qty > 0 ? cost / qty : 0, qty, realized, firstTs, buys, partial: buys === 0 && !this._exhausted };
     }
+    // Persist the derived cost basis per wallet so a cold start paints avg-buy / P&L / held-since
+    // instantly from the last scan; the background _scan refreshes it. Raw txns are NOT persisted
+    // (too large) — the heatmap/history still fill in when the live scan lands.
+    try { lsSet('pfCb_' + addr, { ts: now(), positions: (this._positions || []).map(p => ({ issuer: p.issuer, code: p.code, cb: p.cb })) }); } catch {}
     this._recomputeTotals(); this._renderHeader(); this._renderPositions();
   },
 
@@ -16220,6 +16832,55 @@ const PWA = {
   // worker only auto-updates when sw.js itself changes bytes — but we ship index.html changes far more
   // often, and a warm PWA resume never re-navigates — so installed users were stranded on a stale build.
   // This is the reliable catch-all: one source of truth (APP_VERSION), force-reload when it moves.
+  // Probe the deployed build's APP_VERSION (cache-bypassed). Returns the version string, or
+  // null when it cannot be determined (offline, timeout, unparsable) — callers must treat
+  // null as UNKNOWN, never as "current." budgetMs bounds the probe (boot gate); 0 = unbounded.
+  async _probeLatest(budgetMs) {
+    const t = Date.now();
+    let ctl = null, timer = 0;
+    try {
+      if (budgetMs && typeof AbortController !== 'undefined') { ctl = new AbortController(); timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, budgetMs); }
+      const sig = ctl ? { signal: ctl.signal } : {};
+      // APP_VERSION sits ~150KB into a ~1.5MB file; ask for the head of the file instead of
+      // re-downloading the whole app to read one string. Fall back to the full fetch only if
+      // the server ignores Range or the marker isn't inside the window.
+      let text = '';
+      try {
+        const rr = await fetch('/index.html?_=' + t, Object.assign({ cache: 'no-store', headers: { Range: 'bytes=0-262143' } }, sig));
+        if (rr.ok || rr.status === 206) text = await rr.text();
+      } catch (e) {}
+      if (!/APP_VERSION\s*=\s*['"]/.test(text)) {
+        const r = await fetch('/index.html?_=' + t, Object.assign({ cache: 'no-store' }, sig));
+        if (!r.ok) return null;
+        text = await r.text();
+      }
+      const m = text.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
+      return (m && m[1]) || null;
+    } catch (e) { return null; }
+    finally { if (timer) clearTimeout(timer); }
+  },
+  // Begin an update to `latest`: toast + navigate. Returns 'started' or 'exhausted'.
+  // ONE attempt ledger (localStorage vGate, per target, per day) governs every navigation —
+  // round 13 removed the old sessionStorage guard, which survived the very reload it was
+  // meant to escalate from and silently stranded stale builds at attempt 1 (DOT repro).
+  // Attempt 1 reloads plainly; attempts 2+ navigate to a cache-busted URL; after 3 attempts
+  // the budget is exhausted and the CALLER decides (the boot gate shows its recovery screen;
+  // the periodic checker defers). Within a single page lifetime an in-memory flag prevents
+  // double navigation — that is the only loop protection, and it resets on navigation,
+  // which is exactly the scope a loop guard should have.
+  _updateAttempts(latest) { try { const g = lsGet('vGate', null); return (g && g.target === latest && (Date.now() - (g.day || 0)) < 86400000) ? (g.tries || 0) : 0; } catch (e) { return 0; } },
+  _startUpdate(latest) {
+    if (this._updateNavFor === latest) return 'started';   // navigation already scheduled in this page lifetime
+    const tries = this._updateAttempts(latest);
+    if (tries >= 3) { try { DBG.error('Update to ' + latest + ': attempt budget exhausted (' + tries + ')'); } catch (e) {} return 'exhausted'; }
+    try { lsSet('vGate', { target: latest, tries: tries + 1, day: Date.now() }); } catch (e) {}
+    this._updateNavFor = latest;
+    DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — attempt ' + (tries + 1));
+    try { toast('Updating to the latest version…', 'work', 1800); } catch (e) {}
+    if (tries >= 1 && typeof location.replace === 'function') { const u = location.pathname + '?_v=' + encodeURIComponent(latest); setTimeout(() => location.replace(u), 700); }
+    else setTimeout(() => location.reload(), 700);
+    return 'started';
+  },
   async _checkVersion(force) {
     if (this._vBusy || !navigator.onLine) return;
     const t = Date.now();
@@ -16227,34 +16888,70 @@ const PWA = {
     this._lastCheck = t; this._vBusy = true;
     try {
       try { const reg = this._reg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); if (reg) reg.update().catch(() => {}); } catch {}
-      // APP_VERSION sits ~150KB into a ~1.5MB file, and this check runs on boot, on every return to
-      // the app, on focus, AND every 10 minutes — with caching explicitly disabled. It was therefore
-      // re-downloading the entire app just to read one string, which on mobile data is brutal. Ask for
-      // the head of the file instead; fall back to the full fetch only if the server ignores Range or
-      // the marker isn't inside the window.
-      let text = '';
-      try {
-        const rr = await fetch('/index.html?_=' + t, { cache: 'no-store', headers: { Range: 'bytes=0-262143' } });
-        if (rr.ok || rr.status === 206) text = await rr.text();
-      } catch (e) {}
-      if (!/APP_VERSION\s*=\s*['"]/.test(text)) {
-        const r = await fetch('/index.html?_=' + t, { cache: 'no-store' });
-        if (!r.ok) return;
-        text = await r.text();
-      }
-      const m = text.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
-      const latest = m && m[1];
-      if (latest && latest !== APP_VERSION) {
-        if (sessionStorage.getItem('vReloadTo') === latest) return;   // already tried this target → don't loop
-        sessionStorage.setItem('vReloadTo', latest);
-        DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — reloading');
-        try { toast('Updating to the latest version…', 'work', 1800); } catch {}
-        setTimeout(() => location.reload(), 700);
-      } else {
-        DBG.info('Version check: up to date (' + APP_VERSION + ')');
-      }
+      const latest = await this._probeLatest(0);
+      if (latest && latest !== APP_VERSION) this._startUpdate(latest);
+      else if (latest) DBG.info('Version check: up to date (' + APP_VERSION + ')');
     } catch (e) { DBG.warn('update check: ' + (e && e.message)); }
     finally { this._vBusy = false; }
+  },
+  // RECOVERY SCREEN (round 13): shown when the boot gate cannot confirm this build is
+  // current and automatic attempts have stopped — stale with the budget exhausted, or the
+  // version simply UNKNOWN (offline / timeout). Services never start behind it. It
+  // re-probes on its own (online event, visibility return, a slow timer) and offers a
+  // manual retry; a manual retry past the budget performs the cache-busted navigation
+  // directly — a human tapping retry is not a loop. The moment a probe confirms CURRENT,
+  // it reloads into a clean, verified boot.
+  _showGateScreen(kind, latest) {
+    try {
+      if (this._gateScreenEl) return;
+      const stale = kind === 'stale';
+      const el = document.createElement('div');
+      el.id = 'gateScreen';
+      el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;color:#cfc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:inherit';
+      el.innerHTML = '<div style="font-size:20px;color:#00FF00;font-weight:bold">XRPMan Terminal</div>'
+        + '<div style="max-width:420px;line-height:1.5">' + (stale
+          ? 'This copy is out of date (running ' + APP_VERSION + '; latest is ' + latest + '). It will not run on an old build.'
+          : 'Couldn\'t verify this is the latest build — check your connection. The terminal only runs on a confirmed-current version.') + '</div>'
+        + '<button id="gateRetry" style="background:#00FF00;color:#000;border:0;padding:12px 28px;font-size:16px;font-weight:bold;border-radius:8px;cursor:pointer">Retry</button>'
+        + '<div id="gateNote" style="opacity:.7;font-size:13px">Retrying automatically when connection returns…</div>';
+      document.body.appendChild(el);
+      this._gateScreenEl = el;
+      const retry = async (manual) => {
+        const note = document.getElementById('gateNote'); if (note) note.textContent = 'Checking…';
+        const l2 = await this._probeLatest(2500);
+        if (l2 && l2 === APP_VERSION) { try { sessionStorage.removeItem('vReloadTo'); } catch (e) {} location.reload(); return; }
+        if (l2 && l2 !== APP_VERSION) {
+          if (manual) { const u = location.pathname + '?_v=' + encodeURIComponent(l2) + '&_r=' + Date.now(); location.replace(u); return; }
+          if (this._startUpdate(l2) === 'started') { if (note) note.textContent = 'Updating…'; return; }
+        }
+        if (note) note.textContent = 'Still not confirmed — retrying automatically when connection returns…';
+      };
+      const btn = document.getElementById('gateRetry'); if (btn) btn.addEventListener('click', () => retry(true));
+      window.addEventListener('online', () => retry(false));
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(false); });
+      this._gateRetryTimer = setInterval(() => retry(false), 20000);
+      DBG.warn('Version gate: recovery screen shown (' + kind + (latest ? ', latest=' + latest : '') + ') — services held');
+    } catch (e) {}
+  },
+  // BOOT GATE (round 12, Michael's directive; hardened round 13): the app does not RUN
+  // unless this build is CONFIRMED current. Before any service initializes: current →
+  // proceed (returns 'current'); stale → the update starts and boot HALTS; stale with the
+  // attempt budget exhausted → recovery screen, boot halts; UNKNOWN (offline / timeout) →
+  // recovery screen, boot halts (DOT's distinction: under a hard never-stale requirement,
+  // unverifiable cannot silently run either — it waits, retrying, until confirmed).
+  // Returns 'current' only; every other outcome returns the verdict and boot stops.
+  async _gateBoot() {
+    try {
+      const latest = navigator.onLine ? await this._probeLatest(2500) : null;
+      if (latest && latest === APP_VERSION) { DBG.info('Version gate: current (' + APP_VERSION + ')'); return 'current'; }
+      if (latest) {
+        if (this._startUpdate(latest) === 'started') return 'stale-updating';
+        this._showGateScreen('stale', latest);
+        return 'stale-exhausted';
+      }
+      this._showGateScreen('unknown', null);
+      return 'unknown';
+    } catch (e) { try { this._showGateScreen('unknown', null); } catch (x) {} return 'unknown'; }
   },
 
   init() {
@@ -17175,13 +17872,18 @@ async function boot() {
   console.log('%c XRPMan Token Terminal ' + APP_VERSION, 'color:#00FF00;font-weight:bold');
 
   try {
-    await bootInner();
+    const done = await bootInner();
+    if (done === false) { DBG.info('Boot halted — this build was not confirmed current.'); return; }
     DBG.info('Boot sequence finished OK.');
   } catch (e) {
     DBG.error('FATAL boot error (this is why the app is blank):', e && (e.stack || e.message));
   }
 }
 async function bootInner() {
+  // VERSION GATE (rounds 12–13): never run an unconfirmed build — probe the deployed
+  // version before anything initializes. Only a CONFIRMED-current verdict boots; stale
+  // (updating or exhausted) and unknown verdicts halt here, behind the recovery screen.
+  try { if (await PWA._gateBoot() !== 'current') return false; } catch (e) { return false; }
   DBG.info('Boot: ' + APP_VERSION + ' | token=$XRPMAN | issuer=' + TK().issuer);
 
   try { I18N.apply(false); } catch {}   // fill static [data-i18n] text + splash language chips for the saved/default language
