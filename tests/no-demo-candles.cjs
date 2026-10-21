@@ -111,3 +111,43 @@ test('no-data state self-recovers while the chart is open (round 2)', async () =
   c.fire(15000); await flush();
   assert.equal(kicks, atRecovery, 'no further kicks after recovery');
 });
+
+test('deep-scan kick is not vetoed by backpressure while the chart is on screen (round 3)', async () => {
+  const c = context();   // this harness stubs XRPL.shouldDeferBackground() === true throughout
+  let kicks = 0;
+  c.Data.ammTrades = () => { kicks++; return Promise.resolve([]); };
+  c.Data.pool = { account: 'rPOOLACC', _tkey: 'issuer-A|TOK' };
+  c.Data.ohlc = async () => realCandles(1, 604800);   // thin deep series (one 7d-bucket bar), no ledger cache yet
+  c.Chart.tf = '7d';
+  await c.Chart.render();
+  assert.ok(kicks >= 1, 'kick fired on the chart screen despite the backpressure veto');
+  const c2 = context();
+  let kicks2 = 0;
+  c2.Data.ammTrades = () => { kicks2++; return Promise.resolve([]); };
+  c2.Data.pool = { account: 'rPOOLACC', _tkey: 'issuer-A|TOK' };
+  c2.Data.ohlc = async () => realCandles(1, 604800);
+  c2.App.tab = 'wallet';   // user is NOT on the chart → background politeness still applies
+  c2.Chart.tf = '7d';
+  await c2.Chart.render();
+  assert.equal(kicks2, 0, 'off the chart screen, backpressure still gates the kick');
+});
+
+test('fragile deep stub joins the self-recovery loop until real depth lands (round 3)', async () => {
+  const c = context();
+  let kicks = 0;
+  c.Data.ammTrades = () => { kicks++; return Promise.resolve([]); };
+  c.Data.ohlc = async () => realCandles(1, 604800);
+  const hasRetryTimer = () => [...c.timers.values()].some(t => t.ms === 15000);
+  c.Chart.tf = '7d';
+  await c.Chart.render();
+  assert.equal(c.Chart._candleSource, 'live');
+  assert.ok(hasRetryTimer(), 'stub commit armed the recovery timer');
+  c.fire(15000); await flush(); await flush();
+  assert.ok(kicks >= 1, 'timer re-kicked the deep scan');
+  assert.equal(c.Chart._nodataTries, 1, 'try budget burns down — stub renders do not refund it');
+  assert.ok(hasRetryTimer(), 'still a stub → still armed');
+  c.Data.ohlc = async () => realCandles(30, 604800);   // real depth lands
+  await c.Chart.render();
+  assert.ok(!hasRetryTimer(), 'healthy deep commit clears the loop');
+  assert.equal(c.Chart._nodataTries, 0, 'healthy commit resets the budget');
+});

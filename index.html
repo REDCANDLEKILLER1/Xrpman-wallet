@@ -6023,6 +6023,11 @@ const Chart = {
       const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
       const acct = pj && pj.account;
       const haveCache = acct && ((Data['_ammtr_' + acct] || {}).data || (lsGet('ammhist_' + acct, null) || {}).data);
+      // Focused loading (round 3): on the CHART screen the deep scan is user-waiting work, not
+      // background — backpressure must not veto its start (its pages take the foreground lane there
+      // anyway and bypass the freeze). The round-2 log showed the veto landing at the one compute
+      // that ran during a node-overload burst, after which nothing ever retried the kick.
+      const mayKick = (typeof App !== 'undefined' && App.tab === 'trades') || !XRPL.shouldDeferBackground();
       if (haveCache) {
         try {
           const b = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, cachedOnly: true });
@@ -6037,7 +6042,7 @@ const Chart = {
         try {
           const meta = lsGet('ammhist_' + acct, null);
           const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker);
-          if (!opts.ledgerOnly && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+          if (!opts.ledgerOnly && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
             this._historyJobs = this._historyJobs || {};
             if (!this._historyJobs[acct]) {
               const job = resumable && !Data['_scan_' + acct] ? Data.ammTrades() : Data.freshenFront(acct, haveCache, { acct, code: tokCur, iss: tokIss });
@@ -6046,7 +6051,7 @@ const Chart = {
             }
           }
         } catch (e) {}
-      } else if (!opts.ledgerOnly && acct && !Data['_scan_' + acct] && !XRPL.shouldDeferBackground() && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
+      } else if (!opts.ledgerOnly && acct && !Data['_scan_' + acct] && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
         // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
         Data.ammTrades();
@@ -6200,7 +6205,13 @@ const Chart = {
     }
     if (stale()) { dropStale('pre-commit'); return; }   // LAST guard before ANY visible mutation — every await is above this line
     this._candleSource = src;
-    { const nd = $('chartNoData'); if (nd) nd.classList.add('hidden'); this._clearNoDataRetry(); }   // real data is on screen — clear any no-data notice + its retry timer
+    { const nd = $('chartNoData'); if (nd) nd.classList.add('hidden');
+      // A fragile deep stub (round 3) is NOT a healthy commit: keep the self-recovery loop armed so
+      // the deep scan gets re-kicked until real depth lands. The try budget is only reset by a
+      // healthy commit (or a manual Retry) — otherwise every stub render would refund the budget
+      // and the loop would never stop.
+      const deepStub = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d') && data && data.length < 6 && src !== 'computed' && src !== 'merged';
+      if (deepStub) this._armNoDataRetry(); else this._clearNoDataRetry(); }   // real data is on screen — clear any no-data notice + its retry timer
     const cov = coverage;
     try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src + (cov ? ' [real=' + cov.real + ' synth=' + cov.synth + ' occupancy=' + (cov.occupancyPct == null ? '?' : cov.occupancyPct + '%') + ']' : '')); } catch (e) {}
     // Flag a thin chart (<6 bars) OR a SPARSE one: a ledger-derived series covering <25% of its span is
@@ -6364,11 +6375,12 @@ const Chart = {
       Promise.resolve(this.render()).catch(() => {});
     } catch (e) {}
   },
-  // No-data self-recovery (round 2): while the chart sits empty, re-kick the deep on-ledger scan
-  // and recompute on a bounded timer. A first attempt that failed during a node overload (scan
-  // kick suppressed, page 1 lost, no resume marker) previously left NOTHING scheduled — the chart
-  // sat empty forever, exactly like a broken app. Now it heals itself while the user watches;
-  // ~8 tries over ~2 minutes, then the manual Retry button owns it. Leaving the tab stops it.
+  // No-data self-recovery (round 2; deep stubs join in round 3): while the chart sits empty — or
+  // on a fragile deep stub — re-kick the deep on-ledger scan and recompute on a bounded timer. A
+  // first attempt that failed during a node overload (scan kick suppressed, page 1 lost, no resume
+  // marker) previously left NOTHING scheduled — the chart sat empty forever, exactly like a broken
+  // app. Now it heals itself while the user watches; ~16 tries over ~4 minutes, then the manual
+  // Retry button owns it. Leaving the tab stops it.
   _armNoDataRetry() {
     if (this._nodataTimer) return;
     this._nodataTimer = setTimeout(() => {
@@ -6376,7 +6388,7 @@ const Chart = {
       if (typeof App !== 'undefined' && App.tab !== 'trades') return;
       if (typeof document !== 'undefined' && document.hidden) { this._armNoDataRetry(); return; }
       this._nodataTries = (this._nodataTries || 0) + 1;
-      if (this._nodataTries > 8) return;
+      if (this._nodataTries > 16) return;   // ~4 minutes of retries, then the manual Retry button owns it
       try { if (typeof Data !== 'undefined' && Data.ammTrades) Data.ammTrades(); } catch (e) {}
       try { this.render(); } catch (e) {}
     }, 15000);
