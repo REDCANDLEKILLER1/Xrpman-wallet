@@ -6082,13 +6082,22 @@ const Chart = {
             ledgerData = b;
             if (!data || !data.length) { data = b; src = 'computed'; }
             else if (thin) { const before = data.length; const merged = this._mergeCandles(b, data); if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart: OHLC (' + before + ') + on-ledger → ' + merged.length + ' candles'); } }
+            else if (wantDeep) {
+              // Deep tabs keep the provider's values inside its own window, but the provider must
+              // not ERASE the older ledger history before its first bar (round 4, DOT point 6):
+              // with a rich provider series the old code never merged at all, so launch-era bars
+              // stayed invisible even with a complete bank. Prepend only bars strictly older
+              // than the provider's window — no overlap, no provider value is ever overwritten.
+              const older = b.filter(c => c && c.time < data[0].time);
+              if (older.length) { const before = data.length; data = this._mergeCandles(older, data); if (data.length > before) { src = 'merged'; DBG.info('Chart: prepended ' + older.length + ' older on-ledger candles before the provider window (' + before + ' → ' + data.length + ')'); } }
+            }
           }
         } catch (e) { DBG.warn('tx-history candle build failed:', e.message); }
         // A page-cap / interrupted history still has a marker → keep deepening past 200 pages in the background.
         // Self-throttled by ammTrades' 20s resume cooldown + the _scan_ guard, so it's safe to call every render.
         try {
           const meta = lsGet('ammhist_' + acct, null);
-          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted') && meta.marker);
+          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted'));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart, so don't demand a marker here
           if (!opts.ledgerOnly && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
             this._historyJobs = this._historyJobs || {};
             if (!this._historyJobs[acct]) {
@@ -6245,7 +6254,7 @@ const Chart = {
           nd.innerHTML = '⚠ ' + t('No chart data available') + '<br><span style="opacity:.8">' + t('Sources failed') + ': ' + this._failedSources() + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
           nd.classList.remove('hidden');
         }
-        this._armNoDataRetry();   // recover on our own while the user watches — no manual retry needed
+        this._driveMode = 'recover'; this._armNoDataRetry();   // recover on our own while the user watches — no manual retry needed
         this.startLive(); this._retrySource(); return;
       }
       data = built.data; src = built.src; coverage = built.coverage || null; builtTs = built.ts || 0;
@@ -6257,8 +6266,13 @@ const Chart = {
       // the deep scan gets re-kicked until real depth lands. The try budget is only reset by a
       // healthy commit (or a manual Retry) — otherwise every stub render would refund the budget
       // and the loop would never stop.
+      // A deep chart whose on-ledger bank is still INCOMPLETE (round 4) is not finished either:
+      // the history drive stays armed in scheduler mode and keeps dispatching the resumable scan
+      // until the bank proves complete — that is how the chart finally reaches the token's launch.
       const deepStub = (this.tf === '6h' || this.tf === '24h' || this.tf === '7d') && data && data.length < 6 && src !== 'computed' && src !== 'merged';
-      if (deepStub) this._armNoDataRetry(); else this._clearNoDataRetry(); }   // real data is on screen — clear any no-data notice + its retry timer
+      if (deepStub) { this._driveMode = 'recover'; this._armNoDataRetry(); }
+      else if ((this.tf === '6h' || this.tf === '24h' || this.tf === '7d') && this._bankIncomplete()) { this._driveMode = 'complete'; this._armNoDataRetry(); }
+      else this._clearNoDataRetry(); }   // real data is on screen — clear any no-data notice + its retry timer
     const cov = coverage;
     try { DBG.info('Chart render commit gen=' + gen + ' token=' + tokCur + ' tf=' + tf + ' bars=' + (data ? data.length : 0) + ' src=' + src + (cov ? ' [real=' + cov.real + ' synth=' + cov.synth + ' occupancy=' + (cov.occupancyPct == null ? '?' : cov.occupancyPct + '%') + ']' : '')); } catch (e) {}
     // Flag a thin chart (<6 bars) OR a SPARSE one: a ledger-derived series covering <25% of its span is
@@ -6422,25 +6436,50 @@ const Chart = {
       Promise.resolve(this.render()).catch(() => {});
     } catch (e) {}
   },
-  // No-data self-recovery (round 2; deep stubs join in round 3): while the chart sits empty — or
-  // on a fragile deep stub — re-kick the deep on-ledger scan and recompute on a bounded timer. A
-  // first attempt that failed during a node overload (scan kick suppressed, page 1 lost, no resume
-  // marker) previously left NOTHING scheduled — the chart sat empty forever, exactly like a broken
-  // app. Now it heals itself while the user watches; ~16 tries over ~4 minutes, then the manual
-  // Retry button owns it. Leaving the tab stops it.
+  // The chart's HISTORY DRIVE (rounds 2–4) — the ONE scheduler that restarts the deep scan.
+  // Two modes: 'recover' (empty/stub chart — the user is staring at a broken-looking screen, so
+  // the kick is user-waiting work and fires immediately) and 'complete' (the chart looks fine
+  // but the on-ledger bank is unfinished — a polite scheduler that yields to node cooldown and
+  // transaction-critical states between ticks; DOT point 5). A first attempt that failed during
+  // a node overload previously left NOTHING scheduled — the chart sat empty forever, exactly like
+  // a broken app. Now it heals itself while the user watches. Bounded tries per mode; a healthy
+  // commit or a manual Retry resets the budget. The scan's own continuation timer is gone —
+  // two schedulers racing was its own failure mode. Leaving the tab stops it.
   _armNoDataRetry() {
     if (this._nodataTimer) return;
     this._nodataTimer = setTimeout(() => {
       this._nodataTimer = null;
       if (typeof App !== 'undefined' && App.tab !== 'trades') return;
       if (typeof document !== 'undefined' && document.hidden) { this._armNoDataRetry(); return; }
+      // Scheduler discipline BEFORE spending budget: in 'complete' mode a deferral costs nothing —
+      // re-arm and let a later tick dispatch once the node has cooled (DOT point 5).
+      if (this._driveMode !== 'recover' && typeof XRPL !== 'undefined' && XRPL.shouldDeferBackground && XRPL.shouldDeferBackground()) { this._armNoDataRetry(); return; }
       this._nodataTries = (this._nodataTries || 0) + 1;
-      if (this._nodataTries > 16) return;   // ~4 minutes of retries, then the manual Retry button owns it
+      const cap = this._driveMode === 'recover' ? 16 : 80;   // ~4 min of recovery kicks; ~20 min of completion scheduling (a full-history scan runs for minutes)
+      if (this._nodataTries > cap) return;
       try { if (typeof Data !== 'undefined' && Data.ammTrades) Data.ammTrades(); } catch (e) {}
       try { this.render(); } catch (e) {}
+      // The render above re-arms the drive when the bank is still incomplete; re-arm here too if
+      // it did not (e.g. the render was superseded), so the scheduler lives until its budget ends.
+      if (!this._nodataTimer && this._nodataTries <= cap && (this._driveMode === 'recover' || this._bankIncomplete())) this._armNoDataRetry();
     }, 15000);
   },
-  _clearNoDataRetry() { if (this._nodataTimer) { clearTimeout(this._nodataTimer); this._nodataTimer = null; } this._nodataTries = 0; },
+  _clearNoDataRetry() { if (this._nodataTimer) { clearTimeout(this._nodataTimer); this._nodataTimer = null; } this._nodataTries = 0; this._driveMode = null; },
+  // Is the on-ledger bank for the token on screen still incomplete? (round 4) Complete must be
+  // PROVEN by the bank's terminal state — anything else (interrupted, page-cap, a resolvable pool
+  // with no bank at all) keeps the drive working while the user watches.
+  _bankIncomplete() {
+    try {
+      if (typeof Data === 'undefined') return false;
+      const tkey = TK().issuer + '|' + curCode(TK().currency);
+      const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
+      const acct = pj && pj.account;
+      if (!acct) return false;   // pool unresolved — the compute's own cold-start kick owns that case
+      const meta = lsGet('ammhist_' + acct, null);
+      if (!meta) return true;    // pool known, no bank yet → incomplete
+      return meta.state !== 'complete';
+    } catch (e) { return false; }
+  },
   _retrySource() {
     if (Data._xrpltoBackoff && Data._xrpltoBackoff > now() && !this._retryPending) {
       const remain = Data._xrpltoBackoff - now();
