@@ -19,9 +19,10 @@ test('WHATS_NEW_VER is deliberately untouched (small fixes never re-fire the wal
   assert.equal(whatsNewVer, 'wn-2026-09-19-amounts');
 });
 
-function pwaCtx(deployedVersion) {
-  const calls = { reloads: 0, toasts: [] };
+function pwaCtx(deployedVersion, opts = {}) {
+  const calls = { reloads: 0, toasts: [], replaces: [] };
   const ss = {};
+  const lsStore = {};
   const c = vm.createContext({
     Map, Set, Promise, Date, Math, Number, JSON, Error,
     APP_VERSION: appVersion,
@@ -29,20 +30,21 @@ function pwaCtx(deployedVersion) {
     window: { addEventListener() {}, matchMedia: () => ({ matches: false }) },
     document: { addEventListener() {} },
     sessionStorage: { getItem: k => (k in ss ? ss[k] : null), setItem: (k, v) => { ss[k] = String(v); } },
-    location: { reload: () => { calls.reloads++; } },
+    location: { reload: () => { calls.reloads++; }, replace: (u) => { calls.replaces.push(u); }, pathname: '/' },
     setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {},
     setInterval: () => 0, clearInterval() {},
     $: () => null,
     toast: (msg) => { calls.toasts.push(msg); },
-    lsGet: (k, d) => d,
+    lsGet: (k, d) => (k in lsStore ? lsStore[k] : d),
+    lsSet: (k, v) => { lsStore[k] = v; },
     DBG: { info() {}, warn() {}, error() {} },
-    fetch: async () => ({ ok: true, status: 200, text: async () => "const APP_VERSION = '" + deployedVersion + "';" }),
+    fetch: opts.fetchThrows ? (async () => { throw new Error('network down'); }) : (async () => ({ ok: true, status: 200, text: async () => "const APP_VERSION = '" + deployedVersion + "';" })),
   });
   const start = source.indexOf('const PWA = {');
   const end = source.indexOf('\n};', start) + 3;
   assert.ok(start > 0 && end > start, 'PWA slice found');
   vm.runInContext(source.slice(start, end) + '\nglobalThis.PWA = PWA;', c);
-  return { c, calls, ss };
+  return { c, calls, ss, lsStore };
 }
 
 test('warm resume: newer deployed build → toast + reload, exactly once', async () => {
@@ -60,4 +62,33 @@ test('warm resume: same deployed build → no reload, no toast', async () => {
   await c.PWA._checkVersion(true);
   assert.equal(calls.reloads, 0);
   assert.equal(calls.toasts.length, 0);
+});
+
+test('boot gate: stale build halts and updates before anything runs (round 12)', async () => {
+  const { c, calls } = pwaCtx('v9.9.9-from-the-future');
+  const proceed = await c.PWA._gateBoot();
+  assert.equal(proceed, false, 'boot must NOT proceed on a stale build');
+  assert.equal(calls.reloads, 1, 'the update reload was started');
+});
+
+test('boot gate: current build proceeds', async () => {
+  const { c, calls } = pwaCtx(appVersion);
+  assert.equal(await c.PWA._gateBoot(), true);
+  assert.equal(calls.reloads, 0);
+});
+
+test('boot gate: unreachable version check fails OPEN — the terminal is never bricked by a network hiccup (round 12)', async () => {
+  const { c, calls } = pwaCtx('ignored', { fetchThrows: true });
+  assert.equal(await c.PWA._gateBoot(), true, 'unknown version → proceed under the periodic checker');
+  assert.equal(calls.reloads, 0);
+});
+
+test('update escalation: a repeat attempt navigates cache-busted instead of trusting a plain reload (round 12)', async () => {
+  const { c, calls, lsStore } = pwaCtx('v9.9.9-from-the-future');
+  lsStore['vGate'] = { target: 'v9.9.9-from-the-future', tries: 1, day: Date.now() };   // one plain reload already failed to land this target
+  await c.PWA._checkVersion(true);
+  assert.equal(calls.reloads, 0, 'no second plain reload');
+  assert.equal(calls.replaces.length, 1, 'escalated to a cache-busted navigation');
+  assert.ok(calls.replaces[0].includes('_v=v9.9.9-from-the-future'), 'the navigation carries the target version');
+  assert.equal(lsStore['vGate'].tries, 2, 'the attempt was accounted across sessions');
 });
