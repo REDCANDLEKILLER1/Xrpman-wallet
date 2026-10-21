@@ -306,3 +306,132 @@ test('concurrent ammTrades calls share ONE scan operation (round 4 single-flight
   assert.equal(pages, 3, 'one scan paged — not two overlapping scans');
   assert.deepEqual(a, b, 'both callers received the same history');
 });
+
+test('legacy shallow "complete" bank without proof is re-proven by a real scan, trades preserved (round 5)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  // Michael's phone, exactly: a FRESH bank labeled 'complete' by an older build, no proof
+  // fields. Round 4 trusted the label and never scanned again.
+  const seedTrade = { hash: 'seed0', ts: 500, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' };
+  c.store['ammhist_rPOOLACC'] = { data: [seedTrade], ts: c.now(), state: 'complete', marker: null, pages: 9 };
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  const calls = [];
+  c.XRPL = { req: (r) => {
+    calls.push(r.marker);
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'n1', ts: 2000 }], marker: 'mA' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'seed0', ts: 500 }, { hash: 'n2', ts: 1000 }], marker: null } });   // the full walk re-covers the old trade, as the real ledger does
+  } };
+  const out = await D.ammTrades();
+  assert.deepEqual(calls, [undefined, 'mA'], 'the legacy label did NOT short-circuit — a real scan walked from the newest page');
+  assert.equal(out.length, 3, 'the re-proven history keeps the legacy trade');
+  const banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(banked.state, 'complete');
+  assert.equal(banked.verified, 2, 'the completion now carries round-5 proof');
+  assert.equal(banked.covOldestTrade, 500, 'coverage evidence records how far back the bank reaches');
+});
+
+test('malformed account_tx responses can never certify completion (round 5)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  let mode = 'malformed';
+  let calls = 0;
+  c.XRPL = { req: (r) => {
+    calls++;
+    if (mode === 'malformed') return Promise.resolve({ result: {} });   // no transactions array, no marker — DOT's reproduction
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'g1', ts: 2000 }], marker: 'mA' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'g2', ts: 1000 }], marker: null } });
+  } };
+  const r1 = await D.ammTrades();
+  assert.equal(calls, 13, 'the malformed page is retried inside the budget (1 + 12 under a frozen clock), then the run ends');
+  assert.equal(r1.length, 0);
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'interrupted', 'malformed responses end interrupted — never complete');
+  assert.equal(c.store['ammhist_rPOOLACC'].verified, undefined, 'no proof was written');
+  mode = 'good';
+  c.advance(21000);
+  const r2 = await D.ammTrades();
+  assert.equal(r2.length, 2);
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
+  assert.equal(c.store['ammhist_rPOOLACC'].verified, 2, 'a healthy terminal page earns the proof');
+  assert.equal(c.store['ammhist_rPOOLACC'].covOldestTx, 1000, 'coverage tracks the oldest transaction actually seen');
+});
+
+test('zero-swap checkpoints persist the cursor even when the bank is empty (round 5)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.parseTxList = (txs) => txs.filter(tx => tx.priced).map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  let snapshotAtPage3 = null;
+  c.XRPL = { req: (r) => {
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'z1', ts: 3000 }], marker: 'm1' } });
+    if (r.marker === 'm1') return Promise.resolve({ result: { transactions: [{ hash: 'z2', ts: 2000 }], marker: 'm2' } });
+    if (!snapshotAtPage3) snapshotAtPage3 = JSON.parse(JSON.stringify(c.store['ammhist_rPOOLACC'] || null));
+    return Promise.reject(new Error('socket closed'));
+  } };
+  const out = await D.ammTrades();
+  assert.equal(out.length, 0, 'no priceable trades exist in this history');
+  assert.ok(snapshotAtPage3, 'a bank existed BEFORE the failure — the checkpoint wrote it');
+  assert.equal(snapshotAtPage3.state, 'interrupted');
+  assert.equal(snapshotAtPage3.marker, 'm2', 'the cursor from two zero-swap pages was banked…');
+  assert.deepEqual(snapshotAtPage3.data, [], '…even though the banked data is empty');
+  assert.equal(c.store['ammhist_rPOOLACC'].marker, 'm2', 'the interrupted end state keeps the same cursor');
+});
+
+test('navigation pauses the scan at the next page boundary; returning resumes it to completion (round 5)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, ms);   // REAL timers here — the pause lands during the 110ms page pacing
+  c.clearTimeout = clearTimeout;
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  const calls = [];
+  c.XRPL = { req: (r) => {
+    calls.push(r.marker);
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'a1', ts: 3000 }], marker: 'm1' } });
+    if (r.marker === 'm1') return Promise.resolve({ result: { transactions: [{ hash: 'a2', ts: 2000 }], marker: 'm2' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'a3', ts: 1000 }], marker: null } });
+  } };
+  const run = D.ammTrades();
+  for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
+  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // the user switches tokens while page 1 paces
+  const out1 = await run;
+  assert.equal(calls.length, 1, 'page 2 was NEVER dispatched after navigation — the scan paused at the boundary');
+  assert.equal(out1.length, 1, 'the one fully processed page is what the run returns');
+  const paused = c.store['ammhist_rPOOLACC'];
+  assert.equal(paused.state, 'interrupted', 'a pause is not a completion');
+  assert.equal(paused.marker, 'm1', 'the pause persisted the last fully processed page\'s cursor');
+  assert.equal(D._scan_rPOOLACC, false, 'locks released on pause');
+  c.token = { issuer: 'rISSUER', currency: 'TOK' };   // the user comes back
+  c.advance(21000);
+  const before = calls.length;
+  const out2 = await D.ammTrades();
+  assert.equal(calls[before], 'm1', 'the resumed scan continues from the paused cursor');
+  assert.equal(out2.length, 3, 'the full history lands after resume');
+  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
+  assert.equal(c.store['ammhist_rPOOLACC'].verified, 2);
+});
