@@ -327,7 +327,7 @@ test('legacy shallow "complete" bank without proof is re-proven by a real scan, 
   c.XRPL = { req: (r) => {
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'n1', ts: 2000 }], marker: 'mA' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'seed0', ts: 500, TransactionType: 'AMMCreate' }, { hash: 'n2', ts: 1000 }], marker: null } });   // the full walk re-covers the old trade, as the real ledger does — and reaches the pool's creation
+    return Promise.resolve({ result: { transactions: [{ hash: 'seed0', ts: 500, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }, { hash: 'n2', ts: 1000 }], marker: null } });   // the full walk re-covers the old trade, as the real ledger does — and reaches the pool's creation
   } };
   const out = await D.ammTrades();
   assert.deepEqual(calls, [undefined, 'mA'], 'the legacy label did NOT short-circuit — a real scan walked from the newest page');
@@ -355,7 +355,7 @@ test('malformed account_tx responses can never certify completion (round 5)', as
     calls++;
     if (mode === 'malformed') return Promise.resolve({ result: {} });   // no transactions array, no marker — DOT's reproduction
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'g1', ts: 2000 }], marker: 'mA' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'g2', ts: 1000, TransactionType: 'AMMCreate' }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'g2', ts: 1000, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }], marker: null } });
   } };
   const r1 = await D.ammTrades();
   assert.equal(calls, 13, 'the malformed page is retried inside the budget (1 + 12 under a frozen clock), then the run ends');
@@ -414,7 +414,7 @@ test('navigation pauses the scan at the next page boundary; returning resumes it
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'a1', ts: 3000 }], marker: 'm1' } });
     if (r.marker === 'm1') return Promise.resolve({ result: { transactions: [{ hash: 'a2', ts: 2000 }], marker: 'm2' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'a3', ts: 1000, TransactionType: 'AMMCreate' }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'a3', ts: 1000, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }], marker: null } });
   } };
   const run = D.ammTrades();
   for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
@@ -457,7 +457,7 @@ test('union persistence: legacy bank → new trade → odd-page pause → resume
   c.XRPL = { req: (r) => {
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'tN', ts: 4000 }], marker: 'm1' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 't3', ts: 1000, TransactionType: 'AMMCreate' }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 't3', ts: 1000, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }], marker: null } });
   } };
   const run = D.ammTrades();
   for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
@@ -517,7 +517,7 @@ test('coverage chains across resumes, and a restart re-earns its own (round 6)',
   D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
   // (a) Resume inherits the chain: the bank already proved coverage to 1500; this segment only
   // sees down to 3000 — the chain's claim stays 1500, and completion is verified.
-  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500, covCreate: true };
+  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500, covCreate: true, covCreateHash: 'birthhash', covCreateLedger: 93617825 };
   c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'y', ts: 3000 }], marker: null } }) };
   await D.ammTrades();
   let banked = c.store['ammhist_rPOOLACC'];
@@ -541,7 +541,7 @@ test('a restart re-earns its own coverage — stale legacy coverage is not inher
   // A legacy bank carrying a STALE coverage value (100) it never proved to this build. The
   // re-proof restart must replace it with its own oldest-seen — not inherit the claim.
   c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'complete', marker: null, covOldestTx: 100 };
-  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'n', ts: 950, TransactionType: 'AMMCreate' }], marker: null } }) };
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'n', ts: 950, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }], marker: null } }) };
   const out = await D.ammTrades();
   const banked = c.store['ammhist_rPOOLACC'];
   assert.equal(out.length, 2, 'the restart still unions the preserved trades');
@@ -594,7 +594,7 @@ test('a verified:2 bank cannot bypass re-proof under the current standard (round
   c.XRPL = { req: (r) => {
     calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'n1', ts: 2000 }], marker: 'mA' } });
-    return Promise.resolve({ result: { transactions: [{ hash: 'birth', ts: 400, TransactionType: 'AMMCreate' }], marker: null } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'birth', ts: 400, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }], marker: null } });
   } };
   const out = await D.ammTrades();
   assert.equal(calls.length, 2, 'the old stamp did NOT short-circuit — a real re-proof walk ran');
@@ -603,4 +603,87 @@ test('a verified:2 bank cannot bypass re-proof under the current standard (round
   assert.equal(banked.verified, 3, 'the re-proof reached the creation boundary and earned current proof');
   assert.equal(banked.covCreate, true);
   assert.equal(banked.covOldestTx, 400);
+});
+
+test('creation evidence: failed or foreign AMMCreate cannot establish creation; the pool\u2019s own successful one can (round 8, DOT fixtures)', async () => {
+  const mk = () => {
+    const c = dataCtx(async () => resp(200, {}));
+    const D = c.Data;
+    c.App = { tab: 'trades' };
+    c.Chart = { _cc: {}, render() {} };
+    c.TKSYM = () => 'TOK';
+    c.short = x => String(x).slice(0, 8);
+    c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+    c.clearTimeout = clearTimeout;
+    D.getPool = async () => ({ account: 'rPOOLACC' });
+    D.freshenFront = async (acct, have) => have;
+    D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+    return { c, D };
+  };
+  const createdNode = (account) => ({ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: account } } });
+  // (a) FAILED create — even one NAMING this account creates nothing.
+  {
+    const { c, D } = mk();
+    c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'failcreate', ts: 500, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tecUNFUNDED_AMM', AffectedNodes: [createdNode('rPOOLACC')] } }], marker: null } }) };
+    await D.ammTrades();
+    const b = c.store['ammhist_rPOOLACC'];
+    assert.equal(b.state, 'complete');
+    assert.equal(b.verified, undefined, 'a failed AMMCreate establishes nothing');
+    assert.equal(b.covCreate, false);
+  }
+  // (b) FOREIGN create — a successful AMMCreate that borned a DIFFERENT pool's account.
+  {
+    const { c, D } = mk();
+    c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'foreign', ts: 500, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [createdNode('rOTHERPOOL')] } }], marker: null } }) };
+    await D.ammTrades();
+    const b = c.store['ammhist_rPOOLACC'];
+    assert.equal(b.verified, undefined, 'another pool\u2019s creation is not this pool\u2019s beginning');
+    assert.equal(b.covCreate, false);
+  }
+  // (c) THE POOL'S OWN successful creation — earns proof, and the evidence is persisted.
+  {
+    const { c, D } = mk();
+    c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'birth', ts: 500, ledger_index: 93617825, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [createdNode('rPOOLACC')] } }], marker: null } }) };
+    await D.ammTrades();
+    const b = c.store['ammhist_rPOOLACC'];
+    assert.equal(b.verified, 3, 'the matching successful creation earns current proof');
+    assert.equal(b.covCreate, true);
+    assert.equal(b.covCreateHash, 'birth', 'the matched creation hash is persisted with the proof');
+    assert.equal(b.covCreateLedger, 93617825, '…and its ledger');
+  }
+});
+
+test('creation evidence survives a pause and chains into the resumed completion (round 8)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, ms);   // real timers — pause lands in the pacing
+  c.clearTimeout = clearTimeout;
+  const T = (hash, ts) => ({ hash, ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' });
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
+  const calls = [];
+  c.XRPL = { req: (r) => {
+    calls.push(r.marker);
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'birth', ts: 500, ledger_index: 93617825, TransactionType: 'AMMCreate', meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } }], marker: 'm1' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 'tail', ts: 300 }], marker: null } });
+  } };
+  const run = D.ammTrades();
+  for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
+  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // navigate away after the creation page
+  await run;
+  const paused = c.store['ammhist_rPOOLACC'];
+  assert.equal(paused.covCreate, true, 'the pause banks the creation claim…');
+  assert.equal(paused.covCreateHash, 'birth', '…WITH its evidence');
+  c.token = { issuer: 'rISSUER', currency: 'TOK' };
+  c.advance(21000);
+  await D.ammTrades();
+  const done = c.store['ammhist_rPOOLACC'];
+  assert.equal(done.state, 'complete');
+  assert.equal(done.verified, 3, 'the resumed completion inherits the evidence and earns proof');
+  assert.equal(done.covCreateHash, 'birth');
 });
