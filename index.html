@@ -4867,7 +4867,12 @@ const Data = {
     // run whose first page failed has NO marker — it is still incomplete, and its resume is a RESTART
     // from the newest page (the merge dedupes the overlap), never the 6h fresh-cache return below,
     // which used to strand exactly that state forever while the chart quietly freshened the front.
-    const lsResumable = lsInterrupted || lsPageCap;
+    // UNVERIFIED completions are incomplete too (round 5, DOT audit): banks banked by older builds
+    // can carry a 'complete' label the do-while trap handed out for free — without the round-5
+    // proof fields they are treated as recoverable and re-proven by a real scan. The trades are
+    // preserved either way; only the LABEL is distrusted. No storage clearing is ever required.
+    const lsUnverified = !!(ls && ls.state === 'complete' && !ls.verified);
+    const lsResumable = lsInterrupted || lsPageCap || lsUnverified;
     // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
     if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsResumable) return this[ck].data;
     // A COMPLETE persistent cache (or a still-fresh non-resumable one) → serve instantly, no rescan.
@@ -4883,7 +4888,7 @@ const Data = {
     const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
     const seed = (resume && existing.length) ? existing.slice() : [];   // already-parsed trades to merge back in
     const resuming = !!(resume && resume.marker);
-    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false, pageStartedAt = 0;
+    let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false, pageStartedAt = 0, oldestSeenTx = 0;
     if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
     const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
     const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
@@ -4914,8 +4919,16 @@ const Data = {
     };
     const commitProgress = () => { const d = finalTrades(); if (!(this[ck] && this[ck].data) || d.length >= this[ck].data.length) this[ck] = { data: d, ts: now() }; return d; };
     const redraw = () => { if (App.tab === 'trades') { try { Chart.render(); } catch {} } };
+    // Clean pause (round 5, DOT audit point 4): the scan belongs to the screen and token that
+    // started it. Before every page (and every retry) it re-checks: same pinned token, chart tab
+    // still showing, page visible. On any change it stops WITHOUT completing — the shared end
+    // block persists the last fully processed page + cursor and releases the locks, and the
+    // chart's drive resumes it when the user comes back. This is also what keeps the loader
+    // concentrated on the screen the user is actually looking at.
+    const shouldPause = () => { try { if (typeof document !== 'undefined' && document.hidden) return true; if (typeof App !== 'undefined' && App.tab !== 'trades') return true; if (TK().issuer !== scanIss) return true; } catch (e) {} return false; };
     do {
       let r = null, pageFailed = false;
+      if (shouldPause()) { interrupted = true; failReason = 'paused'; break; }   // navigated away / token switched / page hidden — stop clean, the end block banks the cursor
       if (!pageStartedAt) pageStartedAt = now();   // each page's retry budget is WALL-CLOCK (round 4, DOT point 5): request time counts, not just sleeps
       // RETRIES LIVE IN AN INNER LOOP (round 4 fix): a `continue` in the old do-while catch jumped
       // to the OUTER condition (marker && guard < 200) — so on a fresh scan's first page (marker
@@ -4925,10 +4938,17 @@ const Data = {
       // 'complete' reachable only through a genuinely successful terminal page (DOT: completion
       // needs proof, not merely a missing marker).
       for (;;) {
+        if (shouldPause()) { interrupted = true; failReason = 'paused'; pageFailed = true; break; }
       // Focused loading (round 2): while the CHART is the screen on display, this scan's pages take
       // the governor's foreground lane; on any other screen it stays background so the wallet
       // screen's own work wins. Evaluated per page — switching screens re-focuses the loader.
-        try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' }); break; }
+        try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' });
+          // Validate the response SHAPE before anything trusts it (round 5, DOT audit point 2):
+          // a malformed reply ({result:{}} — no transactions array) used to read as an empty
+          // TERMINAL page and certify completion. It is a page failure like any other: retried
+          // inside the budget, then interrupted — it can never advance the cursor or complete.
+          if (!r || !r.result || !Array.isArray(r.result.transactions)) throw new Error('malformed account_tx response');
+          break; }
         catch (e) {
           // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
           // interrupted; classify it so persistence knows whether the resume MARKER itself was rejected (only
@@ -4951,6 +4971,10 @@ const Data = {
       if (pageFailed) break;
       throttleRetries = 0; transportRetries = 0; pageStartedAt = 0;   // a clean page resets both retry budgets so a later independent hiccup still gets its own retries
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
+      // Coverage evidence (round 5): the oldest transaction this run actually SAW — including
+      // zero-swap entries — recorded apart from the oldest priceable trade, so a verified
+      // completion states how far back the walk truly went (AMM creation itself makes no trade).
+      for (const e of txs) { const t = (e && (e.tx || e.tx_json)) || e || {}; const ms = t.date != null ? (Number(t.date) + 946684800) * 1000 : (t.ts || 0); if (ms && (!oldestSeenTx || ms < oldestSeenTx)) oldestSeenTx = ms; }
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
       if (guard % 2 === 0 && marker) { commitProgress();
@@ -4959,7 +4983,7 @@ const Data = {
         // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
         // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
         // bank instead of re-serving the shallower cached series. Never shrinks the bank.
-        try { const d = finalTrades(); if (d.length && d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard }); } catch (e) {}
+        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost
         try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
         redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
@@ -4979,7 +5003,7 @@ const Data = {
       // the full resume scan on essentially every render — a ~20s loop re-fetching thousands of already-cached
       // trades (needless node load, battery, and xrpl.to 429s). `best` is the richest series (never shrinks), so
       // recording complete here is always safe and lets the 120s cache actually take hold.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state: 'complete', marker: null, pages: guard }); } catch (e) {} }
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state: 'complete', marker: null, pages: guard, verified: 2, covOldestTx: oldestSeenTx || null, covOldestTrade: best.length ? best[0].ts : null }); } catch (e) {} }   // verified:2 = round-5 proof (a genuinely successful terminal page ended a shape-validated walk) + coverage evidence — banks without it are legacy and get re-proven
     } else {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
@@ -6097,7 +6121,7 @@ const Chart = {
         // Self-throttled by ammTrades' 20s resume cooldown + the _scan_ guard, so it's safe to call every render.
         try {
           const meta = lsGet('ammhist_' + acct, null);
-          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted'));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart, so don't demand a marker here
+          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted' || (meta.state === 'complete' && !meta.verified)));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart; a legacy UNVERIFIED 'complete' (round 5) is recoverable too, so don't demand a marker here either
           if (!opts.ledgerOnly && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
             this._historyJobs = this._historyJobs || {};
             if (!this._historyJobs[acct]) {
@@ -6477,7 +6501,7 @@ const Chart = {
       if (!acct) return false;   // pool unresolved — the compute's own cold-start kick owns that case
       const meta = lsGet('ammhist_' + acct, null);
       if (!meta) return true;    // pool known, no bank yet → incomplete
-      return meta.state !== 'complete';
+      return meta.state !== 'complete' || !meta.verified;   // a legacy 'complete' without round-5 proof is NOT proven — the drive keeps working until a verified scan lands
     } catch (e) { return false; }
   },
   _retrySource() {
