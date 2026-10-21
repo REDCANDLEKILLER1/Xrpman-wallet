@@ -16763,24 +16763,27 @@ const PWA = {
     } catch (e) { return null; }
     finally { if (timer) clearTimeout(timer); }
   },
-  // Begin an update to `latest`: toast + reload. Attempts are accounted ACROSS sessions
-  // (localStorage vGate, per target, per day): the first attempt reloads plainly; later
-  // attempts navigate to a cache-busted URL, so a stubborn cached shell cannot strand the
-  // user on a stale build the way the old session-only guard could (it gave up silently
-  // for the whole session). After 3 attempts the update defers to the periodic checker —
-  // always loudly logged, never a silent loop and never a silent surrender.
+  // Begin an update to `latest`: toast + navigate. Returns 'started' or 'exhausted'.
+  // ONE attempt ledger (localStorage vGate, per target, per day) governs every navigation —
+  // round 13 removed the old sessionStorage guard, which survived the very reload it was
+  // meant to escalate from and silently stranded stale builds at attempt 1 (DOT repro).
+  // Attempt 1 reloads plainly; attempts 2+ navigate to a cache-busted URL; after 3 attempts
+  // the budget is exhausted and the CALLER decides (the boot gate shows its recovery screen;
+  // the periodic checker defers). Within a single page lifetime an in-memory flag prevents
+  // double navigation — that is the only loop protection, and it resets on navigation,
+  // which is exactly the scope a loop guard should have.
   _updateAttempts(latest) { try { const g = lsGet('vGate', null); return (g && g.target === latest && (Date.now() - (g.day || 0)) < 86400000) ? (g.tries || 0) : 0; } catch (e) { return 0; } },
   _startUpdate(latest) {
-    try { if (sessionStorage.getItem('vReloadTo') === latest) return false; } catch (e) {}   // already tried this target this session → don't loop
+    if (this._updateNavFor === latest) return 'started';   // navigation already scheduled in this page lifetime
     const tries = this._updateAttempts(latest);
-    if (tries >= 3) { try { DBG.error('Update to ' + latest + ' attempted ' + tries + 'x without landing — deferring to periodic checks'); } catch (e) {} return false; }
-    try { sessionStorage.setItem('vReloadTo', latest); } catch (e) {}
+    if (tries >= 3) { try { DBG.error('Update to ' + latest + ': attempt budget exhausted (' + tries + ')'); } catch (e) {} return 'exhausted'; }
     try { lsSet('vGate', { target: latest, tries: tries + 1, day: Date.now() }); } catch (e) {}
-    DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — reloading');
+    this._updateNavFor = latest;
+    DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — attempt ' + (tries + 1));
     try { toast('Updating to the latest version…', 'work', 1800); } catch (e) {}
     if (tries >= 1 && typeof location.replace === 'function') { const u = location.pathname + '?_v=' + encodeURIComponent(latest); setTimeout(() => location.replace(u), 700); }
     else setTimeout(() => location.reload(), 700);
-    return true;
+    return 'started';
   },
   async _checkVersion(force) {
     if (this._vBusy || !navigator.onLine) return;
@@ -16795,21 +16798,64 @@ const PWA = {
     } catch (e) { DBG.warn('update check: ' + (e && e.message)); }
     finally { this._vBusy = false; }
   },
-  // BOOT GATE (round 12, Michael's directive): the app does not RUN on a stale build. Before
-  // any service initializes, probe the deployed version (bounded 2.5s): stale → the update
-  // starts and boot HALTS (returns false) so the old build never scans, signs, or writes;
-  // current → boot proceeds; unknown (offline / timeout / error) → boot proceeds and the
-  // periodic checker keeps watch — a failed check must never brick the terminal.
+  // RECOVERY SCREEN (round 13): shown when the boot gate cannot confirm this build is
+  // current and automatic attempts have stopped — stale with the budget exhausted, or the
+  // version simply UNKNOWN (offline / timeout). Services never start behind it. It
+  // re-probes on its own (online event, visibility return, a slow timer) and offers a
+  // manual retry; a manual retry past the budget performs the cache-busted navigation
+  // directly — a human tapping retry is not a loop. The moment a probe confirms CURRENT,
+  // it reloads into a clean, verified boot.
+  _showGateScreen(kind, latest) {
+    try {
+      if (this._gateScreenEl) return;
+      const stale = kind === 'stale';
+      const el = document.createElement('div');
+      el.id = 'gateScreen';
+      el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;color:#cfc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:inherit';
+      el.innerHTML = '<div style="font-size:20px;color:#00FF00;font-weight:bold">XRPMan Terminal</div>'
+        + '<div style="max-width:420px;line-height:1.5">' + (stale
+          ? 'This copy is out of date (running ' + APP_VERSION + '; latest is ' + latest + '). It will not run on an old build.'
+          : 'Couldn\'t verify this is the latest build — check your connection. The terminal only runs on a confirmed-current version.') + '</div>'
+        + '<button id="gateRetry" style="background:#00FF00;color:#000;border:0;padding:12px 28px;font-size:16px;font-weight:bold;border-radius:8px;cursor:pointer">Retry</button>'
+        + '<div id="gateNote" style="opacity:.7;font-size:13px">Retrying automatically when connection returns…</div>';
+      document.body.appendChild(el);
+      this._gateScreenEl = el;
+      const retry = async (manual) => {
+        const note = document.getElementById('gateNote'); if (note) note.textContent = 'Checking…';
+        const l2 = await this._probeLatest(2500);
+        if (l2 && l2 === APP_VERSION) { try { sessionStorage.removeItem('vReloadTo'); } catch (e) {} location.reload(); return; }
+        if (l2 && l2 !== APP_VERSION) {
+          if (manual) { const u = location.pathname + '?_v=' + encodeURIComponent(l2) + '&_r=' + Date.now(); location.replace(u); return; }
+          if (this._startUpdate(l2) === 'started') { if (note) note.textContent = 'Updating…'; return; }
+        }
+        if (note) note.textContent = 'Still not confirmed — retrying automatically when connection returns…';
+      };
+      const btn = document.getElementById('gateRetry'); if (btn) btn.addEventListener('click', () => retry(true));
+      window.addEventListener('online', () => retry(false));
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(false); });
+      this._gateRetryTimer = setInterval(() => retry(false), 20000);
+      DBG.warn('Version gate: recovery screen shown (' + kind + (latest ? ', latest=' + latest : '') + ') — services held');
+    } catch (e) {}
+  },
+  // BOOT GATE (round 12, Michael's directive; hardened round 13): the app does not RUN
+  // unless this build is CONFIRMED current. Before any service initializes: current →
+  // proceed (returns 'current'); stale → the update starts and boot HALTS; stale with the
+  // attempt budget exhausted → recovery screen, boot halts; UNKNOWN (offline / timeout) →
+  // recovery screen, boot halts (DOT's distinction: under a hard never-stale requirement,
+  // unverifiable cannot silently run either — it waits, retrying, until confirmed).
+  // Returns 'current' only; every other outcome returns the verdict and boot stops.
   async _gateBoot() {
     try {
-      if (!navigator.onLine) { DBG.info('Version gate: offline — proceeding; periodic checks continue'); return true; }
-      const latest = await this._probeLatest(2500);
-      if (!latest) { DBG.warn('Version gate: deployed version unknown — proceeding; periodic checks continue'); return true; }
-      if (latest === APP_VERSION) { DBG.info('Version gate: current (' + APP_VERSION + ')'); return true; }
-      if (this._startUpdate(latest)) return false;   // halt — the reload is already coming
-      DBG.warn('Version gate: update to ' + latest + ' deferred (attempt budget) — booting ' + APP_VERSION + ' under protest');
-      return true;
-    } catch (e) { return true; }
+      const latest = navigator.onLine ? await this._probeLatest(2500) : null;
+      if (latest && latest === APP_VERSION) { DBG.info('Version gate: current (' + APP_VERSION + ')'); return 'current'; }
+      if (latest) {
+        if (this._startUpdate(latest) === 'started') return 'stale-updating';
+        this._showGateScreen('stale', latest);
+        return 'stale-exhausted';
+      }
+      this._showGateScreen('unknown', null);
+      return 'unknown';
+    } catch (e) { try { this._showGateScreen('unknown', null); } catch (x) {} return 'unknown'; }
   },
 
   init() {
@@ -17731,17 +17777,17 @@ async function boot() {
 
   try {
     const done = await bootInner();
-    if (done === false) { DBG.info('Boot halted — a newer build is loading.'); return; }
+    if (done === false) { DBG.info('Boot halted — this build was not confirmed current.'); return; }
     DBG.info('Boot sequence finished OK.');
   } catch (e) {
     DBG.error('FATAL boot error (this is why the app is blank):', e && (e.stack || e.message));
   }
 }
 async function bootInner() {
-  // VERSION GATE (round 12): never run a stale build — probe the deployed version before
-  // anything initializes. Stale → the update is already reloading us; halt here so the old
-  // build never scans, signs, or writes. Unknown (offline/timeout) → proceed under watch.
-  try { if (await PWA._gateBoot() === false) return false; } catch (e) {}
+  // VERSION GATE (rounds 12–13): never run an unconfirmed build — probe the deployed
+  // version before anything initializes. Only a CONFIRMED-current verdict boots; stale
+  // (updating or exhausted) and unknown verdicts halt here, behind the recovery screen.
+  try { if (await PWA._gateBoot() !== 'current') return false; } catch (e) { return false; }
   DBG.info('Boot: ' + APP_VERSION + ' | token=$XRPMAN | issuer=' + TK().issuer);
 
   try { I18N.apply(false); } catch {}   // fill static [data-i18n] text + splash language chips for the saved/default language
