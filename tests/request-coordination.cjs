@@ -521,7 +521,7 @@ test('coverage chains across resumes, and a restart re-earns its own (round 6)',
   D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
   // (a) Resume inherits the chain: the bank already proved coverage to 1500; this segment only
   // sees down to 3000 — the chain's claim stays 1500, and completion is verified.
-  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500, covCreate: true, covCreateHash: 'birthhash', covCreateLedger: 93617825, covCreateValidated: true };
+  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500, covCreate: true, covCreateHash: 'birthhash', covCreateLedger: 93617825, covCreateValidated: true, bankCur: 'TOK' };   // bankCur (round 10): a bank walked under a recorded, matching identity keeps its cursor; unrecorded/mismatched cursors are the untrusted ones
   c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'y', ts: 3000 }], marker: null } }) };
   await D.ammTrades();
   let banked = c.store['ammhist_rPOOLACC'];
@@ -743,4 +743,81 @@ test('creation evidence envelopes: API v2 entry hash earns proof; validated:fals
     await D.ammTrades();
     assert.ok(calls > 0, 'the scan ran — the incomplete evidence set did not bypass re-proof');
   }
+});
+
+test('currency correction → pause → reload/resume: the scan parses with the POOL asset currency, no pages skipped, trades survive (round 10, DOT ticket)', async () => {
+  // Fixtures in the parser's own terms: a Payment whose meta moves the pool's XMEME trustline
+  // AND the pool's XRP balance (opposite directions) prices as a trade — but ONLY when the
+  // parser looks for currency 'XMEME' (the ledger string), never for the label '$XMEME'.
+  const swap = (hash, date, tokPrev, tokNew, xrpPrev, xrpNew) => ({ tx: { TransactionType: 'Payment', Account: 'rTRADER', hash, validated: true, ledger_index: 93617000, date, Fee: '10' }, meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [
+    { ModifiedNode: { LedgerEntryType: 'RippleState', FinalFields: { Balance: { currency: 'XMEME', value: String(tokNew), issuer: 'rTRADER' }, LowLimit: { currency: 'XMEME', value: '0', issuer: 'rPOOLACC' }, HighLimit: { currency: 'XMEME', value: '1000000', issuer: 'rTRADER' } }, PreviousFields: { Balance: { currency: 'XMEME', value: String(tokPrev), issuer: 'rTRADER' } } } },
+    { ModifiedNode: { LedgerEntryType: 'AccountRoot', FinalFields: { Account: 'rPOOLACC', Balance: String(xrpNew) }, PreviousFields: { Balance: String(xrpPrev) } } } ] } });
+  const birth = { tx: { TransactionType: 'AMMCreate', hash: 'realbirth', validated: true, ledger_index: 93617825, date: 788000000 }, meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } };
+  const page1 = [swap('sw-a', 800020000, 100, 130, 500000000, 500300000)];   // pool: +30 XMEME, +0.3 XRP
+  const page2 = [swap('sw-b', 800010000, 100, 70, 500300000, 500150000), birth];   // pool: −30 XMEME, −0.15 XRP + the creation
+  const phases = [];
+  const mk = (phase) => {
+    const c = dataCtx(async () => resp(200, {}));
+    const D = c.Data;
+    c.App = { tab: 'trades' };
+    c.Chart = { _cc: {}, render() {} };
+    c.TKSYM = () => '$XMEME';
+    c.short = x => String(x).slice(0, 8);
+    c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+    c.clearTimeout = clearTimeout;
+    c.token = { issuer: 'rISSUER', currency: '$XMEME' };   // the APP's label — the defect's input
+    D.getPool = async () => ({ account: 'rPOOLACC', raw: { amount: '500000000', amount2: { currency: 'XMEME', issuer: 'rISSUER', value: '90000' }, account: 'rPOOLACC', trading_fee: 500, lp_token: { currency: 'LPX', issuer: 'rPOOLACC', value: '100' } } });   // the pool's ACTUAL asset: plain 'XMEME'
+    D.freshenFront = async (acct, have) => have;
+    // NOTE: D.parseTxList is deliberately NOT stubbed — the real parser must do this test.
+    const markers = [];
+    c.XRPL = { req: (req) => { const m = (req.params && req.params[0] && req.params[0].marker) || (req.marker) || null; markers.push(m); if (phase === 1) { if (!m) { setTimeout(() => { c.App.tab = 'home'; }, 0); return Promise.resolve({ result: { transactions: page1, marker: 'mA' } }); } return Promise.resolve({ result: { transactions: page2 } }); } return Promise.resolve({ result: { transactions: page2 } }); } };
+    phases.push(markers);
+    return { c, D, markers };
+  };
+  // ── Run 1 (fresh): page 1 parses under the pool's currency, then navigation pauses the walk.
+  const r1 = mk(1);
+  const out1 = await r1.D.ammTrades();
+  assert.equal(out1.length, 1, 'page 1 yielded its trade — parsed as XMEME, not as the $XMEME label');
+  assert.equal(out1[0].hash, 'sw-a');
+  const b1 = r1.c.store['ammhist_rPOOLACC'];
+  assert.equal(b1.state, 'interrupted');
+  assert.equal(b1.marker, 'mA', 'the pause banked its cursor');
+  assert.equal(b1.bankCur, 'XMEME', '…stamped with the RESOLVED identity that walked it');
+  // ── Run 2 (reload: fresh context; the phase-1 bank is carried into the new context's store).
+  const keep = r1.c.store['ammhist_rPOOLACC'];
+  const r2 = mk(2);
+  r2.c.store['ammhist_rPOOLACC'] = keep;   // lsGet reads the context's own store object — carry the record in, don't swap the object
+  const out2 = await r2.D.ammTrades();
+  assert.equal(r2.markers[0], 'mA', 'the resume continued from the banked cursor — page 1 was NOT re-walked');
+  assert.equal(out2.length, 2, 'both trades present after resume — nothing skipped, nothing lost');
+  const b2 = r2.c.store['ammhist_rPOOLACC'];
+  assert.equal(b2.state, 'complete');
+  assert.equal(b2.bankCur, 'XMEME');
+  assert.equal(b2.verified, 3, 'the completed walk earned proof under the resolved identity');
+});
+
+test('untrusted cursor: a bank walked under an unrecorded currency restarts — trades preserved, skipped pages recovered (round 10)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => '$XMEME';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  c.token = { issuer: 'rISSUER', currency: '$XMEME' };
+  D.getPool = async () => ({ account: 'rPOOLACC', raw: { amount: '500000000', amount2: { currency: 'XMEME', issuer: 'rISSUER', value: '90000' }, account: 'rPOOLACC' } });
+  D.freshenFront = async (acct, have) => have;
+  const swap = (hash, date, tokPrev, tokNew, xrpPrev, xrpNew) => ({ tx: { TransactionType: 'Payment', Account: 'rTRADER', hash, validated: true, ledger_index: 93617000, date, Fee: '10' }, meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [
+    { ModifiedNode: { LedgerEntryType: 'RippleState', FinalFields: { Balance: { currency: 'XMEME', value: String(tokNew), issuer: 'rTRADER' }, LowLimit: { currency: 'XMEME', value: '0', issuer: 'rPOOLACC' }, HighLimit: { currency: 'XMEME', value: '1000000', issuer: 'rTRADER' } }, PreviousFields: { Balance: { currency: 'XMEME', value: String(tokPrev), issuer: 'rTRADER' } } } },
+    { ModifiedNode: { LedgerEntryType: 'AccountRoot', FinalFields: { Account: 'rPOOLACC', Balance: String(xrpNew) }, PreviousFields: { Balance: String(xrpPrev) } } } ] } });
+  // A legacy bank: one preserved trade, a cursor banked mid-history, NO bankCur recorded.
+  c.store['ammhist_rPOOLACC'] = { data: [{ hash: 'kept', ts: 1747000000000, priceXRP: 0.01, amountXRP: 1, amountTok: 100, side: 'buy', maker: 'rTRADER' }], ts: c.now(), state: 'interrupted', marker: 'mOLD', pages: 9 };
+  const markers = [];
+  c.XRPL = { req: (req) => { const m = (req.params && req.params[0] && req.params[0].marker) || (req.marker) || null; markers.push(m); if (!m) return Promise.resolve({ result: { transactions: [swap('sw-new', 800020000, 100, 130, 500000000, 500300000)], marker: 'mA' } }); return Promise.resolve({ result: { transactions: [] } }); } };
+  const out = await D.ammTrades();
+  assert.equal(markers[0], null, 'the first request carried NO marker — the untrusted cursor was discarded and the walk restarted');
+  assert.ok(out.some(t => t.hash === 'kept'), 'the preserved trade survived the restart');
+  assert.ok(out.some(t => t.hash === 'sw-new'), 'the restarted walk re-covered the pages the bad cursor had skipped');
+  assert.equal(c.store['ammhist_rPOOLACC'].bankCur, 'XMEME', 'the new bank records the resolved identity');
 });
