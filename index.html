@@ -4470,7 +4470,13 @@ const Data = {
       const provider = (opts && opts.provider) || 'http';
       try {
         const r = await fetch(url, (opts && opts.fetchOpts) || { cache: 'no-store' });
-        const shaped = { ok: r.ok, status: r.status, retryAfterMs: this._retryAfterMs(r), json: () => r.json(), text: () => r.text() };
+        // Read the body ONCE, here inside the flight: a fetch Response body is single-use, and this
+        // shaped result is SHARED by every deduped caller — delegating json()/text() to the raw
+        // response made the second reader fail with 'Body has already been read' (reported by DOT,
+        // verified in this code). Callers now read the cached text / a fresh parse of it, any
+        // number of times, in any order.
+        const bodyText = await r.text();
+        const shaped = { ok: r.ok, status: r.status, retryAfterMs: this._retryAfterMs(r), json: () => Promise.resolve().then(() => JSON.parse(bodyText)), text: () => Promise.resolve(bodyText) };
         this._teleNote(provider, r.status, now() - t0, r.ok);
         return shaped;
       } catch (e) {

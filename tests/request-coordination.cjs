@@ -37,13 +37,20 @@ function dataCtx(fetchImpl) {
   return c;
 }
 
-const resp = (status, body, headers) => ({
-  ok: status >= 200 && status < 300,
-  status,
-  headers: { get: (h) => (headers && headers[h]) || null },
-  json: async () => body,
-  text: async () => (typeof body === 'string' ? body : JSON.stringify(body || {})),
-});
+// A REAL fetch Response: its body is SINGLE-USE — any second read (json or text, in any
+// combination) rejects. The stub enforces this because the coordination layer shares one
+// response among deduped callers; a stub that allowed unlimited reads hid exactly that bug.
+const resp = (status, body, headers) => {
+  let used = false;
+  const take = () => { if (used) throw new TypeError('Body has already been read'); used = true; };
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (h) => (headers && headers[h]) || null },
+    json: async () => { take(); return typeof body === 'string' ? JSON.parse(body) : body; },
+    text: async () => { take(); return typeof body === 'string' ? body : JSON.stringify(body || {}); },
+  };
+};
 
 test('in-flight dedupe: concurrent identical GETs share ONE network request', async () => {
   let fetches = 0, release;
@@ -142,4 +149,17 @@ test('AMM deep scan: foreground lane on the chart screen + partial history banke
   const out = await run;
   assert.equal(out.length, 14);
   assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
+});
+
+test('deduped callers can ALL read the shared body (single-use Response, round 4)', async () => {
+  let fetches = 0;
+  const c = dataCtx(async () => { fetches++; return resp(200, { a: 1 }); });
+  const p1 = c.Data._httpGet('shared', 'https://example.test/x', { provider: 'xrplto' });
+  const p2 = c.Data._httpGet('shared', 'https://example.test/x', { provider: 'xrplto' });
+  const s1 = await p1, s2 = await p2;
+  assert.equal(fetches, 1, 'still one network request for both callers');
+  assert.deepEqual(await s1.json(), { a: 1 }, 'first reader parses the body');
+  assert.deepEqual(await s2.json(), { a: 1 }, 'second reader parses it too — no "Body has already been read"');
+  assert.equal(await s2.text(), '{"a":1}', 'text() still available after json()');
+  assert.deepEqual(await s1.json(), { a: 1 }, 'repeat reads keep working');
 });
