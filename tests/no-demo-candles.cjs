@@ -24,6 +24,9 @@ function context() {
   });
   c.token = { issuer: 'issuer-A', currency: 'TOK' };
   c.Data = { _poolFallback: () => null, ohlc: async () => null, spotXRP: never, getPool: never, ammTrades: never, freshenFront: never, accountTrades: never, _ohlcDiag: { tf: '1m', xrplto: 0, otd: 0, gecko: 0 } };
+  const pStart = source.indexOf('/* PROOF-PREDICATE:BEGIN');
+  const pEnd = source.indexOf('/* PROOF-PREDICATE:END */');
+  vm.runInContext(source.slice(pStart, pEnd + '/* PROOF-PREDICATE:END */'.length), c);   // the app's ONE proof standard, verbatim — never a copy
   vm.runInContext(source.slice(source.indexOf('const Chart = {'), source.indexOf('const Adapters = {')) + '\nglobalThis.Chart=Chart;', c);
   vm.runInContext(source.slice(source.indexOf('const Adapters = {'), source.indexOf('const Intel = {')) + '\nglobalThis.Adapters=Adapters;', c);
   const series = { setData: d => { c.drawn = d; }, seriesType: () => 'Candlestick', applyOptions() {}, setMarkers() {}, createPriceLine: () => ({}), removePriceLine() {} };
@@ -206,8 +209,8 @@ test('_bankIncomplete: only CURRENT proof (verified >= 3, round 7) counts as pro
   assert.equal(c.Chart._bankIncomplete(), true, 'an OLD-standard stamp (verified:2) no longer bypasses re-proof');
   c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'complete', marker: null, verified: 3 };
   assert.equal(c.Chart._bankIncomplete(), true, 'a BARE verified:3 stamp without its creation evidence does not count (round 8)');
-  c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'complete', marker: null, verified: 3, covCreate: true, covCreateHash: 'birthhash' };
-  assert.equal(c.Chart._bankIncomplete(), false, 'current proof WITH evidence → proven, the drive stands down');
+  c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'complete', marker: null, verified: 3, covCreate: true, covCreateHash: 'birthhash', covCreateLedger: 93617825, covOldestTx: 500, covCreateValidated: true };
+  assert.equal(c.Chart._bankIncomplete(), false, 'current proof WITH the full evidence set → proven, the drive stands down');
   c.storage['ammhist_rPOOLACC'] = { data: [], ts: 1791133800000, state: 'interrupted', marker: null, verified: 2 };
   assert.equal(c.Chart._bankIncomplete(), true, 'interrupted is incomplete regardless of proof fields');
 });
