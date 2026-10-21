@@ -16736,6 +16736,52 @@ const PWA = {
   // worker only auto-updates when sw.js itself changes bytes — but we ship index.html changes far more
   // often, and a warm PWA resume never re-navigates — so installed users were stranded on a stale build.
   // This is the reliable catch-all: one source of truth (APP_VERSION), force-reload when it moves.
+  // Probe the deployed build's APP_VERSION (cache-bypassed). Returns the version string, or
+  // null when it cannot be determined (offline, timeout, unparsable) — callers must treat
+  // null as UNKNOWN, never as "current." budgetMs bounds the probe (boot gate); 0 = unbounded.
+  async _probeLatest(budgetMs) {
+    const t = Date.now();
+    let ctl = null, timer = 0;
+    try {
+      if (budgetMs && typeof AbortController !== 'undefined') { ctl = new AbortController(); timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, budgetMs); }
+      const sig = ctl ? { signal: ctl.signal } : {};
+      // APP_VERSION sits ~150KB into a ~1.5MB file; ask for the head of the file instead of
+      // re-downloading the whole app to read one string. Fall back to the full fetch only if
+      // the server ignores Range or the marker isn't inside the window.
+      let text = '';
+      try {
+        const rr = await fetch('/index.html?_=' + t, Object.assign({ cache: 'no-store', headers: { Range: 'bytes=0-262143' } }, sig));
+        if (rr.ok || rr.status === 206) text = await rr.text();
+      } catch (e) {}
+      if (!/APP_VERSION\s*=\s*['"]/.test(text)) {
+        const r = await fetch('/index.html?_=' + t, Object.assign({ cache: 'no-store' }, sig));
+        if (!r.ok) return null;
+        text = await r.text();
+      }
+      const m = text.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
+      return (m && m[1]) || null;
+    } catch (e) { return null; }
+    finally { if (timer) clearTimeout(timer); }
+  },
+  // Begin an update to `latest`: toast + reload. Attempts are accounted ACROSS sessions
+  // (localStorage vGate, per target, per day): the first attempt reloads plainly; later
+  // attempts navigate to a cache-busted URL, so a stubborn cached shell cannot strand the
+  // user on a stale build the way the old session-only guard could (it gave up silently
+  // for the whole session). After 3 attempts the update defers to the periodic checker —
+  // always loudly logged, never a silent loop and never a silent surrender.
+  _updateAttempts(latest) { try { const g = lsGet('vGate', null); return (g && g.target === latest && (Date.now() - (g.day || 0)) < 86400000) ? (g.tries || 0) : 0; } catch (e) { return 0; } },
+  _startUpdate(latest) {
+    try { if (sessionStorage.getItem('vReloadTo') === latest) return false; } catch (e) {}   // already tried this target this session → don't loop
+    const tries = this._updateAttempts(latest);
+    if (tries >= 3) { try { DBG.error('Update to ' + latest + ' attempted ' + tries + 'x without landing — deferring to periodic checks'); } catch (e) {} return false; }
+    try { sessionStorage.setItem('vReloadTo', latest); } catch (e) {}
+    try { lsSet('vGate', { target: latest, tries: tries + 1, day: Date.now() }); } catch (e) {}
+    DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — reloading');
+    try { toast('Updating to the latest version…', 'work', 1800); } catch (e) {}
+    if (tries >= 1 && typeof location.replace === 'function') { const u = location.pathname + '?_v=' + encodeURIComponent(latest); setTimeout(() => location.replace(u), 700); }
+    else setTimeout(() => location.reload(), 700);
+    return true;
+  },
   async _checkVersion(force) {
     if (this._vBusy || !navigator.onLine) return;
     const t = Date.now();
@@ -16743,34 +16789,27 @@ const PWA = {
     this._lastCheck = t; this._vBusy = true;
     try {
       try { const reg = this._reg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); if (reg) reg.update().catch(() => {}); } catch {}
-      // APP_VERSION sits ~150KB into a ~1.5MB file, and this check runs on boot, on every return to
-      // the app, on focus, AND every 10 minutes — with caching explicitly disabled. It was therefore
-      // re-downloading the entire app just to read one string, which on mobile data is brutal. Ask for
-      // the head of the file instead; fall back to the full fetch only if the server ignores Range or
-      // the marker isn't inside the window.
-      let text = '';
-      try {
-        const rr = await fetch('/index.html?_=' + t, { cache: 'no-store', headers: { Range: 'bytes=0-262143' } });
-        if (rr.ok || rr.status === 206) text = await rr.text();
-      } catch (e) {}
-      if (!/APP_VERSION\s*=\s*['"]/.test(text)) {
-        const r = await fetch('/index.html?_=' + t, { cache: 'no-store' });
-        if (!r.ok) return;
-        text = await r.text();
-      }
-      const m = text.match(/APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
-      const latest = m && m[1];
-      if (latest && latest !== APP_VERSION) {
-        if (sessionStorage.getItem('vReloadTo') === latest) return;   // already tried this target → don't loop
-        sessionStorage.setItem('vReloadTo', latest);
-        DBG.info('Update available: ' + latest + ' (running ' + APP_VERSION + ') — reloading');
-        try { toast('Updating to the latest version…', 'work', 1800); } catch {}
-        setTimeout(() => location.reload(), 700);
-      } else {
-        DBG.info('Version check: up to date (' + APP_VERSION + ')');
-      }
+      const latest = await this._probeLatest(0);
+      if (latest && latest !== APP_VERSION) this._startUpdate(latest);
+      else if (latest) DBG.info('Version check: up to date (' + APP_VERSION + ')');
     } catch (e) { DBG.warn('update check: ' + (e && e.message)); }
     finally { this._vBusy = false; }
+  },
+  // BOOT GATE (round 12, Michael's directive): the app does not RUN on a stale build. Before
+  // any service initializes, probe the deployed version (bounded 2.5s): stale → the update
+  // starts and boot HALTS (returns false) so the old build never scans, signs, or writes;
+  // current → boot proceeds; unknown (offline / timeout / error) → boot proceeds and the
+  // periodic checker keeps watch — a failed check must never brick the terminal.
+  async _gateBoot() {
+    try {
+      if (!navigator.onLine) { DBG.info('Version gate: offline — proceeding; periodic checks continue'); return true; }
+      const latest = await this._probeLatest(2500);
+      if (!latest) { DBG.warn('Version gate: deployed version unknown — proceeding; periodic checks continue'); return true; }
+      if (latest === APP_VERSION) { DBG.info('Version gate: current (' + APP_VERSION + ')'); return true; }
+      if (this._startUpdate(latest)) return false;   // halt — the reload is already coming
+      DBG.warn('Version gate: update to ' + latest + ' deferred (attempt budget) — booting ' + APP_VERSION + ' under protest');
+      return true;
+    } catch (e) { return true; }
   },
 
   init() {
@@ -17691,13 +17730,18 @@ async function boot() {
   console.log('%c XRPMan Token Terminal ' + APP_VERSION, 'color:#00FF00;font-weight:bold');
 
   try {
-    await bootInner();
+    const done = await bootInner();
+    if (done === false) { DBG.info('Boot halted — a newer build is loading.'); return; }
     DBG.info('Boot sequence finished OK.');
   } catch (e) {
     DBG.error('FATAL boot error (this is why the app is blank):', e && (e.stack || e.message));
   }
 }
 async function bootInner() {
+  // VERSION GATE (round 12): never run a stale build — probe the deployed version before
+  // anything initializes. Stale → the update is already reloading us; halt here so the old
+  // build never scans, signs, or writes. Unknown (offline/timeout) → proceed under watch.
+  try { if (await PWA._gateBoot() === false) return false; } catch (e) {}
   DBG.info('Boot: ' + APP_VERSION + ' | token=$XRPMAN | issuer=' + TK().issuer);
 
   try { I18N.apply(false); } catch {}   // fill static [data-i18n] text + splash language chips for the saved/default language
