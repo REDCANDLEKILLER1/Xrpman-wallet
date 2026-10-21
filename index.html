@@ -4873,8 +4873,10 @@ const Data = {
     // preserved either way; only the LABEL is distrusted. No storage clearing is ever required.
     // The proof STANDARD rises by version (round 7): readers accept only verified >= 3 —
     // creation-boundary proof. A verified:2 bank (v135/v136 standard: a transaction was seen)
-    // does NOT bypass re-proof; it is re-walked like any unproven label.
-    const lsUnverified = !!(ls && ls.state === 'complete' && !(ls.verified >= 3));
+    // does NOT bypass re-proof; it is re-walked like any unproven label. Round 8: the stamp
+    // alone is never enough — the supporting creation EVIDENCE (the matched hash) must be
+    // present too, so a bare stamp can't bypass the tightened creation check either.
+    const lsUnverified = !!(ls && ls.state === 'complete' && !(ls.verified >= 3 && ls.covCreate && ls.covCreateHash));
     const lsResumable = lsInterrupted || lsPageCap || lsUnverified;
     // Fresh in-memory cache → instant (unless a resume/continuation is pending for this account).
     if (this[ck] && now() - this[ck].ts < 120000 && !this[rk] && !lsResumable) return this[ck].data;
@@ -4911,6 +4913,12 @@ const Data = {
     // resume like coverage; a restart starts unproven.
     const inheritedCreate = resuming ? !!(ls && ls.covCreate) : false;
     let sawCreate = false;
+    // The EVIDENCE behind the creation claim (round 8, DOT audit): the matched creation
+    // transaction's hash + ledger, carried through the chain like the claim itself. A bare
+    // covCreate flag without its hash is not proof any reader accepts.
+    const inheritedCreateHash = resuming ? ((ls && ls.covCreateHash) || null) : null;
+    const inheritedCreateLedger = resuming ? ((ls && ls.covCreateLedger) || null) : null;
+    let createHash = null, createLedger = null;
     if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
     const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
     const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
@@ -4953,6 +4961,20 @@ const Data = {
     // an unseen range proves nothing (round 6, DOT blocker 2).
     const covNow = () => { const seen = oldestSeenTx || 0; const c = (inheritedCov && seen) ? Math.min(inheritedCov, seen) : (inheritedCov || seen); return c || null; };
     const createNow = () => inheritedCreate || sawCreate;   // has the CHAIN reached the pool's creation transaction yet?
+    const createEvidence = () => ({ hash: createHash || inheritedCreateHash || null, ledger: createLedger != null ? createLedger : (inheritedCreateLedger != null ? inheritedCreateLedger : null) });
+    // CREATION MATCH (round 8, DOT audit): transaction TYPE alone is not evidence — an
+    // AMMCreate can fail, and one in the stream could concern a different account. The match
+    // requires a SUCCESSFUL AMMCreate whose metadata shows a CreatedNode AccountRoot for
+    // THE PINNED POOL ACCOUNT — the exact moment this account was born.
+    const matchCreate = (e) => {
+      const t = (e && (e.tx || e.tx_json)) || e || {};
+      if (t.TransactionType !== 'AMMCreate') return null;
+      const meta = (e && (e.meta || e.metadata)) || t.meta || null;
+      if (!meta || meta.TransactionResult !== 'tesSUCCESS') return null;   // a failed create creates nothing
+      const nodes = Array.isArray(meta.AffectedNodes) ? meta.AffectedNodes : [];
+      for (const n of nodes) { const cn = n && n.CreatedNode; if (cn && cn.LedgerEntryType === 'AccountRoot' && cn.NewFields && cn.NewFields.Account === acct) return { hash: t.hash || null, ledger: (t.ledger_index != null ? t.ledger_index : (e && e.ledger_index != null ? e.ledger_index : null)) }; }
+      return null;
+    };
     do {
       let r = null, pageFailed = false;
       if (shouldPause()) { interrupted = true; failReason = 'paused'; break; }   // navigated away / token switched / page hidden — stop clean, the end block banks the cursor
@@ -5001,7 +5023,7 @@ const Data = {
       // Coverage evidence (round 5): the oldest transaction this run actually SAW — including
       // zero-swap entries — recorded apart from the oldest priceable trade, so a verified
       // completion states how far back the walk truly went (AMM creation itself makes no trade).
-      for (const e of txs) { const t = (e && (e.tx || e.tx_json)) || e || {}; const ms = t.date != null ? (Number(t.date) + 946684800) * 1000 : (t.ts || 0); if (ms && (!oldestSeenTx || ms < oldestSeenTx)) oldestSeenTx = ms; if (t.TransactionType === 'AMMCreate') sawCreate = true; }
+      for (const e of txs) { const t = (e && (e.tx || e.tx_json)) || e || {}; const ms = t.date != null ? (Number(t.date) + 946684800) * 1000 : (t.ts || 0); if (ms && (!oldestSeenTx || ms < oldestSeenTx)) oldestSeenTx = ms; const cm = matchCreate(e); if (cm) { sawCreate = true; createHash = cm.hash; createLedger = cm.ledger; } }
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
       if (guard % 2 === 0 && marker) { commitProgress();
@@ -5010,7 +5032,7 @@ const Data = {
         // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
         // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
         // bank instead of re-serving the shallower cached series. Never shrinks the bank.
-        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow() }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
+        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
         try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
         redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
@@ -5037,7 +5059,7 @@ const Data = {
       // however many transactions it holds, banks its data as an UNVERIFIED completion, which
       // every reader treats as recoverable. This is also what distinguishes a full walk from
       // the bottom of a truncated node's history.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covOldestTrade: best.length ? best[0].ts : null }; if (cov != null && createNow()) rec.verified = 3; lsSet(lsk, rec); } catch (e) {} }
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { const cov = covNow(); const ev = createEvidence(); const rec = { data: best, ts: now(), state: 'complete', marker: null, pages: guard, covOldestTx: cov, covCreate: createNow(), covCreateHash: ev.hash, covCreateLedger: ev.ledger, covOldestTrade: best.length ? best[0].ts : null }; if (cov != null && createNow() && ev.hash) rec.verified = 3; lsSet(lsk, rec); } catch (e) {} }
     } else {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
@@ -5049,7 +5071,7 @@ const Data = {
       // Persist the union series PLUS the advanced marker, so the NEXT chunk continues from
       // here — this is what makes page-cap continuation actually progress. Data and cursor
       // describe the SAME walk (round 6): the union contains every trade the cursor passed.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow() }); } catch (e) {} }
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger }); } catch (e) {} }
     }
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
@@ -6156,7 +6178,7 @@ const Chart = {
         // Self-throttled by ammTrades' 20s resume cooldown + the _scan_ guard, so it's safe to call every render.
         try {
           const meta = lsGet('ammhist_' + acct, null);
-          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted' || (meta.state === 'complete' && !(meta.verified >= 3))));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart; a 'complete' without CURRENT proof (verified >= 3, round 7) is recoverable too, so don't demand a marker here either
+          const resumable = (Data['_resume_' + acct] && Data['_resume_' + acct].marker) || (meta && (meta.state === 'page-cap' || meta.state === 'interrupted' || (meta.state === 'complete' && !(meta.verified >= 3 && meta.covCreate && meta.covCreateHash))));   // state alone proves incompleteness (round 4, DOT point 1) — a marker-less interruption resumes as a restart; a 'complete' without CURRENT proof + its creation evidence (round 8) is recoverable too, so don't demand a marker here either
           if (!opts.ledgerOnly && mayKick && TK().issuer === tokIss && curCode(TK().currency) === tokCur) {
             this._historyJobs = this._historyJobs || {};
             if (!this._historyJobs[acct]) {
@@ -6536,7 +6558,7 @@ const Chart = {
       if (!acct) return false;   // pool unresolved — the compute's own cold-start kick owns that case
       const meta = lsGet('ammhist_' + acct, null);
       if (!meta) return true;    // pool known, no bank yet → incomplete
-      return meta.state !== 'complete' || !(meta.verified >= 3);   // only CURRENT proof (verified >= 3, creation-boundary, round 7) counts as proven — older stamps keep the drive working until a proven scan lands
+      return meta.state !== 'complete' || !(meta.verified >= 3 && meta.covCreate && meta.covCreateHash);   // only CURRENT proof WITH its creation evidence (round 8) counts as proven — stamps without the matched hash keep the drive working
     } catch (e) { return false; }
   },
   _retrySource() {
