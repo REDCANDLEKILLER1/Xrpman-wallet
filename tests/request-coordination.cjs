@@ -435,3 +435,116 @@ test('navigation pauses the scan at the next page boundary; returning resumes it
   assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete');
   assert.equal(c.store['ammhist_rPOOLACC'].verified, 2);
 });
+
+test('union persistence: legacy bank → new trade → odd-page pause → resume loses NOTHING (round 6, DOT acceptance)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, ms);   // real timers — the pause lands in the page pacing
+  c.clearTimeout = clearTimeout;
+  const T = (hash, ts) => ({ hash, ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' });
+  // DOT's reproduction setup: a legacy bank (complete, unproven), then a RESTART that fetches
+  // a NEW trade on page 1 and pauses before page 2. Round 5 kept the old array by count and
+  // saved the advanced cursor — the new trade was discarded permanently.
+  c.store['ammhist_rPOOLACC'] = { data: [T('t3', 1000), T('t2', 2000), T('t1', 3000)], ts: c.now(), state: 'complete', marker: null, pages: 9 };
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
+  const calls = [];
+  c.XRPL = { req: (r) => {
+    calls.push(r.marker);
+    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'tN', ts: 4000 }], marker: 'm1' } });
+    return Promise.resolve({ result: { transactions: [{ hash: 't3', ts: 1000 }], marker: null } });
+  } };
+  const run = D.ammTrades();
+  for (let i = 0; i < 60 && calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));
+  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // navigate away during page 1's pacing
+  const out1 = await run;
+  const paused = c.store['ammhist_rPOOLACC'];
+  assert.equal(paused.data.map(t => t.hash).sort().join(','), 't1,t2,t3,tN', 'the paused bank holds the UNION — the new trade was NOT discarded…');   // join, not deepEqual: the banked array is VM-realm, its prototype differs
+  assert.equal(paused.marker, 'm1', '…while the advanced cursor was saved alongside it (same walk, same record)');
+  assert.equal(out1.length, 4);
+  c.token = { issuer: 'rISSUER', currency: 'TOK' };
+  c.advance(21000);
+  const out2 = await D.ammTrades();
+  assert.equal(out2.length, 4, 'after resume, every fetched trade survives');
+  const done = c.store['ammhist_rPOOLACC'];
+  assert.equal(done.state, 'complete');
+  assert.equal(done.verified, 2, 'the completed walk earned its proof');
+  assert.equal(done.covOldestTx, 1000, 'coverage chains across the pause: restart saw 4000, resume reached 1000');
+});
+
+test('a recent-range terminal response cannot certify full history (round 6, DOT blocker 2)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  const recent = { hash: 'r1', ts: 9000, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' };
+  // A resumable bank with NO coverage evidence; the resumed segment's only page is an EMPTY
+  // terminal response. Round 5 stamped verified:2 with covOldestTx: null.
+  c.store['ammhist_rPOOLACC'] = { data: [recent], ts: c.now(), state: 'interrupted', marker: 'mX' };
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs;
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [] } }) };
+  const out = await D.ammTrades();
+  assert.equal(out.length, 1, 'the preserved trade survives (union)');
+  const banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(banked.state, 'complete', 'the walk did terminate…');
+  assert.equal(banked.verified, undefined, '…but NO proof was stamped — the range was never seen');
+  assert.ok(!banked.covOldestTx, 'coverage stays empty, so the readers keep treating the bank as recoverable');
+});
+
+test('coverage chains across resumes, and a restart re-earns its own (round 6)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  const T = (hash, ts) => ({ hash, ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' });
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
+  // (a) Resume inherits the chain: the bank already proved coverage to 1500; this segment only
+  // sees down to 3000 — the chain's claim stays 1500, and completion is verified.
+  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'interrupted', marker: 'mY', covOldestTx: 1500 };
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'y', ts: 3000 }], marker: null } }) };
+  await D.ammTrades();
+  let banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(banked.covOldestTx, 1500, 'the resumed completion keeps the chain coverage (not reset to this segment)');
+  assert.equal(banked.verified, 2);
+});
+
+test('a restart re-earns its own coverage — stale legacy coverage is not inherited (round 6)', async () => {
+  const c = dataCtx(async () => resp(200, {}));
+  const D = c.Data;
+  c.App = { tab: 'trades' };
+  c.Chart = { _cc: {}, render() {} };
+  c.TKSYM = () => 'TOK';
+  c.short = x => String(x).slice(0, 8);
+  c.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 1));
+  c.clearTimeout = clearTimeout;
+  const T = (hash, ts) => ({ hash, ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' });
+  D.getPool = async () => ({ account: 'rPOOLACC' });
+  D.freshenFront = async (acct, have) => have;
+  D.parseTxList = (txs) => txs.map(tx => T(tx.hash, tx.ts));
+  // A legacy bank carrying a STALE coverage value (100) it never proved to this build. The
+  // re-proof restart must replace it with its own oldest-seen — not inherit the claim.
+  c.store['ammhist_rPOOLACC'] = { data: [T('x', 8000)], ts: c.now(), state: 'complete', marker: null, covOldestTx: 100 };
+  c.XRPL = { req: () => Promise.resolve({ result: { transactions: [{ hash: 'n', ts: 950 }], marker: null } }) };
+  const out = await D.ammTrades();
+  const banked = c.store['ammhist_rPOOLACC'];
+  assert.equal(out.length, 2, 'the restart still unions the preserved trades');
+  assert.equal(banked.covOldestTx, 950, 'coverage is the restart\u2019s own oldest-seen — the stale 100 was not inherited');
+  assert.equal(banked.verified, 2);
+});
