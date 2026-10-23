@@ -1,0 +1,60 @@
+{
+ "format": "xrpman-seed/1",
+ "variant": "B",
+ "slug": "xrpman",
+ "token": "$XRPMAN",
+ "issuer": "rpCB8upQziQR6P5YbHnZZAqqTMePQ8pCTR",
+ "currency": "245852504D414E00000000000000000000000000",
+ "pool": "rMMeqjjxLKp2vDQhNKVt4985V4S4emgoqM",
+ "generatedAt": "2026-10-23T13:04:06.951Z",
+ "generator": "gen-seed-artifacts.mjs — from xrpman-history-snapshot/1, packed B (no per-trade hashes)",
+ "source": {
+  "snapshotFormat": "xrpman-history-snapshot/1",
+  "snapshotGeneratedAt": "2026-10-21T17:20:06.355Z",
+  "proof": {
+   "covCreateHash": "1670C4A4FB8614F251BB23AC4B35867430E98357BB8F90E7A19487D6916F4ABF",
+   "covCreateLedger": 93617825,
+   "covCreateValidated": true,
+   "covOldestTx": 1737501890000,
+   "covOldestTrade": 1737501890000
+  }
+ },
+ "coverage": {
+  "pricedTrades": 11895,
+  "oldestTs": 1737501890000,
+  "newestTs": 1792597741000
+ },
+ "sides": [
+  "sell",
+  "buy"
+ ],
+ "types": [
+  "Payment",
+  "OfferCreate"
+ ],
+ "recordLayout": "u32le makerTableLen | makerTable JSON (chunk-local) | records: varint tsDeltaMs, varint makerIdx, u8 sideIdx, u8 typeIdx, f64le priceXRP, f64le amountTok, f64le amountXRP — first record delta is from 0 (absolute ts)",
+ "candles": {
+  "file": "candles.json",
+  "sha256": "a8b760a0a05b49a423df2612d58b712605e414a82379c3e2709b35f48cbce4bd",
+  "bytes": 318728,
+  "count": 2639
+ },
+ "chunks": [
+  {
+   "file": "chunk-0000.pak.gz",
+   "sha256": "e9945bd253f5eb22e2fce21b4f706d34a0cc5806d0f3d37e41e5f410a49a530f",
+   "gzBytes": 315067,
+   "rawBytes": 417501,
+   "trades": 11895,
+   "fromTs": 1737501890000,
+   "toTs": 1792597741000,
+   "makers": 1432
+  }
+ ],
+ "totals": {
+  "chunks": 1,
+  "gzBytes": 315067,
+  "rawBytes": 417501
+ },
+ "verified": "generator decode pass: chunk totals, monotonic ts, per-hour candle counts all re-derived from the written chunks and matched"
+}

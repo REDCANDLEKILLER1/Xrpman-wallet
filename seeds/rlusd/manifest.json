@@ -1,0 +1,80 @@
+{
+ "format": "xrpman-seed/1",
+ "variant": "B",
+ "slug": "rlusd",
+ "token": "RLUSD",
+ "issuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+ "currency": "524C555344000000000000000000000000000000",
+ "pool": "rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3",
+ "generatedAt": "2026-10-23T16:08:06.337Z",
+ "generator": "gen-seed-artifacts.mjs — from xrpman-history-snapshot/1, packed B (no per-trade hashes)",
+ "source": {
+  "snapshotFormat": "xrpman-history-snapshot/1",
+  "snapshotGeneratedAt": "2026-10-23T16:07:18.664Z",
+  "proof": {
+   "covCreateHash": "F19FC192985E5CD888EF3E35B0AE0B7938C083FE3DF8E9E62E6AFAC3EE969D4B",
+   "covCreateLedger": 93814277,
+   "covCreateValidated": true,
+   "covOldestTx": 1738266811000,
+   "covOldestTrade": 1738266812000
+  }
+ },
+ "coverage": {
+  "pricedTrades": 607158,
+  "oldestTs": 1738266812000,
+  "newestTs": 1792716200000
+ },
+ "sides": [
+  "buy",
+  "sell"
+ ],
+ "types": [
+  "OfferCreate",
+  "Payment"
+ ],
+ "recordLayout": "u32le makerTableLen | makerTable JSON (chunk-local) | records: varint tsDeltaMs, varint makerIdx, u8 sideIdx, u8 typeIdx, f64le priceXRP, f64le amountTok, f64le amountXRP — first record delta is from 0 (absolute ts)",
+ "candles": {
+  "file": "candles.json",
+  "sha256": "ebfdb212f6ce2902b942d0c50c0d581639bdbff1adc4fefeab73a0bc1566a656",
+  "bytes": 1430558,
+  "count": 13424
+ },
+ "chunks": [
+  {
+   "file": "chunk-0000.pak.gz",
+   "sha256": "2ef1d6dc3a0e2a1c726fe980687150bbc4f0e7a4f214b5f19ac6bd96c03f90ab",
+   "gzBytes": 5948379,
+   "rawBytes": 7772964,
+   "trades": 251644,
+   "fromTs": 1738266812000,
+   "toTs": 1770485851000,
+   "makers": 7387
+  },
+  {
+   "file": "chunk-0001.pak.gz",
+   "sha256": "22d1c5502e59be17a644b499c6e23875580c50daafa4449ce60a0b12997629db",
+   "gzBytes": 5557779,
+   "rawBytes": 7759935,
+   "trades": 253369,
+   "fromTs": 1770485970000,
+   "toTs": 1787714191000,
+   "makers": 7034
+  },
+  {
+   "file": "chunk-0002.pak.gz",
+   "sha256": "10edd142352b2a4b91989b1e0e0689e26e0181c2a46c27debdc4b0ef5338c573",
+   "gzBytes": 2391791,
+   "rawBytes": 3059562,
+   "trades": 102145,
+   "fromTs": 1787714191000,
+   "toTs": 1792716200000,
+   "makers": 1871
+  }
+ ],
+ "totals": {
+  "chunks": 3,
+  "gzBytes": 13897949,
+  "rawBytes": 18592461
+ },
+ "verified": "generator decode pass: chunk totals, monotonic ts, per-hour candle counts all re-derived from the written chunks and matched"
+}
