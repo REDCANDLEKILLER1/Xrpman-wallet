@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.146-seeded-history';
+const APP_VERSION = 'v2.6.147-seeded-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4461,12 +4461,14 @@ const Seed = {
   BY_POOL: {
     'rMMeqjjxLKp2vDQhNKVt4985V4S4emgoqM': 'xrpman',
     'rhcYv85D3Pm3qyhUNqEByH8tbdj4rtG4cY': 'corn',
-    'rpjYsu3wVMvjR4bwR9Y6caG5vyRbRUETry': 'xmeme'
+    'rpjYsu3wVMvjR4bwR9Y6caG5vyRbRUETry': 'xmeme',
+    'rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3': 'rlusd'
   },
   MANIFEST_SHA256: {
     'xrpman': '99b95886919c9e7bdb25a2f6efd38765661247121c951c61009471f94e916276',
     'corn': 'c80e7dcb9f5432551fc8539cd3e402bd55166cba0337a97400b09c3c14b29132',
-    'xmeme': '3ce2e8d28acced2f6f7f0044a04efa7789dd59b9509a4e25e73097d094ee5702'
+    'xmeme': '3ce2e8d28acced2f6f7f0044a04efa7789dd59b9509a4e25e73097d094ee5702',
+    'rlusd': '7f466ca34028ebcd32a8b3e3bcbcbf9d819b1f0420cd2331dbd7af72a42b1fef'
   },
   _man: {}, _manP: {}, _candles: {},
   slugFor(acct) { return this.BY_POOL[acct] || null; },

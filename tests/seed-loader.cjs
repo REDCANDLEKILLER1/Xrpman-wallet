@@ -48,6 +48,7 @@ function seedCtx(opts = {}) {
 const CORN_POOL = 'rhcYv85D3Pm3qyhUNqEByH8tbdj4rtG4cY';
 const XRPMAN_POOL = 'rMMeqjjxLKp2vDQhNKVt4985V4S4emgoqM';
 const XMEME_POOL = 'rpjYsu3wVMvjR4bwR9Y6caG5vyRbRUETry';
+const RLUSD_POOL = 'rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3';
 const manifestOf = (slug) => JSON.parse(fs.readFileSync(path.join(SEEDS, slug, 'manifest.json'), 'utf8'));
 // The snapshot's first $XRPMAN trade (public ledger data — AMMCreate-era print, 2025-01-21).
 const XRPMAN_FIRST = { ts: 1737501890000, priceXRP: 9.796999660736273e-7, amountTok: 3480309.398871362, amountXRP: 3.409659, side: 'sell', maker: 'rBPvNzGFdsUSWLWjP3DN9orAUqFExEPkYR' };
@@ -135,7 +136,7 @@ const nodeCrypto = require('node:crypto');
 
 test('integrity anchor: the app’s pinned manifest digests equal the shipped manifests’ SHA-256', async () => {
   const c = seedCtx();
-  for (const slug of ['corn', 'xrpman', 'xmeme']) {
+  for (const slug of ['corn', 'xrpman', 'xmeme', 'rlusd']) {
     const bytes = fs.readFileSync(path.join(SEEDS, slug, 'manifest.json'));
     const digest = nodeCrypto.createHash('sha256').update(bytes).digest('hex');
     assert.equal(c.Seed.MANIFEST_SHA256[slug], digest, slug + ' pin is current');
@@ -224,6 +225,16 @@ test('XMEME candles tier is state-silent: no bank, no storage writes at all', as
   const rows = await c.Seed.candles(XMEME_POOL, '24h');
   assert.ok(rows && rows.length > 900);
   assert.deepEqual(Object.keys(c.store), [], 'seed candles never touch storage — chart coverage is not history completeness');
+});
+
+test('RLUSD candles tier: 607k-trade pool refuses the bank tier and serves seeded candles, state-silent', async () => {
+  const c = seedCtx();
+  const bank = await c.Seed.maybeSeedBank(RLUSD_POOL, 'RLUSD', 'ammhist_' + RLUSD_POOL);
+  assert.equal(bank, null, 'above the bank budget — no bank is seeded');
+  assert.deepEqual(Object.keys(c.store), [], 'the refused bank tier wrote nothing');
+  const rows = await c.Seed.candles(RLUSD_POOL, '24h');
+  assert.ok(rows && rows.length > 400, 'daily candles resample from the 13,424 seeded hourly rows');
+  assert.deepEqual(Object.keys(c.store), [], 'candles tier never touches storage');
 });
 
 // Adapter-level: cachedOnly must stay network-silent, and the seed hook serves the PINNED
