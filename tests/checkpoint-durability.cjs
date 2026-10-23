@@ -152,3 +152,55 @@ test('serialization failure: a circular record is classified, not thrown', () =>
   const res = c.Data._ammBankWrite(ACCT, bad, 'checkpoint');
   assert.equal(res.failure, 'serialization_failure');
 });
+
+test('incomparable markers: a front-grown restart candidate writes with its own cursor — union data intact, state honest, no proof claimed', () => {
+  // DOT audit point: the position guard does not compare marker strings, so what happens
+  // when a candidate is NOT dominated (its span grew at the front via union with the
+  // preserved bank) but its own walk cursor is shallower than the durable record's?
+  // Pinned behavior: the write goes through carrying the candidate's OWN cursor — a
+  // record's data and marker are inseparable (one serialization, read-back validates
+  // marker presence). The banked cursor can therefore regress in this one shape; the
+  // safety basis is NOT marker monotonicity. It is: (1) union persistence — the
+  // candidate's data still contains every durable trade, nothing is lost; (2) the
+  // record's state stays 'interrupted' and it carries no creation proof, so no reader
+  // can serve it as complete; (3) a resume from the shallower cursor re-walks
+  // [cursor -> creation] and re-unions by hash — the cost of a regressed cursor is
+  // re-walking, never skipped coverage, because a walk ends complete only when the
+  // record's own evidence chain satisfies proofProven.
+  const storage = makeStorage();
+  const { c } = bankCtx(storage);
+  assert.equal(typeof c.proofProven, 'function', 'the shared proof predicate is in scope');
+  assert.equal(c.Data._ammBankWrite(ACCT, rec(mkTrades(80, T0), 'interrupted', 'M-DEEP'), 'checkpoint').ok, true);
+  const candidate = rec(mkTrades(85, T0), 'interrupted', 'M-SHALLOW');   // same inherited deep span, front +5 newer trades, own cursor shallower
+  const res = c.Data._ammBankWrite(ACCT, candidate, 'checkpoint');
+  assert.equal(res.ok, true, 'not dominated (newer newest trade) — the write is legitimate progress, not a rewind');
+  const back = c.lsGet('ammhist_' + ACCT, null);
+  assert.equal(back.data.length, 85, 'union data intact — every durable trade survives');
+  assert.equal(back.data[0].ts, T0, 'the deep end of the span survives');
+  assert.equal(back.marker, 'M-SHALLOW', 'the record carries its own walk\'s cursor — data and marker never mix across walks');
+  assert.equal(back.state, 'interrupted', 'never dressed as complete');
+  assert.equal(c.proofProven(back), false, 'no creation evidence in the record — no reader can serve it as proven history');
+});
+
+test('failed completion: a quota-failed complete+verified candidate never reaches the durable record', () => {
+  // DOT audit item: confirmation that failed persistence never reports a completed
+  // durable bank. At the write layer: the completion candidate (state 'complete',
+  // verified stamp, creation proof) is refused by the storage failure, and the
+  // durable record keeps its last verified state — interrupted, stamp-free. The
+  // completion call site additionally logs 'completion NOT durably banked' whenever
+  // this write returns not-ok, so the failure is on the DBG record, never silent.
+  const storage = makeStorage();
+  const { c } = bankCtx(storage);
+  assert.equal(c.Data._ammBankWrite(ACCT, rec(mkTrades(60, T0), 'interrupted', 'M1'), 'checkpoint').ok, true);
+  const full = rec(mkTrades(100, T0 - 20 * 86400000), 'complete', null);
+  full.verified = 3; full.covCreate = true; full.covCreateHash = 'H'; full.covCreateLedger = 1; full.covCreateValidated = true; full.covOldestTrade = full.data[0].ts;
+  assert.equal(c.proofProven(full), true, 'the candidate itself satisfies the proof predicate — only the write can stop it');
+  storage.mode = 'quota';
+  const res = c.Data._ammBankWrite(ACCT, full, 'complete');
+  assert.deepEqual([res.ok, res.failure, res.detail], [false, 'write_exception', 'quota']);
+  const back = c.lsGet('ammhist_' + ACCT, null);
+  assert.equal(back.state, 'interrupted', 'the durable bank does NOT wear the completion');
+  assert.equal(back.marker, 'M1', 'the resume cursor is the last verified one');
+  assert.equal(back.data.length, 60, 'the durable trades are the last verified set');
+  assert.equal(back.verified, undefined, 'the proof stamp never landed');
+});
