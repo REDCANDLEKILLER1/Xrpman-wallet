@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.144-checkpoint-durability';
+const APP_VERSION = 'v2.6.145-stale-guard';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4929,7 +4929,7 @@ const Data = {
     // the same pool. Everything after the claim sits in a try whose finally releases it — including
     // on parser failures, which previously could wedge the pool's scan lock forever.
     if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan already owns this pool — serve what we have
-    this[sk] = true;
+    const myClaim = {}; this[sk] = myClaim;   // the claim carries THIS run's identity (ownership token): a continuation can later ask whether the pool is still its own — a bare boolean cannot tell the owner from a successor (stale-continuation hotfix, DOT ticket point 1)
     try {
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
@@ -5044,6 +5044,16 @@ const Data = {
     // chart's drive resumes it when the user comes back. This is also what keeps the loader
     // concentrated on the screen the user is actually looking at.
     const shouldPause = () => { try { if (typeof document !== 'undefined' && document.hidden) return true; if (typeof App !== 'undefined' && App.tab !== 'trades') return true; if (TK().issuer !== scanIss) return true; } catch (e) {} return false; };
+    // STALE CONTINUATION (DOT hotfix ticket, post-PR #57 finding): shouldPause is consulted
+    // BEFORE a page is fetched — but a page already IN FLIGHT when ownership changes returns
+    // to a run that no longer owns the scan, and its checkpoint/completion writes used to
+    // land anyway. ownsScan() is the ownership predicate for AFTER the await: the pool claim
+    // must still be THIS run's token and the pause conditions must still be clear. A page
+    // that fails it is dropped whole (stale) and the run exits writing NOTHING — distinct
+    // from an ordinary pause detected at a page boundary, where the pages processed WHILE
+    // the run owned the scan keep their checkpoint behavior (round 5 contract, point 5).
+    let stale = false;
+    const ownsScan = () => this[sk] === myClaim && !shouldPause();
     // The coverage this run can claim SO FAR: the chain's oldest seen, extended by this run's
     // own eyes. Null until the walk has seen at least one transaction — a terminal page over
     // an unseen range proves nothing (round 6, DOT blocker 2).
@@ -5093,6 +5103,10 @@ const Data = {
           // TERMINAL page and certify completion. It is a page failure like any other: retried
           // inside the budget, then interrupted — it can never advance the cursor or complete.
           if (!r || !r.result || !Array.isArray(r.result.transactions)) throw new Error('malformed account_tx response');
+          // Ownership re-check AFTER the await, BEFORE the page is processed, the marker
+          // advances, or any checkpoint is constructed from it (DOT ticket point 2): a page
+          // that returns to a superseded run is dropped whole — it earns no writes.
+          if (!ownsScan()) stale = true;
           break; }
         catch (e) {
           // Throttle ("too much load") → back off and retry the SAME page. Any other error STOPS the scan as
@@ -5113,6 +5127,7 @@ const Data = {
           pageFailed = true; break;
         }
       }
+      if (stale) { interrupted = true; failReason = 'superseded'; break; }   // dropped page: no processing, no marker advance, no checkpoint — the end block's stale branch writes nothing
       if (pageFailed) break;
       throttleRetries = 0; transportRetries = 0; pageStartedAt = 0;   // a clean page resets both retry budgets so a later independent hiccup still gets its own retries
       const txs = (r.result && r.result.transactions) || []; rawCount += txs.length;
@@ -5140,7 +5155,13 @@ const Data = {
     const grew = merged.length > existing.length;   // log/stat only — persistence no longer chooses by count
     const best = merged;              // THE UNION (round 6): seed ⊇ preserved bank, fetches merged in — there is no second array to lose trades to
     this[ck] = { data: best, ts: now() };
-    if (state === 'complete') {
+    if (stale) {
+      // SUPERSEDED MID-FLIGHT (DOT ticket point 4): this run writes NOTHING — no completion,
+      // no persist, no resume-marker mutation. The durable record keeps whatever the last
+      // rightful owner left in it. (The in-memory cache line above is not a durable write,
+      // and the chart-cache invalidation below stays scoped to the pinned token, round 4.)
+      DBG.info('AMM trades ' + TKSYM() + ': superseded mid-flight — exited without banking; the durable record is untouched');
+    } else if (state === 'complete') {
       delete this[rk];   // natural end (marker == null) → terminal, no continuation
       // Persist the terminal 'complete' state ALWAYS — not only when this pass GREW the series. On a busy pool a
       // resumed scan re-reads the same tail and "keeps the richer cache" (grew=false); the old code then left the
