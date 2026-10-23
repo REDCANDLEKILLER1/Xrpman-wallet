@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.147-seeded-history';
+const APP_VERSION = 'v2.6.148-seeded-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4491,6 +4491,10 @@ const Seed = {
   },
   async _bytes(url) { const r = await fetch(url); if (!r.ok) throw new Error('seed fetch HTTP ' + r.status + ' ' + url); return new Uint8Array(await r.arrayBuffer()); },
   async _sha256Hex(u8) { const d = await crypto.subtle.digest('SHA-256', u8); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); },   // lowercase — the manifest's own format (generator digest('hex'))
+  // Full-record fingerprint (DOT ticket, PR #58): SHA-256 over the record's canonical
+  // serialization. The persist read-back must match it exactly — count + creation hash +
+  // tail timestamp alone would pass a record corrupted anywhere else in the series.
+  async _recordFingerprint(rec) { return this._sha256Hex(new TextEncoder().encode(JSON.stringify(rec))); },
   async _gunzip(u8) { const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(stream).arrayBuffer()); },
   // Bounded varint (DOT audit, PR #58): a hash check detects accidental modification, not a
   // legitimately-hashed yet malformed artifact — decoding validates structure on its own.
@@ -4565,15 +4569,17 @@ const Seed = {
     // ADOPTION RACE + VERIFIED PERSISTENCE (DOT audit, PR #58): the fetches above awaited — a
     // bank may have appeared meanwhile (another tab, a freshen, a scan checkpoint). Recheck
     // empty IMMEDIATELY before writing: an existing bank is adopted, never overwritten. And
-    // the write itself must verify: only a record whose read-back matches (count + creation
-    // hash + tail) is returned as durably complete. A concurrent bank (different creation
-    // hash) wins and is adopted; our own corrupted/short write adopts NOTHING — the scan
-    // proceeds unseeded and the stored bytes face the state machine's distrust next boot.
+    // the write itself must verify: only a record whose read-back matches — count, creation
+    // hash, tail timestamp AND the full-record SHA-256 fingerprint — is returned as durably
+    // complete. A concurrent bank (different creation hash) wins and is adopted; our own
+    // corrupted/short write adopts NOTHING — the scan proceeds unseeded and the stored
+    // bytes face the state machine's distrust next boot.
     const appeared = lsGet(lsk, null);
     if (appeared && appeared.data && appeared.data.length) { if (this._adoptableBank(appeared, scanCode)) { DBG.info('Seed ' + man.slug + ': a bank appeared during the seed fetch — adopting it, seed stood down'); return appeared; } DBG.warn('Seed ' + man.slug + ': a bank appeared during the seed fetch but failed adoption validation — not promoted'); return null; }
     lsSet(lsk, rec);
     const back = lsGet(lsk, null);
-    if (back && back.data && back.data.length === trades.length && back.covCreateHash === rec.covCreateHash && back.data[back.data.length - 1].ts === trades[trades.length - 1].ts) { DBG.info('Seed ' + man.slug + ': banked ' + trades.length + ' verified trades (' + new Date(trades[0].ts).toISOString().slice(0, 10) + '→' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10) + ')'); return rec; }
+    const recFp = await this._recordFingerprint(rec);
+    if (back && back.data && back.data.length === trades.length && back.covCreateHash === rec.covCreateHash && back.data[back.data.length - 1].ts === trades[trades.length - 1].ts && await this._recordFingerprint(back) === recFp) { DBG.info('Seed ' + man.slug + ': banked ' + trades.length + ' verified trades (' + new Date(trades[0].ts).toISOString().slice(0, 10) + '→' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10) + ', record SHA-256 ' + recFp.slice(0, 12) + '…)'); return rec; }
     if (back && back.data && back.data.length && back.covCreateHash !== rec.covCreateHash) { if (this._adoptableBank(back, scanCode)) { DBG.info('Seed ' + man.slug + ': a concurrent bank won the write — adopting it, seed stood down'); return back; } DBG.warn('Seed ' + man.slug + ': the winning bank failed adoption validation — not promoted'); return null; }
     DBG.warn('Seed ' + man.slug + ': persist verification failed — seed NOT adopted');
     return null;

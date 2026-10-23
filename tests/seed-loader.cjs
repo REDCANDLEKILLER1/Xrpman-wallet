@@ -170,6 +170,13 @@ test('read-back mismatch: our own short/corrupted write adopts nothing', async (
   assert.equal(rec, null);
 });
 
+test('read-back fingerprint: a mid-series corruption preserving count, creation hash and tail ts adopts nothing (DOT ticket)', async () => {
+  const c = seedCtx({ lsSet: (k, v, store) => { const d = v.data.slice(); const i = Math.floor(d.length / 2); d[i] = Object.assign({}, d[i], { priceXRP: d[i].priceXRP * 2 }); store[k] = Object.assign({}, v, { data: d }); } });   // every cheap check passes — only the full-record SHA-256 can catch this
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, null);
+  assert.ok(c.logs.warn.some(m => /persist verification failed/.test(m)));
+});
+
 test('concurrent winner: a different bank landing in our write window is adopted, not clobbered', async () => {
   const winner = { data: [{ hash: 'Y', ts: 1790000000000, priceXRP: 2, amountXRP: 2, amountTok: 2, side: 'sell', maker: 'rWinner' }], ts: 1790000000000, state: 'complete', bankCur: 'CORN', covCreate: true, covCreateHash: 'WINNER', covCreateLedger: 5, covCreateValidated: true, covOldestTx: 1790000000000, verified: 3 };
   const c = seedCtx({ lsSet: (k, v, store) => { store[k] = winner; } });
