@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.145-seeded-history';
+const APP_VERSION = 'v2.6.146-seeded-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4494,7 +4494,7 @@ const Seed = {
   // legitimately-hashed yet malformed artifact — decoding validates structure on its own.
   // Rejects reads past the buffer end and encodings longer than 8 bytes (values stay < 2^56,
   // far above any ts delta or maker index this format carries).
-  _varint(buf, off) { let v = 0, shift = 0, i = off; for (;;) { if (i >= buf.length) throw new Error('seed decode: varint overruns buffer'); if (shift > 49) throw new Error('seed decode: varint too long'); const b = buf[i++]; v += (b & 0x7f) * Math.pow(2, shift); if (!(b & 0x80)) break; shift += 7; } return [v, i]; },
+  _varint(buf, off) { let v = 0, shift = 0, i = off; for (;;) { if (i >= buf.length) throw new Error('seed decode: varint overruns buffer'); if (shift > 49) throw new Error('seed decode: varint too long'); const b = buf[i++]; v += (b & 0x7f) * Math.pow(2, shift); if (!(b & 0x80)) break; shift += 7; } if (!Number.isSafeInteger(v)) throw new Error('seed decode: varint beyond the safe-integer range'); return [v, i]; },
   // Decode one verified chunk (layout in the manifest's recordLayout): chunk-local maker table,
   // then records of varint ts-delta / varint maker / u8 side / u8 type / 3×f64le. Every length,
   // index, and numeric field is bounds- and sanity-checked; anything malformed throws.
@@ -4513,6 +4513,7 @@ const Seed = {
       if (off + 26 > raw.length) throw new Error('seed decode: truncated record');
       if (mi >= makers.length) throw new Error('seed decode: maker index out of range');
       const ts = prev + d; prev = ts;
+      if (!Number.isSafeInteger(ts)) throw new Error('seed decode: accumulated timestamp beyond the safe-integer range');
       const side = man.sides[raw[off]], type = man.types[raw[off + 1]]; off += 2;
       if (side === undefined || type === undefined) throw new Error('seed decode: side/type index out of range');
       const priceXRP = dv.getFloat64(off, true), amountTok = dv.getFloat64(off + 8, true), amountXRP = dv.getFloat64(off + 16, true); off += 24;
@@ -4522,6 +4523,23 @@ const Seed = {
     return out;
   },
   _curFromHex(hex) { try { let s = ''; for (let i = 0; i + 1 < hex.length; i += 2) { const c = parseInt(hex.substr(i, 2), 16); if (c) s += String.fromCharCode(c); } return s; } catch (e) { return null; } },
+  // Adoption gate for a bank that appeared/won concurrently (DOT follow-up, PR #58): it is
+  // returned for adoption ONLY if it provably belongs to this pool and is structurally sound —
+  // bankCur must equal the scan's resolved asset (a missing bankCur is untrusted, round 11),
+  // the series must be finite and ascending, and a record claiming 'complete' must satisfy
+  // proofProven whole. Anything else is NOT promoted: the caller re-reads storage truth and
+  // the scan's own state machine judges the bytes exactly as if the seed had never run. The
+  // stored bytes are never modified by this gate.
+  _adoptableBank(rec, scanCode) {
+    try {
+      if (!rec || !Array.isArray(rec.data) || !rec.data.length) return false;
+      if (rec.bankCur !== scanCode) return false;
+      const d = rec.data;
+      for (let i = 0; i < d.length; i++) { const t = d[i]; if (!t || !Number.isFinite(t.ts) || !Number.isFinite(t.priceXRP)) return false; if (i && t.ts < d[i - 1].ts) return false; }
+      if (rec.state === 'complete' && !proofProven(rec)) return false;
+      return true;
+    } catch (e) { return false; }
+  },
   // SEED-IF-EMPTY bank adoption: only a pool with NO bank at all, whose manifest currency IS the
   // scan's resolved pool asset, and whose full series fits the bank budget. The record mirrors
   // the scan's own complete write field-for-field and earns its verified stamp through the same
@@ -4550,11 +4568,11 @@ const Seed = {
     // hash) wins and is adopted; our own corrupted/short write adopts NOTHING — the scan
     // proceeds unseeded and the stored bytes face the state machine's distrust next boot.
     const appeared = lsGet(lsk, null);
-    if (appeared && appeared.data && appeared.data.length) { DBG.info('Seed ' + man.slug + ': a bank appeared during the seed fetch — adopting it, seed stood down'); return appeared; }
+    if (appeared && appeared.data && appeared.data.length) { if (this._adoptableBank(appeared, scanCode)) { DBG.info('Seed ' + man.slug + ': a bank appeared during the seed fetch — adopting it, seed stood down'); return appeared; } DBG.warn('Seed ' + man.slug + ': a bank appeared during the seed fetch but failed adoption validation — not promoted'); return null; }
     lsSet(lsk, rec);
     const back = lsGet(lsk, null);
     if (back && back.data && back.data.length === trades.length && back.covCreateHash === rec.covCreateHash && back.data[back.data.length - 1].ts === trades[trades.length - 1].ts) { DBG.info('Seed ' + man.slug + ': banked ' + trades.length + ' verified trades (' + new Date(trades[0].ts).toISOString().slice(0, 10) + '→' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10) + ')'); return rec; }
-    if (back && back.data && back.data.length && back.covCreateHash !== rec.covCreateHash) { DBG.info('Seed ' + man.slug + ': a concurrent bank won the write — adopting it, seed stood down'); return back; }
+    if (back && back.data && back.data.length && back.covCreateHash !== rec.covCreateHash) { if (this._adoptableBank(back, scanCode)) { DBG.info('Seed ' + man.slug + ': a concurrent bank won the write — adopting it, seed stood down'); return back; } DBG.warn('Seed ' + man.slug + ': the winning bank failed adoption validation — not promoted'); return null; }
     DBG.warn('Seed ' + man.slug + ': persist verification failed — seed NOT adopted');
     return null;
   },
@@ -5034,7 +5052,7 @@ const Data = {
     // seed snapshot through this same door — Seed builds the record to the complete-write shape
     // and the shared proof predicate judges it like any scan-earned bank in the decisions below.
     // Only an EMPTY bank is seeded; anything already banked is never overwritten.
-    if (!ls || !ls.data || !ls.data.length) { try { const seededRec = await Seed.maybeSeedBank(acct, scanCode, lsk); if (seededRec) ls = seededRec; } catch (e) { DBG.warn('seed bank failed: ' + ((e && e.message) || e)); } }
+    if (!ls || !ls.data || !ls.data.length) { try { const seededRec = await Seed.maybeSeedBank(acct, scanCode, lsk); if (seededRec) ls = seededRec; else { const cur = lsGet(lsk, null); if (cur && cur.data && cur.data.length) ls = cur; } } catch (e) { DBG.warn('seed bank failed: ' + ((e && e.message) || e)); } }   // a null seed result re-reads storage truth — a bank that appeared but was not seed-adopted is still never invisible to this run
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
     // yet (a first scan already starts from the newest).

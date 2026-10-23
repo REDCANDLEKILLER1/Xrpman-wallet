@@ -150,7 +150,7 @@ test('manifest tampering: a self-consistent but altered manifest is rejected by 
 });
 
 test('adoption race: a bank appearing during the seed fetch is adopted, never overwritten', async () => {
-  const rival = { data: [{ hash: 'X', ts: 1790000000000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rRival' }], ts: 1790000000000, state: 'interrupted', covCreateHash: 'RIVAL' };
+  const rival = { data: [{ hash: 'X', ts: 1790000000000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rRival' }], ts: 1790000000000, state: 'interrupted', bankCur: 'CORN', covCreateHash: 'RIVAL' };
   const c = seedCtx({ fetchHook: (url, store) => { if (url.includes('chunk-')) store['ammhist_' + CORN_POOL] = rival; } });
   const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
   assert.equal(rec, rival, 'the appeared bank is returned for adoption');
@@ -170,7 +170,7 @@ test('read-back mismatch: our own short/corrupted write adopts nothing', async (
 });
 
 test('concurrent winner: a different bank landing in our write window is adopted, not clobbered', async () => {
-  const winner = { data: [{ hash: 'Y', ts: 1790000000000, priceXRP: 2, amountXRP: 2, amountTok: 2, side: 'sell', maker: 'rWinner' }], ts: 1790000000000, state: 'complete', covCreateHash: 'WINNER' };
+  const winner = { data: [{ hash: 'Y', ts: 1790000000000, priceXRP: 2, amountXRP: 2, amountTok: 2, side: 'sell', maker: 'rWinner' }], ts: 1790000000000, state: 'complete', bankCur: 'CORN', covCreate: true, covCreateHash: 'WINNER', covCreateLedger: 5, covCreateValidated: true, covOldestTx: 1790000000000, verified: 3 };
   const c = seedCtx({ lsSet: (k, v, store) => { store[k] = winner; } });
   const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
   assert.equal(rec, winner);
@@ -197,8 +197,26 @@ test('decoder bounds: malformed packed data throws — never a partial decode', 
     'side index out of range': enc([Buffer.concat([vi(1000), vi(0), Buffer.from([7, 0]), f64s(1.5, 10, 15)])]),
     'non-finite price': enc([Buffer.concat([vi(1000), vi(0), Buffer.from([0, 0]), f64s(NaN, 10, 15)])]),
     'maker table overruns buffer': Buffer.concat([Buffer.from([0xff, 0xff, 0xff, 0x7f]), Buffer.from('[]')]),
+    'unsafe-integer delta (2^53)': enc([Buffer.concat([vi(9007199254740992), vi(0), Buffer.from([0, 0]), f64s(1.5, 10, 15)])]),
+    'accumulated ts overflow (2^52 + 2^52)': enc([Buffer.concat([vi(4503599627370496), vi(0), Buffer.from([0, 0]), f64s(1.5, 10, 15)]), Buffer.concat([vi(4503599627370496), vi(0), Buffer.from([0, 0]), f64s(1.5, 10, 15)])]),
   };
   for (const [name, buf] of Object.entries(bad)) assert.throws(() => c.Seed.decodeChunk(new Uint8Array(buf), man), /seed decode/, name);
+});
+
+test('adoption validation: a foreign bank (wrong bankCur) is never promoted — bytes preserved, seed returns null', async () => {
+  const foreign = { data: [{ hash: 'F', ts: 1790000000000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rForeign' }], ts: 1790000000000, state: 'complete', bankCur: 'OTHER', covCreate: true, covCreateHash: 'FOREIGN', covCreateLedger: 5, covCreateValidated: true, covOldestTx: 1790000000000, verified: 3 };
+  const c = seedCtx({ fetchHook: (url, store) => { if (url.includes('chunk-')) store['ammhist_' + CORN_POOL] = foreign; } });
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, null, 'a foreign record is not adopted even with a full proof shape');
+  assert.equal(c.store['ammhist_' + CORN_POOL], foreign, 'its bytes are preserved untouched for the scan’s own state machine');
+});
+
+test('adoption validation: an unproven “complete” bank is never promoted', async () => {
+  const unproven = { data: [{ hash: 'U', ts: 1790000000000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rUnproven' }], ts: 1790000000000, state: 'complete', bankCur: 'CORN', covCreateHash: 'NOPROOF' };
+  const c = seedCtx({ fetchHook: (url, store) => { if (url.includes('chunk-')) store['ammhist_' + CORN_POOL] = unproven; } });
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, null);
+  assert.equal(c.store['ammhist_' + CORN_POOL], unproven, 'bytes preserved for re-proof by a real scan');
 });
 
 test('XMEME candles tier is state-silent: no bank, no storage writes at all', async () => {
