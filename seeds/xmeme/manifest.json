@@ -1,0 +1,120 @@
+{
+ "format": "xrpman-seed/1",
+ "variant": "B",
+ "slug": "xmeme",
+ "token": "$XMEME",
+ "issuer": "r4UPddYeGeZgDhSGPkooURsQtmGda4oYQW",
+ "currency": "584D454D45000000000000000000000000000000",
+ "pool": "rpjYsu3wVMvjR4bwR9Y6caG5vyRbRUETry",
+ "generatedAt": "2026-10-23T13:04:32.293Z",
+ "generator": "gen-seed-artifacts.mjs — from xrpman-history-snapshot/1, packed B (no per-trade hashes)",
+ "source": {
+  "snapshotFormat": "xrpman-history-snapshot/1",
+  "snapshotGeneratedAt": "2026-10-23T00:25:14.311Z",
+  "proof": {
+   "covCreateHash": "94C4A128BDF638672FE6FD35A95CC13687E045EB9EB0CED4991D89467C68D94E",
+   "covCreateLedger": 86806703,
+   "covCreateValidated": true,
+   "covOldestTx": 1711182292000,
+   "covOldestTrade": 1711182772000
+  }
+ },
+ "coverage": {
+  "pricedTrades": 1772499,
+  "oldestTs": 1711182772000,
+  "newestTs": 1792574480000
+ },
+ "sides": [
+  "buy",
+  "sell"
+ ],
+ "types": [
+  "OfferCreate",
+  "Payment"
+ ],
+ "recordLayout": "u32le makerTableLen | makerTable JSON (chunk-local) | records: varint tsDeltaMs, varint makerIdx, u8 sideIdx, u8 typeIdx, f64le priceXRP, f64le amountTok, f64le amountXRP — first record delta is from 0 (absolute ts)",
+ "candles": {
+  "file": "candles.json",
+  "sha256": "1b34a6236fd602417cf4ef39a9109d534b4884060f608cd35743864115b9f2ee",
+  "bytes": 1383778,
+  "count": 11315
+ },
+ "chunks": [
+  {
+   "file": "chunk-0000.pak.gz",
+   "sha256": "5145f5613a8a892617c7ff79e9100ab50a8840b1dc37822ae6bf1281f419b770",
+   "gzBytes": 4715278,
+   "rawBytes": 7583319,
+   "trades": 250459,
+   "fromTs": 1711182772000,
+   "toTs": 1742991291000,
+   "makers": 2254
+  },
+  {
+   "file": "chunk-0001.pak.gz",
+   "sha256": "a0ba4807dba920bbf6066a43b247ce3cd1d62b4d4c23c8a134e6aec75b757f59",
+   "gzBytes": 5806320,
+   "rawBytes": 7519389,
+   "trades": 261897,
+   "fromTs": 1742991291000,
+   "toTs": 1744457051000,
+   "makers": 524
+  },
+  {
+   "file": "chunk-0002.pak.gz",
+   "sha256": "a0fd52a9b49e2e5d9b0c95092ae8cf2b948d5ab957926195d1a8b8dbbf0e7701",
+   "gzBytes": 5438248,
+   "rawBytes": 7505601,
+   "trades": 264470,
+   "fromTs": 1744457060000,
+   "toTs": 1745543910000,
+   "makers": 151
+  },
+  {
+   "file": "chunk-0003.pak.gz",
+   "sha256": "247cd621bdff34e609af3aa54672cfe38311ae3b7271bc869f493109bb3b0bd5",
+   "gzBytes": 5394254,
+   "rawBytes": 7513546,
+   "trades": 262840,
+   "fromTs": 1745543912000,
+   "toTs": 1750704341000,
+   "makers": 366
+  },
+  {
+   "file": "chunk-0004.pak.gz",
+   "sha256": "cad794eac58c2bc746406b6a339f87a79b9dfaa4cb118958e5df664a7c6bf901",
+   "gzBytes": 5309378,
+   "rawBytes": 7511896,
+   "trades": 259286,
+   "fromTs": 1750704350000,
+   "toTs": 1754103221000,
+   "makers": 321
+  },
+  {
+   "file": "chunk-0005.pak.gz",
+   "sha256": "658407f75f6d52a2808e812e12b71f9ceb2abab404a2c244503056d55be25dd7",
+   "gzBytes": 5353094,
+   "rawBytes": 7506371,
+   "trades": 261209,
+   "fromTs": 1754103230000,
+   "toTs": 1756099501000,
+   "makers": 172
+  },
+  {
+   "file": "chunk-0006.pak.gz",
+   "sha256": "3008e4ee7a48684123bfa343c26d8e45cb640f5e55970a85dd73911578ca593d",
+   "gzBytes": 4413432,
+   "rawBytes": 6350436,
+   "trades": 212338,
+   "fromTs": 1756099511000,
+   "toTs": 1792574480000,
+   "makers": 1024
+  }
+ ],
+ "totals": {
+  "chunks": 7,
+  "gzBytes": 36430004,
+  "rawBytes": 51490558
+ },
+ "verified": "generator decode pass: chunk totals, monotonic ts, per-hour candle counts all re-derived from the written chunks and matched"
+}

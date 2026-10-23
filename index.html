@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.143-gate-recovery';
+const APP_VERSION = 'v2.6.144-seeded-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4430,6 +4430,119 @@ function proofProven(m) { return !!(m && m.verified >= 3 && m.covCreate && m.cov
 function poolAssetCode(pool) { try { const ra = pool && pool.raw; const to = ra && (typeof ra.amount === 'object' ? ra.amount : ra.amount2); return (to && to.currency) || null; } catch (e) { return null; } }
 /* PROOF-PREDICATE:END */
 
+/* SEED:BEGIN */
+/* ════════ SEEDED HISTORY (D+B, Michael's decision 2026-10-23) ════════
+   Flagship pools ship a verified full-history snapshot with the app (gen-seed-artifacts.mjs):
+   hourly candles for instant deep charts + packed B-format trade chunks (NO per-trade hashes —
+   the seam is the closed-prefix rule: the seed is final below its newest timestamp and the live
+   scan tops up forward; hashless records dedupe through the scan's existing legacy bridge).
+   Every payload is SHA-256-verified against its manifest before use; the manifest carries the
+   snapshot's creation proof, and seeded coverage is always distinguishable (record.seeded /
+   DBG lines) — partial history is never labeled complete.
+   Two tiers, by size: a pool whose whole series fits a sane bank budget is seeded straight
+   into ammhist_<pool> through the scan's own complete-record shape, judged by proofProven like
+   any scan-earned bank; an oversized pool (XMEME) never enters localStorage — its seed serves
+   the chart's deep tabs from candles only, and its tape still builds via the live scan. */
+const Seed = {
+  BANK_MAX_TRADES: 25000,   // above this a full bank write would blow the localStorage quota — candles tier only
+  BY_POOL: {
+    'rMMeqjjxLKp2vDQhNKVt4985V4S4emgoqM': 'xrpman',
+    'rhcYv85D3Pm3qyhUNqEByH8tbdj4rtG4cY': 'corn',
+    'rpjYsu3wVMvjR4bwR9Y6caG5vyRbRUETry': 'xmeme'
+  },
+  _man: {}, _manP: {}, _candles: {},
+  slugFor(acct) { return this.BY_POOL[acct] || null; },
+  async manifest(acct) {
+    const slug = this.slugFor(acct); if (!slug) return null;
+    if (this._man[acct]) return this._man[acct];
+    if (this._manP[acct]) return this._manP[acct];
+    const p = (async () => {
+      const r = await fetch('seeds/' + slug + '/manifest.json', { cache: 'no-cache' });
+      if (!r.ok) throw new Error('seed manifest HTTP ' + r.status);
+      const m = await r.json();
+      if (!m || m.format !== 'xrpman-seed/1' || m.variant !== 'B' || m.pool !== acct) throw new Error('seed manifest identity mismatch for ' + acct);
+      this._man[acct] = m; return m;
+    })();
+    this._manP[acct] = p;
+    try { return await p; } finally { delete this._manP[acct]; }
+  },
+  async _bytes(url) { const r = await fetch(url); if (!r.ok) throw new Error('seed fetch HTTP ' + r.status + ' ' + url); return new Uint8Array(await r.arrayBuffer()); },
+  async _sha256Hex(u8) { const d = await crypto.subtle.digest('SHA-256', u8); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); },   // lowercase — the manifest's own format (generator digest('hex'))
+  async _gunzip(u8) { const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(stream).arrayBuffer()); },
+  _varint(buf, off) { let v = 0, shift = 0, i = off; for (;;) { const b = buf[i++]; v += (b & 0x7f) * Math.pow(2, shift); if (!(b & 0x80)) break; shift += 7; } return [v, i]; },
+  // Decode one verified chunk (layout in the manifest's recordLayout): chunk-local maker table,
+  // then records of varint ts-delta / varint maker / u8 side / u8 type / 3×f64le.
+  decodeChunk(raw, man) {
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const mLen = dv.getUint32(0, true);
+    const makers = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + mLen)));
+    const out = []; let off = 4 + mLen, prev = 0;
+    while (off < raw.length) {
+      let d, mi;
+      [d, off] = this._varint(raw, off); [mi, off] = this._varint(raw, off);
+      const ts = prev + d; prev = ts;
+      const side = man.sides[raw[off]], type = man.types[raw[off + 1]]; off += 2;
+      const priceXRP = dv.getFloat64(off, true), amountTok = dv.getFloat64(off + 8, true), amountXRP = dv.getFloat64(off + 16, true); off += 24;
+      out.push({ hash: null, ts, priceXRP, amountXRP, amountTok, side, maker: makers[mi], type });
+    }
+    return out;
+  },
+  _curFromHex(hex) { try { let s = ''; for (let i = 0; i + 1 < hex.length; i += 2) { const c = parseInt(hex.substr(i, 2), 16); if (c) s += String.fromCharCode(c); } return s; } catch (e) { return null; } },
+  // SEED-IF-EMPTY bank adoption: only a pool with NO bank at all, whose manifest currency IS the
+  // scan's resolved pool asset, and whose full series fits the bank budget. The record mirrors
+  // the scan's own complete write field-for-field and earns its verified stamp through the same
+  // proofProven predicate — or the stamp is deleted, exactly as the scan's gate does.
+  async maybeSeedBank(acct, scanCode, lsk) {
+    const man = await this.manifest(acct); if (!man) return null;
+    if (!man.coverage || !(man.coverage.pricedTrades > 0) || man.coverage.pricedTrades > this.BANK_MAX_TRADES) { DBG.info('Seed ' + man.slug + ': ' + (man.coverage ? man.coverage.pricedTrades : 0) + ' trades exceeds the bank budget — candles tier only'); return null; }
+    if (this._curFromHex(man.currency) !== scanCode) { DBG.warn('Seed ' + man.slug + ': manifest currency is not the pool asset "' + scanCode + '" — refusing to seed'); return null; }
+    const trades = [];
+    for (const ch of man.chunks) {
+      const gz = await this._bytes('seeds/' + man.slug + '/' + ch.file);
+      if (await this._sha256Hex(gz) !== ch.sha256) throw new Error('seed chunk SHA-256 mismatch: ' + ch.file);
+      const part = this.decodeChunk(await this._gunzip(gz), man);
+      if (part.length !== ch.trades || !part.length || part[0].ts !== ch.fromTs || part[part.length - 1].ts !== ch.toTs) throw new Error('seed chunk bounds mismatch: ' + ch.file);
+      for (const t of part) trades.push(t);
+    }
+    if (trades.length !== man.coverage.pricedTrades || trades[0].ts !== man.coverage.oldestTs || trades[trades.length - 1].ts !== man.coverage.newestTs) throw new Error('seed coverage mismatch for ' + man.slug);
+    const pf = (man.source && man.source.proof) || {};
+    const rec = { data: trades, ts: now(), state: 'complete', marker: null, pages: 0, covOldestTx: pf.covOldestTx || null, covCreate: !!pf.covCreateHash, covCreateHash: pf.covCreateHash || null, covCreateLedger: pf.covCreateLedger || null, covCreateValidated: !!pf.covCreateValidated, bankCur: scanCode, covOldestTrade: trades[0].ts, verified: 3, seeded: { slug: man.slug, at: now(), snapshotGeneratedAt: man.source ? man.source.snapshotGeneratedAt : null } };
+    if (!proofProven(rec)) delete rec.verified;
+    lsSet(lsk, rec);
+    const back = lsGet(lsk, null);
+    if (back && back.data && back.data.length === trades.length && back.covCreateHash === rec.covCreateHash) DBG.info('Seed ' + man.slug + ': banked ' + trades.length + ' verified trades (' + new Date(trades[0].ts).toISOString().slice(0, 10) + '→' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10) + ')');
+    else DBG.warn('Seed ' + man.slug + ': bank persist read-back mismatch — seeded for this session only');
+    return rec;
+  },
+  // Deep-tab candles from the seed: hourly rows resampled to the requested timeframe. Only the
+  // deep tabs (1h/6h/24h/7d) — intraday tabs are recent-window views the live paths own.
+  async candles(acct, tf) {
+    if (!this.slugFor(acct)) return null;
+    const sec = TF_SEC[tf]; if (!sec || sec < 3600) return null;
+    const man = await this.manifest(acct); if (!man) return null;
+    let doc = this._candles[acct];
+    if (!doc) {
+      const u8 = await this._bytes('seeds/' + man.slug + '/' + man.candles.file);
+      if (await this._sha256Hex(u8) !== man.candles.sha256) throw new Error('seed candles SHA-256 mismatch for ' + man.slug);
+      doc = JSON.parse(new TextDecoder().decode(u8));
+      if (!doc || doc.format !== 'xrpman-seed-candles/1' || doc.pool !== acct || !Array.isArray(doc.candles)) throw new Error('seed candles identity mismatch for ' + acct);
+      this._candles[acct] = doc;
+    }
+    let rows = doc.candles;
+    if (tf === '1h') { const cut = now() - 45 * 86400000; const r = rows.filter(c => c[0] >= cut); if (r.length >= 2) rows = r; }   // mirror the trade path's 45-day intraday window
+    const m = new Map();
+    for (const c of rows) {
+      const t = Math.floor(c[0] / (sec * 1000)) * sec, w = m.get(t);
+      if (!w) m.set(t, { time: t, open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] || 0 });
+      else { w.high = Math.max(w.high, c[2]); w.low = Math.min(w.low, c[3]); w.close = c[4]; w.volume += c[5] || 0; }
+    }
+    const out = [...m.values()].sort((a, b) => a.time - b.time);
+    if (out.length) DBG.info('Seed ' + man.slug + ': served ' + out.length + ' seeded ' + tf + ' candles (' + new Date(out[0].time * 1000).toISOString().slice(0, 10) + '→' + new Date(out[out.length - 1].time * 1000).toISOString().slice(0, 10) + ')');
+    return out.length ? out : null;
+  }
+};
+/* SEED:END */
+
 const Data = {
   pool: null, poolTs: 0,
 
@@ -4873,6 +4986,11 @@ const Data = {
     if (this[sk]) return (this[ck] && this[ck].data) || (ls && ls.data) || [];   // a scan already owns this pool — serve what we have
     this[sk] = true;
     try {
+    // SEED-IF-EMPTY (D+B seeded history): a flagship pool with NO bank at all adopts its verified
+    // seed snapshot through this same door — Seed builds the record to the complete-write shape
+    // and the shared proof predicate judges it like any scan-earned bank in the decisions below.
+    // Only an EMPTY bank is seeded; anything already banked is never overwritten.
+    if (!ls || !ls.data || !ls.data.length) { try { const seededRec = await Seed.maybeSeedBank(acct, scanCode, lsk); if (seededRec) ls = seededRec; } catch (e) { DBG.warn('seed bank failed: ' + ((e && e.message) || e)); } }
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
     // yet (a first scan already starts from the newest).
@@ -6798,10 +6916,11 @@ const Adapters = {
     // falls back to aggregator daily/weekly OHLC (which has RLUSD's real deep history) instead of the stub.
     if (!opts.allowShort && (tf === '24h' || tf === '7d') && trades.length >= 2) {
       const span = trades[trades.length - 1].ts - trades[0].ts;   // ms (trade ts are epoch-ms)
-      if (span < 3 * (TF_SEC[tf] * 1000)) { DBG.info('Chart: on-ledger span ' + Math.round(span / 86400000) + 'd too short for ' + tf + ' → defer to aggregator OHLC'); return []; }
+      if (span < 3 * (TF_SEC[tf] * 1000)) { DBG.info('Chart: on-ledger span ' + Math.round(span / 86400000) + 'd too short for ' + tf + ' → defer to aggregator OHLC'); if (!opts.cachedOnly && opts.account) { const sc = await Seed.candles(opts.account, tf).catch(() => null); if (sc && sc.length) return sc; } return []; }
     }
     const out = this.buildOHLCVFromTrades(trades, map[tf] || 3600, { tf, account: opts.account });
     if (out.length) { try { DBG.info('Chart history output tf=' + tf + ' bars=' + out.length + ' oldest=' + new Date(out[0].time * 1000).toISOString().slice(0, 10) + ' newest=' + new Date(out[out.length - 1].time * 1000).toISOString().slice(0, 10)); } catch (e) {} }
+    if (!out.length && !opts.cachedOnly && opts.account) { const sc = await Seed.candles(opts.account, tf).catch(() => null); if (sc && sc.length) return sc; }   // SEEDED HISTORY (D+B): no banked series at all — serve the verified seed candles for the deep tabs
     return out;
   },
   computeRSI14(candles) {
