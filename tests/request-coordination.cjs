@@ -451,96 +451,86 @@ test('navigation pauses the scan at the next page boundary; returning resumes it
   assert.equal(c.store['ammhist_rPOOLACC'].verified, 3);   // current proof standard (round 7): the resumed walk reached the creation transaction
 });
 
-// STALE CONTINUATION (DOT audit, post-PR #57): the tests above switch tokens during the
-// 110ms PACING sleep — the pause check at the loop head catches those. DOT's remaining
-// question is the FETCH await itself: ownership changes while a page request is in
-// flight, and the page returns to a run that no longer owns the screen. What may that
-// stale continuation still write? These two tests pin the actual behavior at that
-// boundary: the non-terminal case (the run must bank interrupted, under its own
-// account only, and never dispatch another page) and the terminal case (what a
-// completion banked by a stale run really is).
-test('stale continuation: token switch DURING an in-flight page — returning page banks interrupted under its own account only, no further fetch (DOT audit)', async () => {
+// STALE CONTINUATION — DOT's REQUIRED test (audit order, post-PR #57), implemented
+// exactly as specified: run A reaches a pending asynchronous request; A is cancelled
+// by token reselection; A's outstanding request resolves with valid data; assert A
+// performs ZERO checkpoint, completion, or freshen writes after losing ownership,
+// and the current owner's durable checkpoint remains unchanged. Repeated with a
+// terminal page. Deterministic deferred promises only — the page-2 dispatch is
+// signalled by the transport stub itself, never by a timing sleep (the scan's own
+// 110ms pacing is production flow, absorbed by awaiting the run). This supersedes
+// Muse's first-draft behavior-pinning tests (commit 33d3365, in git history):
+// where behavior and this requirement differ, the requirement is the audit's
+// yardstick and the difference is the finding.
+function staleCtx() {
   const c = dataCtx(async () => resp(200, {}));
   const D = c.Data;
   c.App = { tab: 'trades' };
   c.Chart = { _cc: {}, render() {} };
   c.TKSYM = () => 'TOK';
   c.short = x => String(x).slice(0, 8);
-  c.setTimeout = (fn, ms) => setTimeout(fn, ms);
+  c.setTimeout = (fn, ms) => setTimeout(fn, ms);   // production pacing runs on real timers; test synchronization never does
   c.clearTimeout = clearTimeout;
   D.getPool = async () => ({ account: 'rPOOLACC' });
   D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
+  // The CURRENT OWNER's durable checkpoint, seeded before A ever runs (step 5's yardstick).
+  c.store['ammhist_rPOOLB'] = { data: [{ hash: 'b1', ts: 5000, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLB' }], ts: 1791239000000, state: 'interrupted', marker: 'mB', pages: 2, covOldestTx: 5000, covCreate: false, covCreateHash: null, covCreateLedger: null, covCreateValidated: false, bankCur: 'OTOK' };
+  const ownerBefore = JSON.stringify(c.store['ammhist_rPOOLB']);
+  // Write counter over the harness's localStorage adapter: every bank write A lands
+  // after the switch is counted with the state it carried.
+  const writes = [];
+  const orig = c.localStorage;
+  c.localStorage = {
+    getItem: (k) => orig.getItem(k),
+    removeItem: (k) => orig.removeItem(k),
+    setItem: (k, v) => { if (k.includes('ammhist_')) { try { const p = JSON.parse(v); writes.push({ key: k, state: p.state, marker: p.marker || null, trades: (p.data || []).length }); } catch (e) { writes.push({ key: k, state: '?', marker: null, trades: -1 }); } } orig.setItem(k, v); },
+  };
   const calls = [];
-  let releasePage2;
+  let releasePage2, signalDispatch;
   const gate2 = new Promise(r => { releasePage2 = r; });
-  c.XRPL = { req: (r) => {
-    calls.push(r.marker);
+  const dispatched = new Promise(r => { signalDispatch = r; });
+  return { c, D, writes, calls, ownerBefore, gate2, dispatched, releasePage2: (v) => releasePage2(v), signalDispatch };
+}
+function staleReq(h, page2) {
+  return (r) => {
+    h.calls.push(r.marker);
     if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'a1', ts: 3000 }], marker: 'm1' } });
-    if (r.marker === 'm1') return gate2;   // page 2 stays IN FLIGHT until the test releases it
-    return Promise.resolve({ result: { transactions: [{ hash: 'a3', ts: 1000 }], marker: null } });
-  } };
+    if (r.marker === 'm1') { h.signalDispatch(); return h.gate2; }   // page 2 parks IN FLIGHT on the deferred
+    return Promise.resolve({ result: { transactions: [], marker: null } });
+  };
+}
+
+test('stale continuation (DOT-required): after reselection, A performs ZERO bank writes and the current owner\'s checkpoint is unchanged — non-terminal page', async () => {
+  const h = staleCtx(); const { c, D } = h;
+  c.XRPL = { req: staleReq(h) };
   const run = D.ammTrades();
-  for (let i = 0; i < 60 && calls.length < 2; i++) await new Promise(r => setTimeout(r, 5));
-  assert.equal(calls.length, 2, 'page 2 is dispatched and in flight');
-  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // ownership changes WHILE page 2 is in flight
-  releasePage2({ result: { transactions: [{ hash: 'a2', ts: 2000 }], marker: 'm2' } });
-  const out = await run;
-  assert.equal(calls.length, 2, 'the stale continuation NEVER dispatched another page after losing ownership');
-  assert.equal(out.length, 2, 'the in-flight page\'s trades are returned, not dropped');
-  const bank = c.store['ammhist_rPOOLACC'];
-  assert.equal(bank.state, 'interrupted', 'a run that lost ownership can never bank a completion from a non-terminal page');
-  assert.equal(bank.marker, 'm2', 'the banked cursor is the in-flight page\'s own — the same walk, the same record');
-  assert.equal(bank.data.map(t => t.hash).sort().join(','), 'a1,a2', 'the in-flight page\'s trades are banked (union), not discarded');
-  assert.equal(bank.verified, undefined, 'no proof stamp on an interrupted bank');
-  assert.deepEqual(Object.keys(c.store).filter(k => k.startsWith('ammhist_')), ['ammhist_rPOOLACC'], 'nothing was written under any other account');
-  assert.equal(D._scan_rPOOLACC, false, 'the pool claim released');
-  assert.equal(D['_scanP_rISSUER|TOK'], undefined, 'the single-flight pin released');
+  await h.dispatched;   // A has reached the pending asynchronous request (step 1)
+  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // cancel A + change ownership by reselection (step 2)
+  const mark = h.writes.length;
+  h.releasePage2({ result: { transactions: [{ hash: 'a2', ts: 2000 }], marker: 'm2' } });   // A's outstanding request resolves with valid data (step 3)
+  await run;
+  const late = h.writes.slice(mark);
+  assert.equal(late.length, 0, 'A performed ' + late.length + ' bank write(s) after losing ownership (step 4): ' + JSON.stringify(late));   // step 4
+  assert.equal(JSON.stringify(c.store['ammhist_rPOOLB']), h.ownerBefore, 'the current owner\'s durable checkpoint is unchanged (step 5)');   // step 5
+  assert.equal(c.store['ammhist_rPOOLACC'], undefined, 'no durable record for A\'s pool was created by the stale continuation');
+  assert.equal(h.calls.length, 2, 'the stale continuation dispatched no further page');
 });
 
-test('stale continuation: token switch during the TERMINAL page — the run banks the completion its own walk genuinely earned, confined to its own account (pinned, DOT audit)', async () => {
-  // Pinned behavior, stated neutrally for the audit: if the in-flight page is the
-  // terminal one (marker null, creation transaction in hand), the stale run banks
-  // 'complete' for ITS OWN pool. The completion is not fabricated — the walk really
-  // fetched every page and holds the creation proof in its own record — and the
-  // write is confined to the pinned account. Whether a run that lost ownership
-  // SHOULD bank even a genuine completion is the auditor's policy call; this test
-  // makes the behavior visible and keeps it from drifting silently.
-  const c = dataCtx(async () => resp(200, {}));
-  const D = c.Data;
-  c.App = { tab: 'trades' };
-  c.Chart = { _cc: {}, render() {} };
-  c.TKSYM = () => 'TOK';
-  c.short = x => String(x).slice(0, 8);
-  c.setTimeout = (fn, ms) => setTimeout(fn, ms);
-  c.clearTimeout = clearTimeout;
-  D.getPool = async () => ({ account: 'rPOOLACC' });
-  D.parseTxList = (txs) => txs.map(tx => ({ hash: tx.hash, ts: tx.ts, priceXRP: 1, amountXRP: 2, amountTok: 3, side: 'buy', maker: 'rPOOLACC' }));
-  const calls = [];
-  let releasePage2;
-  const gate2 = new Promise(r => { releasePage2 = r; });
+test('stale continuation (DOT-required): after reselection, A performs ZERO bank writes — terminal page, completion path (step 6)', async () => {
+  const h = staleCtx(); const { c, D } = h;
   const createTx = { hash: 'c0', ts: 950, TransactionType: 'AMMCreate', validated: true, ledger_index: 93617825, meta: { TransactionResult: 'tesSUCCESS', AffectedNodes: [{ CreatedNode: { LedgerEntryType: 'AccountRoot', NewFields: { Account: 'rPOOLACC' } } }] } };
-  c.XRPL = { req: (r) => {
-    calls.push(r.marker);
-    if (!r.marker) return Promise.resolve({ result: { transactions: [{ hash: 'a1', ts: 3000 }], marker: 'm1' } });
-    if (r.marker === 'm1') return gate2;   // the TERMINAL page, held in flight
-    return Promise.resolve({ result: { transactions: [], marker: null } });
-  } };
+  c.XRPL = { req: staleReq(h) };
   const run = D.ammTrades();
-  for (let i = 0; i < 60 && calls.length < 2; i++) await new Promise(r => setTimeout(r, 5));
-  assert.equal(calls.length, 2, 'the terminal page is dispatched and in flight');
-  c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // ownership changes WHILE the terminal page is in flight
-  releasePage2({ result: { transactions: [createTx], marker: null } });
-  const out = await run;
-  assert.equal(calls.length, 2, 'no further page was dispatched after the switch');
-  assert.equal(out.length, 2, 'the full walk is what the run returns');
-  const bank = c.store['ammhist_rPOOLACC'];
-  assert.equal(bank.state, 'complete', 'the walk genuinely terminated — every page fetched by this run');
-  assert.equal(bank.marker, null, 'a terminal bank carries no continuation cursor');
-  assert.equal(bank.verified, 3, 'the stamp is backed by this walk\'s own creation proof, not by the switch timing');
-  assert.equal(bank.covCreateHash, 'c0', 'the creation hash in the record is the one this walk saw');
-  assert.ok(bank.covCreate === true && bank.covCreateLedger === 93617825, 'the creation evidence in the record is the one this walk saw');
-  assert.deepEqual(Object.keys(c.store).filter(k => k.startsWith('ammhist_')), ['ammhist_rPOOLACC'], 'the completion is confined to the pinned account — no other bank was touched');
-  assert.equal(D._scan_rPOOLACC, false, 'the pool claim released');
+  await h.dispatched;
+  c.token = { issuer: 'rOTHER', currency: 'OTOK' };
+  const mark = h.writes.length;
+  h.releasePage2({ result: { transactions: [createTx], marker: null } });   // terminal page: exercises the completion path
+  await run;
+  const late = h.writes.slice(mark);
+  assert.equal(late.length, 0, 'A performed ' + late.length + ' bank write(s) after losing ownership (step 4): ' + JSON.stringify(late));   // step 4
+  assert.equal(JSON.stringify(c.store['ammhist_rPOOLB']), h.ownerBefore, 'the current owner\'s durable checkpoint is unchanged (step 5)');   // step 5
+  assert.equal(c.store['ammhist_rPOOLACC'], undefined, 'no completion was banked by the stale continuation');
+  assert.equal(h.calls.length, 2, 'the stale continuation dispatched no further page');
 });
 
 test('union persistence: legacy bank → new trade → odd-page pause → resume loses NOTHING (round 6, DOT acceptance)', async () => {
