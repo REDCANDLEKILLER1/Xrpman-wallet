@@ -273,7 +273,14 @@ test('a zero-swap page still advances the cursor, and the scan can terminate com
   assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete', 'terminal completion after zero-swap pages is a proven completion');
 });
 
-test('token switch mid-scan: the scan stays pinned to its token and invalidates only its own caches (round 4)', async () => {
+// CONTRACT CHANGE (stale-continuation ticket, DOT, post-PR #57 — flagged for DOT's
+// ratification): round 4 pinned this scenario the other way — a scan that lost the screen
+// mid-flight still banked its completion ("a valid creation proof authorizes the commit").
+// DOT's ticket revoked that: a superseded run commits NOTHING, however valid the page.
+// The scenario below is byte-identical to round 4's; only the banking expectation changed.
+// What round 4 still owns here: completion/pausing invalidation is scoped to the PINNED
+// token's caches and never touches the new token's.
+test('token switch mid-scan: the superseded scan drops its in-flight page and banks nothing, but invalidates only its own caches (round 4 cache scope; banking per the stale-continuation ticket)', async () => {
   const c = dataCtx(async () => resp(200, {}));
   const D = c.Data;
   c.App = { tab: 'trades' };
@@ -296,8 +303,8 @@ test('token switch mid-scan: the scan stays pinned to its token and invalidates 
   c.token = { issuer: 'rOTHER', currency: 'OTOK' };   // the user switches tokens mid-scan
   releasePage2();
   const out = await run;
-  assert.equal(out.length, 2, 'the scan finished ITS token\'s history');
-  assert.equal(c.store['ammhist_rPOOLACC'].state, 'complete', 'the completion banked under the pinned pool');
+  assert.equal(out.length, 1, 'the run returns only the page it processed WHILE it owned the scan — the in-flight page was dropped whole');
+  assert.equal(c.store['ammhist_rPOOLACC'], undefined, 'NO completion banked: a valid terminal page does not authorize a superseded run to commit (stale-continuation ticket)');
   assert.equal(c.Chart._cc['7d|rISSUER|TOK'].ts, 0, 'the PINNED token\'s chart caches were invalidated');
   assert.equal(c.Chart._cc['7d|rOTHER|OTOK'].ts, 222, 'the NEW token\'s caches were NOT touched by the old scan');
 });
