@@ -19,6 +19,7 @@ function seedCtx(opts = {}) {
   const logs = { info: [], warn: [] };
   const fetchStub = async (url) => {
     fetches.push(url);
+    if (opts.fetchHook) opts.fetchHook(url, store);
     const p = path.join(SEEDS, url.replace(/^seeds\//, ''));
     if (!fs.existsSync(p)) return { ok: false, status: 404, json: async () => { throw new Error('404'); }, arrayBuffer: async () => new ArrayBuffer(0) };
     let buf = fs.readFileSync(p);
@@ -35,7 +36,7 @@ function seedCtx(opts = {}) {
     now: () => 1792800000000,
     TF_SEC: { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 },
     lsGet: (k, d) => (k in store ? store[k] : d),
-    lsSet: (k, v) => { store[k] = v; },
+    lsSet: (k, v) => { if (opts.lsSet) opts.lsSet(k, v, store); else store[k] = v; },
     DBG: { info: (m) => logs.info.push(m), warn: (m) => logs.warn.push(m), error: () => {} },
     fetch: fetchStub,
   });
@@ -127,4 +128,125 @@ test('unseeded pool: no manifest, no fetches, nulls', async () => {
   assert.equal(await c.Seed.maybeSeedBank('rUnknownPoolAcct', 'XXX', 'ammhist_x'), null);
   assert.equal(await c.Seed.candles('rUnknownPoolAcct', '24h'), null);
   assert.equal(c.fetches.length, 0);
+});
+
+// ── DOT correction ticket (PR #58 audit) ─────────────────────────────────────
+const nodeCrypto = require('node:crypto');
+
+test('integrity anchor: the app’s pinned manifest digests equal the shipped manifests’ SHA-256', async () => {
+  const c = seedCtx();
+  for (const slug of ['corn', 'xrpman', 'xmeme']) {
+    const bytes = fs.readFileSync(path.join(SEEDS, slug, 'manifest.json'));
+    const digest = nodeCrypto.createHash('sha256').update(bytes).digest('hex');
+    assert.equal(c.Seed.MANIFEST_SHA256[slug], digest, slug + ' pin is current');
+  }
+});
+
+test('manifest tampering: a self-consistent but altered manifest is rejected by the pinned digest', async () => {
+  const c = seedCtx({ tamper: (url) => url.includes('manifest.json') });
+  await assert.rejects(() => c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL), /manifest SHA-256 mismatch/);
+  assert.equal(c.fetches.filter(u => u.includes('chunk-')).length, 0, 'no payload is fetched off an unauthenticated manifest');
+  assert.equal(c.store['ammhist_' + CORN_POOL], undefined);
+});
+
+test('adoption race: a bank appearing during the seed fetch is adopted, never overwritten', async () => {
+  const rival = { data: [{ hash: 'X', ts: 1790000000000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rRival' }], ts: 1790000000000, state: 'interrupted', covCreateHash: 'RIVAL' };
+  const c = seedCtx({ fetchHook: (url, store) => { if (url.includes('chunk-')) store['ammhist_' + CORN_POOL] = rival; } });
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, rival, 'the appeared bank is returned for adoption');
+  assert.equal(c.store['ammhist_' + CORN_POOL], rival, 'the seed did not overwrite it');
+});
+
+test('quota failure: a silently dropped write adopts nothing (no in-session “complete”)', async () => {
+  const c = seedCtx({ lsSet: () => {} });   // the write never lands — the old swallow-all behavior
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, null);
+});
+
+test('read-back mismatch: our own short/corrupted write adopts nothing', async () => {
+  const c = seedCtx({ lsSet: (k, v, store) => { store[k] = Object.assign({}, v, { data: v.data.slice(0, 100) }); } });   // same creation hash, truncated series
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, null);
+});
+
+test('concurrent winner: a different bank landing in our write window is adopted, not clobbered', async () => {
+  const winner = { data: [{ hash: 'Y', ts: 1790000000000, priceXRP: 2, amountXRP: 2, amountTok: 2, side: 'sell', maker: 'rWinner' }], ts: 1790000000000, state: 'complete', covCreateHash: 'WINNER' };
+  const c = seedCtx({ lsSet: (k, v, store) => { store[k] = winner; } });
+  const rec = await c.Seed.maybeSeedBank(CORN_POOL, 'CORN', 'ammhist_' + CORN_POOL);
+  assert.equal(rec, winner);
+  assert.equal(c.store['ammhist_' + CORN_POOL], winner);
+});
+
+test('decoder bounds: malformed packed data throws — never a partial decode', async () => {
+  const c = seedCtx();
+  const man = { sides: ['buy', 'sell'], types: ['OfferCreate'] };
+  const enc = (records) => {
+    const table = Buffer.from(JSON.stringify(['rMaker1']));
+    const len = Buffer.alloc(4); len.writeUInt32LE(table.length, 0);
+    return Buffer.concat([len, table, ...records]);
+  };
+  const vi = (n) => { const o = []; let v = n; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 0x80; o.push(b); } while (v); return Buffer.from(o); };
+  const f64s = (a, b, cc) => { const x = Buffer.alloc(24); x.writeDoubleLE(a, 0); x.writeDoubleLE(b, 8); x.writeDoubleLE(cc, 16); return x; };
+  const good = enc([Buffer.concat([vi(1000), vi(0), Buffer.from([0, 0]), f64s(1.5, 10, 15)])]);
+  const out = c.Seed.decodeChunk(new Uint8Array(good), man);
+  assert.equal(out.length, 1); assert.equal(out[0].ts, 1000); assert.equal(out[0].priceXRP, 1.5); assert.equal(out[0].maker, 'rMaker1');
+  const bad = {
+    'truncated record': enc([Buffer.concat([vi(1000), vi(0), Buffer.from([0, 0]), f64s(1.5, 10, 15).subarray(0, 10)])]),
+    'runaway varint': enc([Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])]),
+    'maker index out of range': enc([Buffer.concat([vi(1000), vi(9), Buffer.from([0, 0]), f64s(1.5, 10, 15)])]),
+    'side index out of range': enc([Buffer.concat([vi(1000), vi(0), Buffer.from([7, 0]), f64s(1.5, 10, 15)])]),
+    'non-finite price': enc([Buffer.concat([vi(1000), vi(0), Buffer.from([0, 0]), f64s(NaN, 10, 15)])]),
+    'maker table overruns buffer': Buffer.concat([Buffer.from([0xff, 0xff, 0xff, 0x7f]), Buffer.from('[]')]),
+  };
+  for (const [name, buf] of Object.entries(bad)) assert.throws(() => c.Seed.decodeChunk(new Uint8Array(buf), man), /seed decode/, name);
+});
+
+test('XMEME candles tier is state-silent: no bank, no storage writes at all', async () => {
+  const c = seedCtx();
+  const rows = await c.Seed.candles(XMEME_POOL, '24h');
+  assert.ok(rows && rows.length > 900);
+  assert.deepEqual(Object.keys(c.store), [], 'seed candles never touch storage — chart coverage is not history completeness');
+});
+
+// Adapter-level: cachedOnly must stay network-silent, and the seed hook serves the PINNED
+// account even if the live token selection moved mid-flight.
+function adapterCtx() {
+  const c = seedCtx();
+  let curTok = { issuer: 'rBTjqSwQnbjCgFtHSjzDHRVArTdrmxpesK', currency: 'CORN' };
+  const start = source.indexOf('async loadChartCandlesFromTxHistory');
+  const endMark = '\n  },\n  computeRSI14';
+  const end = source.indexOf(endMark, start);
+  assert.ok(start > 0 && end > start, 'adapter method slice found');
+  const method = source.slice(start, end + 4);   // through the method's closing brace (the ',' stays behind)
+  vm.runInContext(
+    'Data = { freshenFront: async (a, h) => h, ammTrades: async () => globalThis.__stubTrades || [], accountTrades: async () => [] };' +
+    'TK = () => globalThis.__curTok; curCode = (x) => x;' +
+    'Adapters = { buildOHLCVFromTrades: (trades) => [], ' + method + ' };' +
+    'globalThis.Adapters = Adapters;',
+    c);
+  c.setTok = (t) => { c.__curTok = t; };
+  c.setTok(curTok);
+  return c;
+}
+
+test('adapter cachedOnly: returns empty and stays network-silent (seed never consulted)', async () => {
+  const c = adapterCtx();
+  const out = await c.Adapters.loadChartCandlesFromTxHistory('24h', { account: CORN_POOL, token: { issuer: 'rBTjqSwQnbjCgFtHSjzDHRVArTdrmxpesK', currency: 'CORN' }, cachedOnly: true });
+  assert.ok(Array.isArray(out) && out.length === 0, 'empty result (cross-realm array — no deepEqual)');
+  assert.equal(c.fetches.length, 0, 'cachedOnly issued no fetches');
+});
+
+test('adapter span-bail: seed candles serve the pinned account after a mid-flight token switch', async () => {
+  const c = adapterCtx();
+  const t0 = 1767225600000;   // 2026-01-01
+  c.__stubTrades = [
+    { hash: 'a', ts: t0, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rM' },
+    { hash: 'b', ts: t0 + 3600000, priceXRP: 1, amountXRP: 1, amountTok: 1, side: 'buy', maker: 'rM' },
+  ];
+  c.setTok({ issuer: 'rSomeoneElse', currency: 'OTHER' });   // the user switched tokens mid-flight
+  const out = await c.Adapters.loadChartCandlesFromTxHistory('24h', { account: CORN_POOL, token: { issuer: 'rBTjqSwQnbjCgFtHSjzDHRVArTdrmxpesK', currency: 'CORN' } });
+  const doc = JSON.parse(fs.readFileSync(path.join(SEEDS, 'corn', 'candles.json'), 'utf8'));
+  const expectDays = new Set(doc.candles.map(x => Math.floor(x[0] / 86400000))).size;
+  assert.equal(out.length, expectDays, 'the pinned pool’s seeded daily candles came back');
+  assert.equal(out[0].time, Math.floor(doc.candles[0][0] / 86400000) * 86400);
 });

@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.144-seeded-history';
+const APP_VERSION = 'v2.6.145-seeded-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4442,13 +4442,31 @@ function poolAssetCode(pool) { try { const ra = pool && pool.raw; const to = ra 
    Two tiers, by size: a pool whose whole series fits a sane bank budget is seeded straight
    into ammhist_<pool> through the scan's own complete-record shape, judged by proofProven like
    any scan-earned bank; an oversized pool (XMEME) never enters localStorage — its seed serves
-   the chart's deep tabs from candles only, and its tape still builds via the live scan. */
+   the chart's deep tabs from candles only, and its tape still builds via the live scan. The
+   candles tier is state-silent by construction: it writes no bank, sets no completeness state,
+   and chart coverage from seed candles never asserts trade-history availability.
+   INTEGRITY ANCHOR (DOT audit, PR #58): a manifest cannot authenticate itself, so each
+   manifest's SHA-256 is pinned HERE, in the app source — the manifest bytes are hashed before
+   parse and rejected on any mismatch; only then do its per-payload digests verify the chunks
+   and candles. Regenerated artifacts update the pin in the same commit (the test suite asserts
+   pin == shipped manifest digest, so a stale pin fails loudly).
+   TRUST BOUNDARY (documented per DOT): proofProven judges a seeded record by the same fields
+   as a scan-earned one; the app does NOT independently recheck the ledger for a seeded pool.
+   The evidence chain is: the snapshot generator's full walk (creation match at the round-8/9
+   standard — tesSUCCESS + CreatedNode AccountRoot + validated + envelope hash — and it refuses
+   to emit without it) → the artifact generator's decode-back verification of every chunk →
+   the pinned manifest digest + per-payload SHA-256 at runtime. */
 const Seed = {
   BANK_MAX_TRADES: 25000,   // above this a full bank write would blow the localStorage quota — candles tier only
   BY_POOL: {
     'rMMeqjjxLKp2vDQhNKVt4985V4S4emgoqM': 'xrpman',
     'rhcYv85D3Pm3qyhUNqEByH8tbdj4rtG4cY': 'corn',
     'rpjYsu3wVMvjR4bwR9Y6caG5vyRbRUETry': 'xmeme'
+  },
+  MANIFEST_SHA256: {
+    'xrpman': '99b95886919c9e7bdb25a2f6efd38765661247121c951c61009471f94e916276',
+    'corn': 'c80e7dcb9f5432551fc8539cd3e402bd55166cba0337a97400b09c3c14b29132',
+    'xmeme': '3ce2e8d28acced2f6f7f0044a04efa7789dd59b9509a4e25e73097d094ee5702'
   },
   _man: {}, _manP: {}, _candles: {},
   slugFor(acct) { return this.BY_POOL[acct] || null; },
@@ -4459,7 +4477,10 @@ const Seed = {
     const p = (async () => {
       const r = await fetch('seeds/' + slug + '/manifest.json', { cache: 'no-cache' });
       if (!r.ok) throw new Error('seed manifest HTTP ' + r.status);
-      const m = await r.json();
+      const raw = new Uint8Array(await r.arrayBuffer());
+      const pin = this.MANIFEST_SHA256[slug];
+      if (!pin || await this._sha256Hex(raw) !== pin) throw new Error('seed manifest SHA-256 mismatch for ' + slug + ' — refusing an unauthenticated manifest');
+      const m = JSON.parse(new TextDecoder().decode(raw));
       if (!m || m.format !== 'xrpman-seed/1' || m.variant !== 'B' || m.pool !== acct) throw new Error('seed manifest identity mismatch for ' + acct);
       this._man[acct] = m; return m;
     })();
@@ -4469,20 +4490,33 @@ const Seed = {
   async _bytes(url) { const r = await fetch(url); if (!r.ok) throw new Error('seed fetch HTTP ' + r.status + ' ' + url); return new Uint8Array(await r.arrayBuffer()); },
   async _sha256Hex(u8) { const d = await crypto.subtle.digest('SHA-256', u8); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); },   // lowercase — the manifest's own format (generator digest('hex'))
   async _gunzip(u8) { const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(stream).arrayBuffer()); },
-  _varint(buf, off) { let v = 0, shift = 0, i = off; for (;;) { const b = buf[i++]; v += (b & 0x7f) * Math.pow(2, shift); if (!(b & 0x80)) break; shift += 7; } return [v, i]; },
+  // Bounded varint (DOT audit, PR #58): a hash check detects accidental modification, not a
+  // legitimately-hashed yet malformed artifact — decoding validates structure on its own.
+  // Rejects reads past the buffer end and encodings longer than 8 bytes (values stay < 2^56,
+  // far above any ts delta or maker index this format carries).
+  _varint(buf, off) { let v = 0, shift = 0, i = off; for (;;) { if (i >= buf.length) throw new Error('seed decode: varint overruns buffer'); if (shift > 49) throw new Error('seed decode: varint too long'); const b = buf[i++]; v += (b & 0x7f) * Math.pow(2, shift); if (!(b & 0x80)) break; shift += 7; } return [v, i]; },
   // Decode one verified chunk (layout in the manifest's recordLayout): chunk-local maker table,
-  // then records of varint ts-delta / varint maker / u8 side / u8 type / 3×f64le.
+  // then records of varint ts-delta / varint maker / u8 side / u8 type / 3×f64le. Every length,
+  // index, and numeric field is bounds- and sanity-checked; anything malformed throws.
   decodeChunk(raw, man) {
+    if (!raw || raw.length < 5) throw new Error('seed decode: chunk too small');
+    if (!man || !Array.isArray(man.sides) || !Array.isArray(man.types)) throw new Error('seed decode: manifest dictionaries missing');
     const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
     const mLen = dv.getUint32(0, true);
+    if (mLen < 2 || 4 + mLen > raw.length) throw new Error('seed decode: maker table length out of bounds');
     const makers = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + mLen)));
+    if (!Array.isArray(makers) || !makers.length || makers.some(a => typeof a !== 'string' || !a)) throw new Error('seed decode: maker table malformed');
     const out = []; let off = 4 + mLen, prev = 0;
     while (off < raw.length) {
       let d, mi;
       [d, off] = this._varint(raw, off); [mi, off] = this._varint(raw, off);
+      if (off + 26 > raw.length) throw new Error('seed decode: truncated record');
+      if (mi >= makers.length) throw new Error('seed decode: maker index out of range');
       const ts = prev + d; prev = ts;
       const side = man.sides[raw[off]], type = man.types[raw[off + 1]]; off += 2;
+      if (side === undefined || type === undefined) throw new Error('seed decode: side/type index out of range');
       const priceXRP = dv.getFloat64(off, true), amountTok = dv.getFloat64(off + 8, true), amountXRP = dv.getFloat64(off + 16, true); off += 24;
+      if (!Number.isFinite(priceXRP) || !Number.isFinite(amountTok) || !Number.isFinite(amountXRP)) throw new Error('seed decode: non-finite numeric field');
       out.push({ hash: null, ts, priceXRP, amountXRP, amountTok, side, maker: makers[mi], type });
     }
     return out;
@@ -4508,11 +4542,21 @@ const Seed = {
     const pf = (man.source && man.source.proof) || {};
     const rec = { data: trades, ts: now(), state: 'complete', marker: null, pages: 0, covOldestTx: pf.covOldestTx || null, covCreate: !!pf.covCreateHash, covCreateHash: pf.covCreateHash || null, covCreateLedger: pf.covCreateLedger || null, covCreateValidated: !!pf.covCreateValidated, bankCur: scanCode, covOldestTrade: trades[0].ts, verified: 3, seeded: { slug: man.slug, at: now(), snapshotGeneratedAt: man.source ? man.source.snapshotGeneratedAt : null } };
     if (!proofProven(rec)) delete rec.verified;
+    // ADOPTION RACE + VERIFIED PERSISTENCE (DOT audit, PR #58): the fetches above awaited — a
+    // bank may have appeared meanwhile (another tab, a freshen, a scan checkpoint). Recheck
+    // empty IMMEDIATELY before writing: an existing bank is adopted, never overwritten. And
+    // the write itself must verify: only a record whose read-back matches (count + creation
+    // hash + tail) is returned as durably complete. A concurrent bank (different creation
+    // hash) wins and is adopted; our own corrupted/short write adopts NOTHING — the scan
+    // proceeds unseeded and the stored bytes face the state machine's distrust next boot.
+    const appeared = lsGet(lsk, null);
+    if (appeared && appeared.data && appeared.data.length) { DBG.info('Seed ' + man.slug + ': a bank appeared during the seed fetch — adopting it, seed stood down'); return appeared; }
     lsSet(lsk, rec);
     const back = lsGet(lsk, null);
-    if (back && back.data && back.data.length === trades.length && back.covCreateHash === rec.covCreateHash) DBG.info('Seed ' + man.slug + ': banked ' + trades.length + ' verified trades (' + new Date(trades[0].ts).toISOString().slice(0, 10) + '→' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10) + ')');
-    else DBG.warn('Seed ' + man.slug + ': bank persist read-back mismatch — seeded for this session only');
-    return rec;
+    if (back && back.data && back.data.length === trades.length && back.covCreateHash === rec.covCreateHash && back.data[back.data.length - 1].ts === trades[trades.length - 1].ts) { DBG.info('Seed ' + man.slug + ': banked ' + trades.length + ' verified trades (' + new Date(trades[0].ts).toISOString().slice(0, 10) + '→' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10) + ')'); return rec; }
+    if (back && back.data && back.data.length && back.covCreateHash !== rec.covCreateHash) { DBG.info('Seed ' + man.slug + ': a concurrent bank won the write — adopting it, seed stood down'); return back; }
+    DBG.warn('Seed ' + man.slug + ': persist verification failed — seed NOT adopted');
+    return null;
   },
   // Deep-tab candles from the seed: hourly rows resampled to the requested timeframe. Only the
   // deep tabs (1h/6h/24h/7d) — intraday tabs are recent-window views the live paths own.
