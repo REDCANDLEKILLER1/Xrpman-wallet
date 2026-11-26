@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.148-seeded-history';
+const APP_VERSION = 'v2.6.149-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4529,6 +4529,27 @@ const Seed = {
     return out;
   },
   _curFromHex(hex) { try { let s = ''; for (let i = 0; i + 1 < hex.length; i += 2) { const c = parseInt(hex.substr(i, 2), 16); if (c) s += String.fromCharCode(c); } return s; } catch (e) { return null; } },
+  // Currency identity, form-insensitive (HYBRID FIX, 2026-11-26): the manifest stores the
+  // 40-char HEX form, but the old guard compared its DECODED text ("$XRPMAN") against the
+  // scan's resolved code — and the real scan code IS the hex form (curCode() hex-encodes
+  // every >3-char currency, and poolAssetCode() returns the amm_info currency verbatim,
+  // which is hex on the ledger). The guard therefore refused EVERY seed in a real browser,
+  // before any chunk was fetched — while the mocked tests, which passed the plain-text
+  // form the production caller never passes, stayed green. Accept any pair of forms that
+  // denote the same currency: hex==hex, text==text, or text whose curCode-style hex
+  // encoding equals the other side's hex.
+  _sameCurrency(manHex, scanCode) {
+    try {
+      if (!manHex || !scanCode) return false;
+      const a = String(manHex).toUpperCase(), b = String(scanCode).toUpperCase();
+      if (a === b) return true;
+      if (this._curFromHex(a) === scanCode) return true;
+      const enc = (s) => { let h = ''; for (let i = 0; i < s.length; i++) h += s.charCodeAt(i).toString(16).padStart(2, '0'); return h.toUpperCase().padEnd(40, '0'); };
+      if (/^[0-9A-F]{40}$/.test(a) && enc(String(scanCode)) === a) return true;
+      if (/^[0-9A-F]{40}$/.test(b) && enc(this._curFromHex(a) || '') === b) return true;
+      return false;
+    } catch (e) { return false; }
+  },
   // Adoption gate for a bank that appeared/won concurrently (DOT follow-up, PR #58): it is
   // returned for adoption ONLY if it provably belongs to this pool and is structurally sound —
   // bankCur must equal the scan's resolved asset (a missing bankCur is untrusted, round 11),
@@ -4553,7 +4574,7 @@ const Seed = {
   async maybeSeedBank(acct, scanCode, lsk) {
     const man = await this.manifest(acct); if (!man) return null;
     if (!man.coverage || !(man.coverage.pricedTrades > 0) || man.coverage.pricedTrades > this.BANK_MAX_TRADES) { DBG.info('Seed ' + man.slug + ': ' + (man.coverage ? man.coverage.pricedTrades : 0) + ' trades exceeds the bank budget — candles tier only'); return null; }
-    if (this._curFromHex(man.currency) !== scanCode) { DBG.warn('Seed ' + man.slug + ': manifest currency is not the pool asset "' + scanCode + '" — refusing to seed'); return null; }
+    if (!this._sameCurrency(man.currency, scanCode)) { DBG.warn('Seed ' + man.slug + ': manifest currency is not the pool asset "' + scanCode + '" — refusing to seed'); return null; }
     const trades = [];
     for (const ch of man.chunks) {
       const gz = await this._bytes('seeds/' + man.slug + '/' + ch.file);
@@ -4612,6 +4633,170 @@ const Seed = {
   }
 };
 /* SEED:END */
+
+/* HYBRID:BEGIN */
+/* ════════ HYBRID HISTORY LANE (Michael's decision, 2026-11-26: HYBRID NOW) ════════
+   Deep account_tx history is split at the XRPLA publication's sealed boundary, ledger
+   108284000 (the last ledger sealed into the served publication — see
+   XRPLA-GATEWAY-SPEC-2026-11-26 §1.1 and XRPLA-HEALTH-FIX-2026-11-26):
+     • ledger_index_max ≤ 108284000  → the XRPLA gateway lane (our own iron: fast on
+       sealed pieces, no public-node throttling, NO 2s governor history gap — the
+       gateway's own limits in §2.2 of the spec are the pacing);
+     • above 108284000 (the recent tail) → the existing public nodes via XRPL.req.
+   A scan crossing the boundary walks the public segment first (newest), then the
+   gateway segment, stitching both parts in order with dedupe at the seam (by tx hash;
+   hashless records by the scan's legacy composite key). The ranges are DISJOINT by
+   construction (public min = boundary+1, gateway max = boundary), so the seam cannot
+   overlap; the dedupe is belt-and-braces for marker/resume irregularities.
+   FALLBACK IS TOTAL: any gateway error, timeout, or unavailability degrades that page
+   — and, via the gateway's circuit breaker, the rest of the run — to today's
+   all-public behavior. The lane never hard-fails and never wedges a spinner: the
+   worst case is exactly the pre-hybrid scan.
+   Gateway hard limits honored here (spec §2.2): account_tx limit clamped to 200/page
+   on the gateway lane, account_tx heavy bucket (burst 6, then ~1/s sustained),
+   ≤2 upstream requests in flight per client, 20s per-request timeout. */
+const Hybrid = {
+  SEALED_MAX: 108284000,
+  GATEWAY_HTTP: 'https://xrpla.dexrpl.xyz:8443',
+  GATEWAY_WS: 'wss://xrpla.dexrpl.xyz:8443',
+  GATEWAY_LIMIT: 200,
+  // Split a ledger range into lane segments, NEWEST FIRST (the scan walks backward).
+  // -1 / null / undefined on either end means unbounded (earliest / current), exactly
+  // as account_tx treats ledger_index_min/max. Returned segments carry the concrete
+  // bounds to send: an unbounded end stays -1, a split end becomes the boundary.
+  splitRange(min, max) {
+    const lo = (min == null || min === -1) ? null : Number(min);
+    const hi = (max == null || max === -1) ? null : Number(max);
+    const B = this.SEALED_MAX;
+    if (hi != null && hi <= B) return [{ lane: 'gateway', ledger_index_min: lo == null ? -1 : lo, ledger_index_max: hi }];
+    if (lo != null && lo > B) return [{ lane: 'public', ledger_index_min: lo, ledger_index_max: hi == null ? -1 : hi }];
+    return [
+      { lane: 'public', ledger_index_min: B + 1, ledger_index_max: hi == null ? -1 : hi },
+      { lane: 'gateway', ledger_index_min: lo == null ? -1 : lo, ledger_index_max: B }
+    ];
+  },
+  // The gateway's page-size clamp (spec §2.2): account_tx / book_offers ≤ 200, other
+  // paged reads ≤ 400. Returns a clamped COPY — the caller's request is never mutated,
+  // so a public fallback re-issue keeps the caller's original limit.
+  clampRequest(r) {
+    if (!r || typeof r !== 'object') return r;
+    const cap = (r.command === 'account_tx' || r.command === 'book_offers') ? 200 : 400;
+    if (r.limit == null || Number(r.limit) <= cap) return r;
+    return Object.assign({}, r, { limit: cap });
+  },
+  clampLimit(command, limit) { const cap = (command === 'account_tx' || command === 'book_offers') ? 200 : 400; return limit == null ? cap : Math.min(Number(limit), cap); },
+  _legacyKey(t) { return t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side; },
+  // Stitch page/trade arrays from both lanes into one ascending series: first copy of
+  // each tx hash wins; hashless records dedupe one-for-one by legacy composite (the
+  // scan's own bridge rule), never collapsing distinct hash-bearing trades.
+  stitch(parts) {
+    const out = [], seenHashes = new Set(), legacyCounts = new Map();
+    (parts || []).forEach((arr, partIdx) => {
+      if (!Array.isArray(arr)) return;
+      for (const t of arr) {
+        if (!t) continue;
+        if (t.hash) { if (seenHashes.has(t.hash)) continue; seenHashes.add(t.hash); out.push(t); continue; }
+        // Hashless: one-for-one legacy bridge ACROSS parts (a hashless record in a
+        // later part that matches an earlier part's composite is the seam duplicate;
+        // duplicates WITHIN one part keep their multiplicity, as in mergeResume).
+        const k = this._legacyKey(t);
+        if (partIdx > 0) { const n = legacyCounts.get(k) || 0; if (n > 0) { if (n === 1) legacyCounts.delete(k); else legacyCounts.set(k, n - 1); continue; } }
+        else legacyCounts.set(k, (legacyCounts.get(k) || 0) + 1);
+        out.push(t);
+      }
+    });
+    return out.sort((a, b) => a.ts - b.ts);
+  },
+  dedupeTrades(trades) { return this.stitch([trades]); },
+  // One history page with total fallback: gateway lane → on ANY error, the same page
+  // is re-issued on the public lane and its result returned. Never throws for a
+  // gateway-side failure; throws only if the public lane also fails (the caller then
+  // applies its normal page-retry/interrupt logic, exactly as pre-hybrid).
+  async pageWithFallback(o) {
+    if (!o || o.lane !== 'gateway' || typeof o.gatewayReq !== 'function') return { res: await o.publicReq(o.request), lane: 'public', fellBack: false };
+    try { return { res: await o.gatewayReq(o.request), lane: 'gateway', fellBack: false }; }
+    catch (e) {
+      try { DBG.warn('Hybrid: gateway page failed (' + ((e && e.message) || e) + ') — falling back to public nodes'); } catch (_) {}
+      return { res: await o.publicReq(o.request), lane: 'public', fellBack: true, error: e };
+    }
+  }
+};
+
+/* The gateway transport: a DEDICATED xrpl.js client to the gateway's WSS endpoint.
+   It never touches the shared XRPL governor — no 2s history gap, no public-node
+   cooldowns — and it enforces the spec §2.2 client-side budget itself: ≤2 requests
+   in flight, account_tx heavy bucket (burst 6, ~1/s sustained), 20s timeout, and a
+   circuit breaker (15s) after any failure so a dead gateway costs one failed page,
+   not one per page. _send is replaceable for tests. */
+const Gateway = {
+  URL: Hybrid.GATEWAY_WS,
+  TIMEOUT_MS: 20000,
+  MAX_IN_FLIGHT: 2,
+  HEAVY_BURST: 6, HEAVY_REFILL_MS: 1000,
+  _client: null, _connecting: null, _active: 0, _waiters: [],
+  _tokens: 6, _tokenTs: 0, _downUntil: 0,
+  available() { return now() >= this._downUntil; },
+  // The lane can only exist when its transport can: xrpl.js present and the circuit
+  // closed. Otherwise callers take the legacy all-public path wholesale — the spec's
+  // fallback is today's behavior, not a per-page detour through a dead lane.
+  usable() { try { return this.available() && typeof xrpl !== 'undefined' && !!xrpl.Client; } catch (e) { return false; } },
+  _noteFailure(e) { this._downUntil = now() + 15000; this._drop(); try { DBG.warn('Gateway down briefly (' + ((e && e.message) || e) + ') — public fallback carries this run'); } catch (_) {} },
+  _drop() { try { this._client && this._client.disconnect(); } catch (_) {} this._client = null; },
+  _heavyWaitMs() {
+    const t = now();
+    if (!this._tokenTs) { this._tokenTs = t; this._tokens = this.HEAVY_BURST; }
+    const refill = Math.floor((t - this._tokenTs) / this.HEAVY_REFILL_MS);
+    if (refill > 0) { this._tokens = Math.min(this.HEAVY_BURST, this._tokens + refill); this._tokenTs += refill * this.HEAVY_REFILL_MS; }
+    if (this._tokens >= 1) return 0;
+    return Math.max(1, this._tokenTs + this.HEAVY_REFILL_MS - t);
+  },
+  async _takeHeavy() {
+    for (;;) { const w = this._heavyWaitMs(); if (w <= 0) { this._tokens -= 1; return; } await new Promise(s => setTimeout(s, w)); }
+  },
+  async _acquire() {
+    if (this._active < this.MAX_IN_FLIGHT) { this._active++; return; }
+    await new Promise(res => this._waiters.push(res));
+    this._active++;
+  },
+  _release() { this._active = Math.max(0, this._active - 1); const w = this._waiters.shift(); if (w) w(); },
+  async _getClient() {
+    if (this._client && this._client.isConnected()) return this._client;
+    if (this._connecting) return this._connecting;
+    if (typeof xrpl === 'undefined' || !xrpl.Client) throw new Error('gateway: xrpl.js unavailable');
+    const p = (async () => {
+      const c = new xrpl.Client(this.URL, { connectionTimeout: 5000, timeout: this.TIMEOUT_MS });
+      c.on('error', () => {});
+      await c.connect();
+      this._client = c;
+      return c;
+    })();
+    this._connecting = p;
+    try { return await p; } finally { if (this._connecting === p) this._connecting = null; }
+  },
+  async _send(r) {
+    const c = await this._getClient();
+    let timer;
+    try {
+      return await Promise.race([
+        c.request(r),
+        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('gateway request timed out: ' + r.command)), this.TIMEOUT_MS); })
+      ]);
+    } finally { clearTimeout(timer); }
+  },
+  async req(r) {
+    if (!this.available()) { const e = new Error('gateway circuit open'); e.code = 'GATEWAY_DOWN'; throw e; }
+    const clamped = Hybrid.clampRequest(r);
+    await this._acquire();
+    try {
+      if (clamped.command === 'account_tx') await this._takeHeavy();
+      const out = await this._send(clamped);
+      if (!out || !out.result) throw new Error('gateway malformed response');
+      return out;
+    } catch (e) { this._noteFailure(e); throw e; }
+    finally { this._release(); }
+  }
+};
+/* HYBRID:END */
 
 const Data = {
   pool: null, poolTs: 0,
@@ -4929,6 +5114,19 @@ const Data = {
     };
   },
 
+  // HYBRID HISTORY PAGE (2026-11-26): one account_tx page on the lane its segment
+  // names. Gateway pages go through the dedicated Gateway transport (its own limits,
+  // no public governor gap); ANY gateway failure re-issues the page on the public
+  // lane — the scan's retry/interrupt logic above this only ever sees a public-lane
+  // failure, exactly as pre-hybrid. When the Hybrid/Gateway blocks are absent (older
+  // slices/tests), this is precisely the legacy XRPL.req call.
+  async _historyPage(request, seg, opts) {
+    const pub = (r) => XRPL.req(r, opts);
+    if (!seg || seg.lane !== 'gateway' || typeof Hybrid === 'undefined' || typeof Gateway === 'undefined' || !Gateway.usable()) return pub(request);
+    const out = await Hybrid.pageWithFallback({ lane: 'gateway', request, gatewayReq: (r) => Gateway.req(r), publicReq: pub });
+    return out.res;
+  },
+
   async accountTrades(addr, limit = 80) {
     const r = await XRPL.req({ command: 'account_tx', account: addr, limit, ledger_index_min: -1, ledger_index_max: -1 });
     return this.parseTxList(r.result.transactions || [], { acct: addr });   // match the XRP leg to the scanned account, not the largest unrelated delta
@@ -5130,7 +5328,7 @@ const Data = {
     // dedupe against them. A bank whose bankCur matches the pool's asset resumes normally.
     if (ls && ls.bankCur !== scanCode && (lsInterrupted || lsPageCap) && ls.marker) { try { DBG.info('AMM scan ' + acct + ': banked cursor discarded (walked under ' + (ls.bankCur || 'an unrecorded currency') + ', pool asset is ' + scanCode + ') — restarting, trades preserved'); } catch (e) {} ls = Object.assign({}, ls, { marker: null }); if (this[rk]) delete this[rk]; }
     // RESUME: continue an interrupted OR page-capped scan from its last successful marker instead of restarting.
-    const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker } : null);
+    const resume = this[rk] || (lsResumable && ls.marker ? { marker: ls.marker, hseg: ls.hseg } : null);
     // UNION SEEDING (round 6, DOT blocker 1): EVERY run — resume or restart — seeds its merge
     // from the preserved bank. A restart used to seed nothing, so the merge held only the new
     // fetches; the end block then chose between the arrays BY COUNT, kept the old bank — and
@@ -5140,6 +5338,19 @@ const Data = {
     const seed = existing.length ? existing.slice() : [];   // already-parsed trades to merge back in
     const resuming = !!(resume && resume.marker);
     let all = [], rawCount = 0, marker = resuming ? resume.marker : undefined, guard = 0, throttleRetries = 0, transportRetries = 0, interrupted = false, failReason = null, markerInvalid = false, pageStartedAt = 0, oldestSeenTx = 0;
+    // HYBRID SEGMENTS (2026-11-26): a FRESH scan splits its unbounded walk at the
+    // sealed boundary — public tail first (newest), then the gateway's sealed range.
+    // A RESUMED scan keeps its saved segment when the bank recorded one (hseg) and
+    // continues inside it; a resume banked before the hybrid build has no segment and
+    // keeps the legacy single unbounded public walk (its marker only means anything
+    // against the public range it was minted in). Gateway pages are half-size (200),
+    // so a multi-segment scan gets a doubled page budget to reach the same depth.
+    const hybridOn = typeof Hybrid !== 'undefined' && typeof Gateway !== 'undefined' && Gateway.usable();
+    const segs = hybridOn && !resuming ? Hybrid.splitRange(-1, -1)
+      : (resuming && resume && resume.hseg != null && hybridOn ? Hybrid.splitRange(-1, -1) : [{ lane: 'legacy', ledger_index_min: -1, ledger_index_max: -1 }]);
+    let segIdx = resuming && resume && resume.hseg != null ? Math.min(Number(resume.hseg) || 0, segs.length - 1) : 0;
+    let segAdvance = false;   // set when a segment boundary was just crossed: the walk continues even though the cursor is momentarily empty
+    const pageCap = segs.length > 1 || segs[0].lane === 'gateway' ? 400 : 200;
     // COVERAGE CHAIN (round 6, DOT blocker 2): how far back the walk has PROVABLY reached.
     // A resumed run inherits the bank's coverage — its marker continues the same walk. A
     // RESTART inherits nothing: it re-walks from the newest page and must re-earn coverage
@@ -5161,7 +5372,7 @@ const Data = {
     const inheritedCreateValidated = resuming ? !!(ls && ls.covCreateValidated) : false;
     let createHash = null, createLedger = null, createValidated = false;
     if (resuming) DBG.info('AMM trades ' + TKSYM() + ': [resuming] from saved marker · ' + seed.length + ' kept');
-    const buildNew = () => all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker }));
+    const buildNew = () => { const rows = all.filter(t => t.priceXRP > 0 && t.ts).map(t => ({ hash: t.hash, ts: t.ts, priceXRP: t.priceXRP, amountXRP: t.amountXRP, amountTok: t.amountTok, side: t.side, maker: t.maker })); return (typeof Hybrid !== 'undefined' && Hybrid.dedupeTrades) ? Hybrid.dedupeTrades(rows) : rows; };   // seam dedupe: a trade can never be banked twice at the lane boundary
     const legacyKey = t => t.ts + '|' + t.amountTok + '|' + t.priceXRP + '|' + t.maker + '|' + t.side;
     // Cross-generation-safe resume merge. Identity = TX HASH for any record that has one. The composite
     // fingerprint is used ONLY as a one-for-one MIGRATION BRIDGE, so an OLD HASHLESS cached trade (v2.5.57 and
@@ -5226,6 +5437,7 @@ const Data = {
     };
     do {
       let r = null, pageFailed = false;
+      segAdvance = false;   // consume the boundary-crossing flag: it buys exactly one more page fetch
       if (shouldPause()) { interrupted = true; failReason = 'paused'; break; }   // navigated away / token switched / page hidden — stop clean, the end block banks the cursor
       if (!pageStartedAt) pageStartedAt = now();   // each page's retry budget is WALL-CLOCK (round 4, DOT point 5): request time counts, not just sleeps
       // RETRIES LIVE IN AN INNER LOOP (round 4 fix): a `continue` in the old do-while catch jumped
@@ -5240,7 +5452,7 @@ const Data = {
       // Focused loading (round 2): while the CHART is the screen on display, this scan's pages take
       // the governor's foreground lane; on any other screen it stays background so the wallet
       // screen's own work wins. Evaluated per page — switching screens re-focuses the loader.
-        try { r = await XRPL.req({ command: 'account_tx', account: acct, limit: 400, ledger_index_min: -1, ledger_index_max: -1, marker, forward: false }, { foreground: typeof App !== 'undefined' && App.tab === 'trades' });
+        try { const seg = segs[segIdx]; r = await this._historyPage({ command: 'account_tx', account: acct, limit: seg.lane === 'gateway' ? 200 : 400, ledger_index_min: seg.ledger_index_min, ledger_index_max: seg.ledger_index_max, marker, forward: false }, seg, { foreground: typeof App !== 'undefined' && App.tab === 'trades' });
           // Validate the response SHAPE before anything trusts it (round 5, DOT audit point 2):
           // a malformed reply ({result:{}} — no transactions array) used to read as an empty
           // TERMINAL page and certify completion. It is a page failure like any other: retried
@@ -5275,18 +5487,25 @@ const Data = {
       for (const e of txs) { const t = (e && (e.tx || e.tx_json)) || e || {}; const ms = t.date != null ? (Number(t.date) + 946684800) * 1000 : (t.ts || 0); if (ms && (!oldestSeenTx || ms < oldestSeenTx)) oldestSeenTx = ms; const cm = matchCreate(e); if (cm) { sawCreate = true; createHash = cm.hash; createLedger = cm.ledger; createValidated = !!cm.validated; } }
       all = all.concat(this.parseTxList(txs, { acct, code: scanCode, iss: scanIss, diag: pdiag }));
       marker = r.result && r.result.marker; guard++;
+      // SEGMENT ADVANCE (hybrid): a segment that ends (no marker) with segments still
+      // behind it does NOT end the scan — the walk steps into the next (older) segment
+      // with a fresh cursor. Only the LAST segment's terminal page ends the walk, so
+      // 'complete' still means the whole range was covered, exactly as before.
+      if (!marker && segIdx < segs.length - 1 && !interrupted) { segIdx++; marker = undefined; segAdvance = true; try { DBG.info('AMM trades ' + acct + ': crossing into ' + segs[segIdx].lane + ' segment (≤' + segs[segIdx].ledger_index_max + ')'); } catch (e) {} }
       if (guard % 2 === 0 && marker) { commitProgress();
         // CHECKPOINT (round 4, DOT point 3): persist data + cursor together every 2 pages (was 6), so
         // short sessions bank more frontier — including zero-swap pages (the cursor still advanced;
         // the marker below always names the NEXT unprocessed page, never past it). Invalidate the
         // pinned token's candle caches BEFORE the redraw, so the render rebuilds from the deepened
         // bank instead of re-serving the shallower cached series. Never shrinks the bank.
-        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
+        try { const d = finalTrades(); if (d.length >= ((ls && ls.data && ls.data.length) || 0)) lsSet(lsk, { data: d, ts: now(), state: 'interrupted', marker, hseg: segIdx, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {}   // persist even when d is EMPTY (round 5): an all-zero-swap stretch still banks its cursor, or the progress is lost — and the coverage chain rides along (round 6)
         try { const suf = '|' + scanIss + '|' + scanCode; if (typeof Chart !== 'undefined' && Chart._cc) for (const k of Object.keys(Chart._cc)) if (k.endsWith(suf) && Chart._cc[k]) Chart._cc[k].ts = 0; } catch (e) {}
         redraw();
       }   // PROGRESSIVE: deepen the chart as history loads
-      if (marker) await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan
-    } while (marker && guard < 200);   // page deep toward the AMM pool's creation (token birth)
+      if (marker && segs[segIdx].lane !== 'gateway') await new Promise(s => setTimeout(s, 110));   // gentle pacing so public nodes don't throttle/disconnect the deep scan — the gateway lane is paced by the gateway's own limits (spec §2.2), never by public-node pacing
+    } while ((marker || segAdvance) && guard < pageCap);   // page deep toward the AMM pool's creation (token birth); segAdvance carries the walk across a lane boundary
+    // (segAdvance is consumed implicitly: it is only set by the advance above, and the
+    // next iteration's page either yields a marker or ends the final segment.)
 
     const merged = finalTrades();
     const state = interrupted ? 'interrupted' : (marker ? 'page-cap' : 'complete');
@@ -5313,14 +5532,14 @@ const Data = {
       // interrupted OR page-cap → RESUMABLE while a marker remains. Retain the last marker (INDEPENDENT of grew)
       // so a busy pool keeps deepening past 200 pages across chunks. Drop it ONLY on an explicit marker-rejection.
       if (markerInvalid) { this[rk] = { marker: null, at: now() }; DBG.warn('ammTrades ' + TKSYM() + ': resume marker rejected → fresh restart after cooldown'); }
-      else if (marker) { this[rk] = { marker, at: now() }; }                                    // page-cap always, or interrupted with progress
-      else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, at: now() }; }  // transport-fail before page 1 → KEEP the resume marker
-      else if (!this[rk] && lsResumable && ls.marker) { this[rk] = { marker: ls.marker, at: now() }; }
+      else if (marker) { this[rk] = { marker, hseg: segIdx, at: now() }; }                                    // page-cap always, or interrupted with progress — the segment rides with the cursor (hybrid)
+      else if (resuming && resume.marker) { this[rk] = { marker: resume.marker, hseg: resume.hseg, at: now() }; }  // transport-fail before page 1 → KEEP the resume marker
+      else if (!this[rk] && lsResumable && ls.marker) { this[rk] = { marker: ls.marker, hseg: ls.hseg, at: now() }; }
       else { this[rk] = { marker: null, at: now() }; }   // interrupted with NO marker at all (page-1 fail) → still INCOMPLETE (round 4, DOT point 1): the record keeps the cooldown honest, and the next run RESTARTS from the newest page instead of treating this as finished
       // Persist the union series PLUS the advanced marker, so the NEXT chunk continues from
       // here — this is what makes page-cap continuation actually progress. Data and cursor
       // describe the SAME walk (round 6): the union contains every trade the cursor passed.
-      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {} }
+      if (best.length >= ((ls && ls.data && ls.data.length) || 0)) { try { lsSet(lsk, { data: best, ts: now(), state, marker: (this[rk] && this[rk].marker) || marker || null, hseg: (this[rk] && this[rk].hseg != null) ? this[rk].hseg : segIdx, pages: guard, covOldestTx: covNow(), covCreate: createNow(), covCreateHash: createEvidence().hash, covCreateLedger: createEvidence().ledger, covCreateValidated: createEvidence().validated, bankCur: scanCode }); } catch (e) {} }
     }
     const span = best.length ? (new Date(best[0].ts).toISOString().slice(0, 10) + '→' + new Date(best[best.length - 1].ts).toISOString().slice(0, 10)) : '—';
     const nextMarker = (this[rk] && this[rk].marker) ? 'present' : 'none';
