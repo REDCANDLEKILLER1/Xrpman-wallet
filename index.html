@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.149-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.150-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4722,26 +4722,39 @@ const Hybrid = {
   }
 };
 
-/* The gateway transport: a DEDICATED xrpl.js client to the gateway's WSS endpoint.
-   It never touches the shared XRPL governor — no 2s history gap, no public-node
-   cooldowns — and it enforces the spec §2.2 client-side budget itself: ≤2 requests
-   in flight, account_tx heavy bucket (burst 6, ~1/s sustained), 20s timeout, and a
-   circuit breaker (15s) after any failure so a dead gateway costs one failed page,
-   not one per page. _send is replaceable for tests. */
+/* The gateway transport: HTTP POSTs to the gateway's HTTP lane.
+   TRANSPORT FIX (2026-11-26, found by the real-browser break-test — see
+   harness/HYBRID-TIMING-REPORT-2026-11-26.md): the first build drove this lane
+   with a dedicated xrpl.js client over WSS, but the gateway's WS lane speaks
+   the HTTP JSON-RPC dialect ({method, params:[…]}) and rejects native xrpl.js
+   frames ({command, …}) as 'Malformed JSON-RPC message' — WITHOUT echoing the
+   request id, so xrpl.js could never match the rejection and every gateway
+   page burned the full 20s timeout before the circuit opened and the scan
+   fell back to public. Measured in a real browser: 5 gateway attempts, 0
+   pages carried. The gateway's HTTP lane speaks the same {method, params}
+   dialect, answers with the same {result} shape the scan consumes, and
+   measured ~0.9s for a full 200-tx sealed page — so the lane now rides HTTP.
+   The lane never touches the shared XRPL governor — no 2s history gap, no
+   public-node cooldowns — and it enforces the spec §2.2 client-side budget
+   itself: ≤2 requests in flight, account_tx heavy bucket (burst 6, ~1/s
+   sustained), 20s timeout, and a circuit breaker (15s) after any failure so
+   a dead gateway costs one failed page, not one per page. _send is
+   replaceable for tests. */
 const Gateway = {
-  URL: Hybrid.GATEWAY_WS,
+  URL: Hybrid.GATEWAY_HTTP,
   TIMEOUT_MS: 20000,
   MAX_IN_FLIGHT: 2,
   HEAVY_BURST: 6, HEAVY_REFILL_MS: 1000,
-  _client: null, _connecting: null, _active: 0, _waiters: [],
+  _seq: 0, _active: 0, _waiters: [],
   _tokens: 6, _tokenTs: 0, _downUntil: 0,
   available() { return now() >= this._downUntil; },
-  // The lane can only exist when its transport can: xrpl.js present and the circuit
-  // closed. Otherwise callers take the legacy all-public path wholesale — the spec's
-  // fallback is today's behavior, not a per-page detour through a dead lane.
-  usable() { try { return this.available() && typeof xrpl !== 'undefined' && !!xrpl.Client; } catch (e) { return false; } },
+  // The lane can only exist when its transport can: fetch + AbortController
+  // present and the circuit closed. Otherwise callers take the legacy
+  // all-public path wholesale — the spec's fallback is today's behavior, not
+  // a per-page detour through a dead lane.
+  usable() { try { return this.available() && typeof fetch === 'function' && typeof AbortController !== 'undefined'; } catch (e) { return false; } },
   _noteFailure(e) { this._downUntil = now() + 15000; this._drop(); try { DBG.warn('Gateway down briefly (' + ((e && e.message) || e) + ') — public fallback carries this run'); } catch (_) {} },
-  _drop() { try { this._client && this._client.disconnect(); } catch (_) {} this._client = null; },
+  _drop() { /* HTTP transport is stateless — nothing to disconnect. */ },
   _heavyWaitMs() {
     const t = now();
     if (!this._tokenTs) { this._tokenTs = t; this._tokens = this.HEAVY_BURST; }
@@ -4759,28 +4772,31 @@ const Gateway = {
     this._active++;
   },
   _release() { this._active = Math.max(0, this._active - 1); const w = this._waiters.shift(); if (w) w(); },
-  async _getClient() {
-    if (this._client && this._client.isConnected()) return this._client;
-    if (this._connecting) return this._connecting;
-    if (typeof xrpl === 'undefined' || !xrpl.Client) throw new Error('gateway: xrpl.js unavailable');
-    const p = (async () => {
-      const c = new xrpl.Client(this.URL, { connectionTimeout: 5000, timeout: this.TIMEOUT_MS });
-      c.on('error', () => {});
-      await c.connect();
-      this._client = c;
-      return c;
-    })();
-    this._connecting = p;
-    try { return await p; } finally { if (this._connecting === p) this._connecting = null; }
-  },
+  // One gateway page over HTTP: the request is translated from the scan's
+  // xrpl.js shape ({command, ...params}) into the gateway's JSON-RPC dialect
+  // ({method, params: [params], id}); the gateway's {id, result} reply is
+  // returned as-is — the same shape the scan consumed from xrpl.js. Any
+  // gateway-side error (HTTP status, or a result carrying an error) throws,
+  // so req() notes the failure, opens the circuit, and the page re-issues
+  // publicly — the fallback contract is unchanged.
   async _send(r) {
-    const c = await this._getClient();
+    if (typeof fetch !== 'function') throw new Error('gateway: fetch unavailable');
+    const params = {};
+    for (const k of Object.keys(r)) if (k !== 'command') params[k] = r[k];
+    const body = JSON.stringify({ method: r.command, params: [params], id: ++this._seq });
+    const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     let timer;
     try {
-      return await Promise.race([
-        c.request(r),
-        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('gateway request timed out: ' + r.command)), this.TIMEOUT_MS); })
+      const res = await Promise.race([
+        fetch(this.URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctl ? ctl.signal : undefined }),
+        new Promise((_, rej) => { timer = setTimeout(() => { try { ctl && ctl.abort(); } catch (_) {} rej(new Error('gateway request timed out: ' + r.command)); }, this.TIMEOUT_MS); })
       ]);
+      let out = null;
+      try { out = await res.json(); } catch (e) { throw new Error('gateway malformed response'); }
+      const rr = out && out.result;
+      if (!res.ok) throw new Error('gateway HTTP ' + res.status + ((rr && (rr.error_message || rr.error)) ? ': ' + (rr.error_message || rr.error) : ''));
+      if (rr && (rr.error || rr.status === 'error')) throw new Error('gateway error: ' + (rr.error_message || rr.error));
+      return out;
     } finally { clearTimeout(timer); }
   },
   async req(r) {

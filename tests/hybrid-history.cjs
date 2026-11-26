@@ -149,13 +149,38 @@ test('gateway circuit: after a failure the gateway reports unavailable (one fail
   await assert.rejects(() => ctx.__G.req({ command: 'account_tx', account: 'rX' }), /circuit open/);
 });
 test('gateway timeout: a request that never answers fails inside the timeout budget', async () => {
-  const ctx = hybridCtx();
+  // Stub at the FETCH level so the real _send (which owns the timeout race) runs.
+  const ctx = hybridCtx({ fetch: async () => new Promise(() => {}), AbortController });   // fetch hangs forever
   ctx.__G.TIMEOUT_MS = 60;
-  // Stub at the CLIENT level so the real _send (which owns the timeout race) runs.
-  ctx.__G._getClient = async () => ({ request: async () => new Promise(() => {}) });   // hangs forever
   const t0 = Date.now();
   await assert.rejects(() => ctx.__G.req({ command: 'account_info', account: 'rX' }), /timed out/);
   assert.ok(Date.now() - t0 < 5000, 'timeout fired promptly, no wedge');
+});
+test('gateway dialect: _send translates {command,...} into the gateway HTTP dialect {method, params:[...]} and returns {result}', async () => {
+  // Regression for the break-test finding: the gateway speaks {method, params}
+  // JSON-RPC; the original xrpl.js-over-WSS transport sent {command,...} frames
+  // the gateway rejected as malformed (without an id, so nothing ever matched).
+  let seen = null;
+  const ctx = hybridCtx({
+    AbortController,
+    fetch: async (url, opts) => {
+      seen = { url, body: JSON.parse(opts.body) };
+      return { ok: true, status: 200, json: async () => ({ id: seen.body.id, result: { status: 'success', transactions: [] } }) };
+    },
+  });
+  const out = await ctx.__G.req({ command: 'account_tx', account: 'rX', limit: 400, ledger_index_max: B });
+  assert.equal(seen.url, 'https://xrpla.dexrpl.xyz:8443', 'posts to the gateway HTTP lane');
+  assert.equal(seen.body.method, 'account_tx');
+  assert.deepEqual(seen.body.params, [{ account: 'rX', limit: 200, ledger_index_max: B }], 'params carried, limit clamped to 200 before sending');
+  assert.equal(out.result.status, 'success');
+});
+test('gateway dialect: a gateway error result throws so the page falls back publicly', async () => {
+  const ctx = hybridCtx({
+    AbortController,
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ id: 1, result: { status: 'error', error: 'heavyRateLimited', error_message: 'slow down' } }) }),
+  });
+  await assert.rejects(() => ctx.__G.req({ command: 'account_tx', account: 'rX' }), /slow down/);
+  assert.equal(ctx.__G.available(), false, 'circuit opened on the gateway error');
 });
 
 /* ───────────────── scan-level seam: the real Data.ammTrades ───────────────── */
@@ -200,23 +225,23 @@ function scanCtx() {
     poolAssetCode: () => null,
     ammXrpSide: () => 0,
     XRPL: { req: (r) => pubHandler(r) },
-    // The REAL Gateway transport runs against this fake xrpl.js client — clamp,
-    // heavy bucket, timeout race and circuit all execute for real.
-    xrpl: {
-      Client: class {
-        constructor(url) { this.url = url; }
-        on() {}
-        async connect() {}
-        isConnected() { return true; }
-        disconnect() {}
-        async request(r) {
-          gwReqs.push(JSON.parse(JSON.stringify(r)));
-          const tx = (hash, ledger) => ({ tx_json: { TransactionType: 'AMMOffer', hash, ledger_index: ledger, date: (ledger - B) }, meta: { delivered_amount: { currency: 'TOK', issuer: 'rISS', value: '2' }, AffectedNodes: [] }, validated: true });
-          if (!r.marker) return { result: { transactions: [tx('SEAM', B - 50), tx('DEEP1', B - 5000)], marker: 'gm1' } };
-          if (r.marker === 'gm1') return { result: { transactions: [tx('DEEP0', 40000)] } };
-          return { result: { transactions: [] } };
-        }
-      },
+    // The REAL Gateway transport runs against this fake gateway HTTP lane —
+    // dialect translation, clamp, heavy bucket, timeout race and circuit all
+    // execute for real. The fake speaks the gateway's real dialect: it only
+    // accepts {method, params:[...]} posts and answers {id, result}.
+    AbortController,
+    fetch: async (url, opts) => {
+      assert.equal(url, 'https://xrpla.dexrpl.xyz:8443', 'gateway lane posts to the gateway HTTP endpoint');
+      const body = JSON.parse(opts.body);
+      assert.equal(typeof body.method, 'string', 'gateway dialect carries method, not command');
+      const r = Object.assign({ command: body.method }, body.params[0]);
+      gwReqs.push(JSON.parse(JSON.stringify(r)));
+      const tx = (hash, ledger) => ({ tx_json: { TransactionType: 'AMMOffer', hash, ledger_index: ledger, date: (ledger - B) }, meta: { delivered_amount: { currency: 'TOK', issuer: 'rISS', value: '2' }, AffectedNodes: [] }, validated: true });
+      let result;
+      if (!r.marker) result = { transactions: [tx('SEAM', B - 50), tx('DEEP1', B - 5000)], marker: 'gm1' };
+      else if (r.marker === 'gm1') result = { transactions: [tx('DEEP0', 40000)] };
+      else result = { transactions: [] };
+      return { ok: true, status: 200, json: async () => ({ id: body.id, result }) };
     },
   };
   ctx.window = ctx; ctx.globalThis = ctx;
