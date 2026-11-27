@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.150-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.151-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -5193,7 +5193,7 @@ const Data = {
   // the one timeframe that merges aggregator OHLC showed the real month.
   // This walks forward from the newest transaction until it meets history we already hold. Normally one
   // page; bounded, so a long absence catches up over a few runs instead of one enormous scan.
-  async catchUpFront(acct, have, ctx) {
+  async catchUpFront(acct, have, ctx, opts) {
     const known = new Set();
     for (let i = have.length - 1; i >= 0 && known.size < 2000; i--) if (have[i].hash) known.add(have[i].hash);
     const front = have.length ? have[have.length - 1].ts : 0;
@@ -5202,7 +5202,9 @@ const Data = {
     do {
       const q = { command: 'account_tx', account: acct, limit: 200, ledger_index_min: -1, ledger_index_max: -1, forward: false };
       if (marker) q.marker = marker;
-      let r; try { r = await XRPL.req(q); } catch (e) { DBG.warn('front catch-up: ' + ((e && e.message) || e)); break; }
+      // F4: a forced (chart-open) catch-up rides at foreground priority like the tape seed,
+      // instead of queueing behind the deep scan it is meant to precede.
+      let r; try { r = await XRPL.req(q, (opts && opts.foreground) ? { foreground: true } : undefined); } catch (e) { DBG.warn('front catch-up: ' + ((e && e.message) || e)); break; }
       const txs = (r && r.result && r.result.transactions) || [];
       if (!txs.length) break;
       for (const t of this.parseTxList(txs, ctx)) {
@@ -5226,17 +5228,27 @@ const Data = {
   // that cache is EMPTY. Hooking the catch-up into ammTrades alone therefore fixed nothing on the path
   // that actually draws the candles — the log showed the front still frozen with the catch-up never once
   // running. Both callers go through here now.
-  async freshenFront(acct, have, ctx) {
+  async freshenFront(acct, have, ctx, opts) {
     if (!acct || !have || !have.length) return have || [];
     const fk = '_front_' + acct;
-    if (this['_scan_' + acct]) return have;                       // a deep scan owns this key right now
-    if (this[fk] && now() - this[fk] < 60000) return have;        // already checked a moment ago
+    // F4 (phone-test 2026-11-26): the scan-owner return below silently swallowed the
+    // chart-open catch-up — _ammTradesRun claims _scan_ BEFORE calling freshenFront, so
+    // the front stayed frozen at the seed snapshot (2026-10-21) until a later, unforced
+    // caller happened to run ~2 minutes in. A FORCED call (chart open, right after the
+    // seed banks) bypasses both the scan-owner return and the 60s throttle, and runs its
+    // pages at foreground priority. Unforced callers keep the exact old behaviour.
+    const force = !!(opts && opts.force);
+    if (!force && this['_scan_' + acct]) return have;             // a deep scan owns this key right now
+    if (!force && this[fk] && now() - this[fk] < 60000) return have;        // already checked a moment ago
     this[fk] = now();
     try {
-      const fresh = await this.catchUpFront(acct, have, ctx);
+      const fresh = await this.catchUpFront(acct, have, ctx, opts);
       if (!fresh.length) return have;
       const seen = new Set(have.map(t => t.hash).filter(Boolean));
       const merged = have.concat(fresh.filter(t => t.hash && !seen.has(t.hash))).sort((a, b) => a.ts - b.ts);
+      // F1: the moment the front lands, offer the caught-up bank to the tape (guarded to
+      // the tape's own pool) so the under-chart history shows today's trades at once.
+      try { if (typeof Tape !== 'undefined' && Tape._started && Tape._acct === acct && typeof Tape.ingestBank === 'function') Tape.ingestBank(merged); } catch (e) {}
       this['_ammtr_' + acct] = { data: merged, ts: now() };
       try { const ls = lsGet('ammhist_' + acct, null) || {}; lsSet('ammhist_' + acct, Object.assign({}, ls, { data: merged, ts: now() })); } catch (e) {}
       // Candle sets built off the stale series have to be recomputed, but they are marked STALE, NOT
@@ -5297,12 +5309,21 @@ const Data = {
     // seed snapshot through this same door — Seed builds the record to the complete-write shape
     // and the shared proof predicate judges it like any scan-earned bank in the decisions below.
     // Only an EMPTY bank is seeded; anything already banked is never overwritten.
-    if (!ls || !ls.data || !ls.data.length) { try { const seededRec = await Seed.maybeSeedBank(acct, scanCode, lsk); if (seededRec) ls = seededRec; else { const cur = lsGet(lsk, null); if (cur && cur.data && cur.data.length) ls = cur; } } catch (e) { DBG.warn('seed bank failed: ' + ((e && e.message) || e)); } }   // a null seed result re-reads storage truth — a bank that appeared but was not seed-adopted is still never invisible to this run
+    let seededNow = false;
+    if (!ls || !ls.data || !ls.data.length) { try { const seededRec = await Seed.maybeSeedBank(acct, scanCode, lsk); if (seededRec) { ls = seededRec; seededNow = true; } else { const cur = lsGet(lsk, null); if (cur && cur.data && cur.data.length) ls = cur; } } catch (e) { DBG.warn('seed bank failed: ' + ((e && e.message) || e)); } }   // a null seed result re-reads storage truth — a bank that appeared but was not seed-adopted is still never invisible to this run
     // Advance the front BEFORE any of the cache decisions below, because every one of them can return
     // without ever looking at the newest transaction. Throttled, and skipped when there is nothing cached
     // yet (a first scan already starts from the newest).
     if (ls && ls.data && ls.data.length) {
-      const merged = await this.freshenFront(acct, ls.data, { acct, code: scanCode, iss: scanIss });
+      // F4: FORCED only where the front is the whole problem — a bank that JUST seeded
+      // (its snapshot is weeks stale by construction) or a COMPLETE bank being served
+      // from cache. The scan claim set above would otherwise make freshenFront return
+      // without ever looking at the newest end. A RESUMABLE bank (interrupted/page-cap/
+      // unverified) is deliberately NOT forced: its scan resumes from its own cursor,
+      // and a front walk in front of it would burn pages the resume needs (round-5
+      // navigation-pause contract).
+      const forceFront = seededNow || ls.state === 'complete';
+      const merged = await this.freshenFront(acct, ls.data, { acct, code: scanCode, iss: scanIss }, forceFront ? { force: true, foreground: true } : undefined);
       if (merged !== ls.data) ls = Object.assign({}, ls, { data: merged, ts: now() });
     }
     const lsFresh = !!(ls && ls.ts && (now() - ls.ts < 6 * 3600000) && ls.data && ls.data.length);
@@ -7738,7 +7759,7 @@ const Tape = {
   rows: [], _seen: null, _accts: [], _acct: null, _key: null, _code: null, _seq: 0,
   _live: false, _started: false, _run: 0, _client: null, _handler: null, _ledgerH: null,
   _tick: null, _poll: null, _lastLedger: 0, _paintT: null, _alerted: null,
-  _seeding: null, _subscribing: null, _seedNeeded: false, _lastSeedAt: 0,
+  _seeding: null, _subscribing: null, _seedNeeded: false, _lastSeedAt: 0, _renderLog: '',
 
   _e(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
   _tokKey() { try { return TK().issuer + '|' + curCode(TK().currency); } catch { return null; } },
@@ -7749,7 +7770,17 @@ const Tape = {
   // ── lifecycle ───────────────────────────────────────────────────────────────────────────────────
   async start() {
     const key = this._tokKey(); if (!key) return;
-    if (this._started && this._key === key) { this._paint(); return; }
+    // F3 (phone-test 2026-11-26): start/deferral/seed/render are logged — the phone log had
+    // NOT ONE tape line in the wallet session, so a silently-deferred seed was invisible.
+    try { DBG.info('tape: start key=' + key + ' open=' + this.isOpen() + ' min=' + this.minXrp() + ' XRP'); } catch (e) {}
+    if (this._started && this._key === key) {
+      // F2: re-entry used to repaint only — if the first seed was deferred by backpressure
+      // (or rows were discarded), the panel sat on "Watching for the next trade…" forever.
+      // Re-offer the bank and re-seed when there is nothing (or a seed is still owed).
+      this.ingestBank(this._bankTrades());
+      if (!this.rows.length || this._seedNeeded) this._seed();
+      this._paint(); return;
+    }
     this.stop();
     const run = ++this._run;
     this._key = key; this._code = curCode(TK().currency); this._started = true;
@@ -7761,10 +7792,27 @@ const Tape = {
     // lets the parser read the XRP leg (and therefore the SIDE) from ground truth instead of guessing.
     try { const p = await Data.getPool(); if (p && p.account && p.account !== TK().issuer) { this._accts.push(p.account); this._acct = p.account; } } catch (e) {}
     if (this._run !== run || !this._started) return;
+    // F1: backfill from the trade bank BEFORE the live seed — the tape then opens showing
+    // today's history even when the seed below is deferred by backpressure.
+    this.ingestBank(this._bankTrades());
     await this._seed();
     if (this._run !== run || !this._started) return;
     this._subscribe();
     this._tick = setInterval(() => this._onTick(), this.TICK_MS);
+  },
+  // The persisted trade bank for the current pool account (ammhist_<pool>), or null.
+  _bankTrades() {
+    try { const b = this._acct ? lsGet('ammhist_' + this._acct, null) : null; return (b && Array.isArray(b.data) && b.data.length) ? b.data : null; } catch (e) { return null; }
+  },
+  // F1: offer bank trades (newest 60) through the same _push the live path uses — hash
+  // dedupe already exists there, so bank/live overlap can never double a row.
+  ingestBank(trades) {
+    if (!this._started || !Array.isArray(trades) || !trades.length) return 0;
+    let n = 0;
+    const newest = trades.slice(-this.MAX);
+    for (const t of newest) if (this._push(t, true)) n++;
+    if (n) { try { DBG.info('tape: bank backfill +' + n + ' trade(s) · newest ' + new Date(newest[newest.length - 1].ts).toISOString().slice(0, 16)); } catch (e) {} this._paint(); }
+    return n;
   },
   stop() {
     this._started = false; this._live = false;
@@ -7782,7 +7830,7 @@ const Tape = {
 
   async _seed() {
     if (!this._started) return;
-    if (XRPL.shouldDeferBackground()) { this._seedNeeded = true; return; }
+    if (XRPL.shouldDeferBackground()) { this._seedNeeded = true; try { DBG.info('tape: seed deferred (backpressure)'); } catch (e) {} return; }
     const run = this._run, key = this._key, code = this._code, poolAccount = this._acct;
     if (this._seeding === run || (this._lastSeedAt && now() - this._lastSeedAt < this.POLL_MS)) return;
     const acct = this._acct || this._accts[0]; if (!acct) return;
@@ -7793,10 +7841,15 @@ const Tape = {
     // ordering, not pacing). Without it the seed waited behind the chart's whole deep-history scan.
     const r = await XRPL.req({ command: 'account_tx', account: acct, limit: this.SEED, ledger_index_min: -1, ledger_index_max: -1 }, { foreground: true, timeoutMs: 20000 });
       if (!this._started || this._run !== run || this._key !== key) return;
-      const list = Data.parseTxList((r && r.result && r.result.transactions) || [], { acct: poolAccount, code });
+      const rawTxs = (r && r.result && r.result.transactions) || [];
+      const list = Data.parseTxList(rawTxs, { acct: poolAccount, code });
       list.forEach(t => this._push(t, true));
       this._seedNeeded = false;
-      DBG.info('tape: seeded ' + this.rows.length + ' recent trade(s) for ' + TKSYM());
+      // F3: raw→parsed counts and the seeded window — a seed that parsed 0 of 40 must be
+      // visible in the log, not indistinguishable from a seed that never ran.
+      let span = '';
+      if (list.length) { const tss = list.map(t => t.ts).filter(Boolean); if (tss.length) span = ' · window ' + new Date(Math.min(...tss)).toISOString().slice(0, 16) + '→' + new Date(Math.max(...tss)).toISOString().slice(0, 16); }
+      DBG.info('tape: seeded ' + this.rows.length + ' recent trade(s) for ' + TKSYM() + ' · raw=' + rawTxs.length + ' parsed=' + list.length + span);
     } catch (e) { if (this._run === run) this._seedNeeded = true; DBG.warn('tape: seed failed — ' + ((e && e.message) || e)); }
     finally { if (this._seeding === run) this._seeding = null; }
     if (this._started && this._run === run) this._paint();
@@ -7912,8 +7965,16 @@ const Tape = {
     this._paintT = setTimeout(() => { this._paintT = null; try { this.render(); } catch (e) {} }, 90);
   },
   _age(ts) { const s = (now() - ts) / 1000; if (s < 60) return Math.max(0, Math.floor(s)) + 's'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; return Math.floor(s / 86400) + 'd'; },
+  // F3: log the render outcome ONLY when it changes — painted count, or the empty reason
+  // (no-rows | filtered-by-size | host-missing) — so a blank tape explains itself in the
+  // log without a line every 5s tick.
+  _logRender(state) {
+    if (state === this._renderLog) return;
+    this._renderLog = state;
+    try { DBG.info('tape: render ' + state); } catch (e) {}
+  },
   render() {
-    const wrap = $('tapePanel'); if (!wrap) return;
+    const wrap = $('tapePanel'); if (!wrap) { this._logRender('empty (host-missing)'); return; }
     const open = this.isOpen();
     wrap.classList.toggle('collapsed', !open);
     const dot = $('tapeLive'); if (dot) { dot.classList.toggle('on', this._live); dot.title = this._live ? t('Live') : t('Reconnecting…'); }
@@ -7924,13 +7985,15 @@ const Tape = {
     const tg = $('tapeToggle'); if (tg) tg.textContent = open ? '▾' : '▸';
     // Deliberately NOT returning early when folded any more — the fold is a two-row peek now, so the
     // rows and the count still have to be filled in or the panel folds to an empty strip.
-    const host = $('tapeRows'); if (!host) return;
+    const host = $('tapeRows'); if (!host) { this._logRender('empty (host-missing)'); return; }
     const list = this.rows.filter(r => (r.amountXRP || 0) >= min);
     const cnt = $('tapeCount'); if (cnt) cnt.textContent = list.length ? String(list.length) : '';
     if (!list.length) {
+      this._logRender(this.rows.length ? 'empty (filtered-by-size)' : 'empty (no-rows)');
       host.innerHTML = '<div class="tape-empty">' + this._e(this.rows.length ? t('No trades this size yet — tap the size chip to widen it.') : t('Watching for the next trade…')) + '</div>';
       return;
     }
+    this._logRender('painted ' + list.length + ' row(s)');
     let max = 0; for (const r of list) max = Math.max(max, r.amountXRP || 0);
     const keep = host.scrollTop;
     host.innerHTML = list.map(r => this._row(r, max, thr)).join('');
@@ -13792,40 +13855,75 @@ const NFT = {
   // Returns the array, or NULL when every source failed — which is NOT the same as an empty vault.
   // Conflating the two is how one outage used to overwrite the saved list with [] and leave a real
   // vault reading as empty on every later open.
-  async _fetchNfts(addr) {
-    let viaCluster = [], answered = false;
+  // F6 (phone-test 2026-11-26): HEDGED fetch. The old flow ran the cluster POST to
+  // completion first (no timeout — a tooBusy answer burned ≥6.5s and was logged as
+  // "returned 0") and only THEN started the websocket fallback, which queued behind
+  // governor backpressure for ~57s. Now the websocket starts if the cluster hasn't
+  // answered within ~3s, or immediately on a cluster error; the first NON-EMPTY
+  // answer wins. An error is a failure, never a 0: the answered-vs-failed distinction
+  // is preserved (null = every source failed, [] = a source answered "none").
+  async _fetchNftsCluster(addr) {
+    const t0 = Date.now(); let arr = [], answered = false, error = false;
     try {
       let marker, g = 0;
       do {
         // NOTE: no Content-Type header — that would trigger a CORS preflight xrplcluster rejects.
-        const r = await fetch('https://xrplcluster.com/', { method: 'POST', body: JSON.stringify({ method: 'account_nfts', params: [{ account: addr, ledger_index: 'validated', limit: 400, marker }] }) });
+        const fetchOpts = { method: 'POST', body: JSON.stringify({ method: 'account_nfts', params: [{ account: addr, ledger_index: 'validated', limit: 400, marker }] }) };
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) fetchOpts.signal = AbortSignal.timeout(9000);
+        const r = await fetch('https://xrplcluster.com/', fetchOpts);
         const d = await r.json();
         if (d && d.result && d.result.error) {
           // actNotFound means the account holds nothing — an answer. Anything else is a failure.
           if (/actNotFound|Account not found/i.test(d.result.error)) answered = true;
-          else DBG.warn('NFT: xrplcluster error → ' + d.result.error);
+          else { error = true; DBG.warn('NFT: xrplcluster error → ' + d.result.error); }
           break;
         }
-        const arr = d && d.result && d.result.account_nfts; if (!arr) break;
-        viaCluster.push(...arr); marker = d.result.marker; answered = true;
+        const page = d && d.result && d.result.account_nfts; if (!page) { error = !answered; break; }
+        arr.push(...page); marker = d.result.marker; answered = true;
       } while (marker && ++g < 80);
-      DBG.info('NFT: xrplcluster returned ' + viaCluster.length + ' for ' + short(addr));
-    } catch (e) { DBG.error('NFT: xrplcluster fetch threw (CORS/network?): ' + e.message); }
-    if (viaCluster.length) return viaCluster;
-    DBG.warn('NFT: xrplcluster gave 0 — falling back to app websocket');
-    let viaWs = [];
+      DBG.info('NFT: xrplcluster ' + (error ? 'failed' : 'returned ' + arr.length) + ' for ' + short(addr) + ' · ' + (Date.now() - t0) + 'ms');
+    } catch (e) { error = true; DBG.error('NFT: xrplcluster fetch threw (CORS/network?): ' + e.message); }
+    return { arr, answered, error, ms: Date.now() - t0 };
+  },
+  async _fetchNftsWs(addr) {
+    const t0 = Date.now(); let arr = [], answered = false;
     try {
       let marker, g = 0;
       do {
         const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker });
-        const arr = (r.result && r.result.account_nfts) || []; viaWs.push(...arr); marker = r.result && r.result.marker; answered = true;
+        const page = (r.result && r.result.account_nfts) || []; arr.push(...page); marker = r.result && r.result.marker; answered = true;
       } while (marker && ++g < 80);
-      DBG.info('NFT: websocket returned ' + viaWs.length);
+      DBG.info('NFT: websocket returned ' + arr.length + ' · ' + (Date.now() - t0) + 'ms');
     } catch (e) {
       if (/actNotFound|Account not found/i.test((e && e.message) || '')) answered = true;   // no account, so no NFTs
       DBG.error('NFT: websocket account_nfts failed: ' + e.message);
     }
-    return answered ? viaWs : null;
+    return { arr, answered, error: !answered, ms: Date.now() - t0 };
+  },
+  async _fetchNfts(addr) {
+    const t0 = Date.now();
+    let wsP = null;
+    const startWs = () => { if (!wsP) { DBG.info('NFT: websocket fallback started · ' + (Date.now() - t0) + 'ms'); wsP = this._fetchNftsWs(addr); } return wsP; };
+    const clusterP = this._fetchNftsCluster(addr);
+    let hedgeT = null;
+    const hedged = new Promise(res => { hedgeT = setTimeout(() => res('hedge'), 3000); });
+    const first = await Promise.race([clusterP.then(v => ({ src: 'cluster', v })), hedged.then(() => ({ src: 'hedge' }))]);
+    if (hedgeT) clearTimeout(hedgeT);
+    let cl = null;
+    if (first.src === 'cluster') {
+      cl = first.v;
+      if (cl.arr.length) { DBG.info('NFT: source won: xrplcluster · ' + cl.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return cl.arr; }
+      if (cl.answered && !cl.error) return cl.arr;   // a genuine empty vault — no fallback needed
+      startWs();                                       // cluster error / no answer → fallback NOW, not after it gives up
+    } else {
+      startWs();                                       // cluster silent for 3s → hedge with the websocket
+    }
+    const ws = await startWs();
+    if (ws.arr.length) { DBG.info('NFT: source won: websocket · ' + ws.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return ws.arr; }
+    if (!cl) cl = await clusterP;                      // hedged: the cluster may still land after the ws
+    if (cl.arr.length) { DBG.info('NFT: source won: xrplcluster · ' + cl.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return cl.arr; }
+    const answered = cl.answered || ws.answered;
+    return answered ? ws.arr : null;
   },
   // _scanning is set here and cleared in a finally. It used to be cleared only on the success paths,
   // so a throw in _applyMeta / _saveList / renderGrid left it true — and render() gates on
@@ -13845,7 +13943,13 @@ const NFT = {
       this._items = this._applyMeta(warm); this._scanned = addr; this._refreshing = true;
       DBG.info('NFT: painted ' + warm.length + ' from the saved list while the ledger refreshes');
       this.renderGrid();
-    } else if (body) body.innerHTML = '<div class="spinner"></div><p class="note" style="text-align:center" id="nftScanMsg">Scanning the ledger…</p>';
+    } else {
+      // F7 (phone-test 2026-11-26): name the cold scan in the log — a first open on a new
+      // origin has no saved list, so the spinner-until-fetch path is expected there and
+      // must be distinguishable from a regression in future logs.
+      DBG.info('NFT: no saved list for this wallet — cold scan');
+      if (body) body.innerHTML = '<div class="spinner"></div><p class="note" style="text-align:center" id="nftScanMsg">Scanning the ledger…</p>';
+    }
     const raw = await this._fetchNfts(addr);
     if (raw === null) {
       // Every source failed. Leave the SAVED list alone — writing [] over it is what made the vault
@@ -15014,7 +15118,12 @@ const Tx = {
     this._cache.set(key, entry);
     if (this._cache.size > 24) { const first = this._cache.keys().next().value; if (first !== key) this._cache.delete(first); }
   },
-  _current(gen, key) { return gen === this._gen && key === this._selKey && (typeof App === 'undefined' || App.tab === 'tx'); },
+  // F5 (phone-test 2026-11-26): paint on KEY match, not generation. render() bumps _gen on
+  // every call, so overlapping renders of the SAME sub-tab used to invalidate each other and
+  // a slow load landed as "late result cached, not painted" even though the selection had
+  // never moved. The entry painted is that key's own cache entry, so keying on the selection
+  // key alone cannot paint sub A's rows into sub B's view — the cross-sub guard is the key.
+  _current(gen, key) { return key === this._selKey && (typeof App === 'undefined' || App.tab === 'tx'); },
   _failClass(e) { const m = (e && e.message) || ''; return /timeout|timed out/i.test(m) ? 'timeout' : (/rate|too much load|overload|slow down/i.test(m) ? 'overload' : 'error'); },
   _paintCached(sub, entry, el) {
     const note = entry.staleError ? '<p class="note">⚠ Couldn\'t refresh — showing saved results.</p>' : '';
@@ -15073,14 +15182,14 @@ const Tx = {
       const ent = { data: out.data, rows: out.rows, ts: Date.now(), staleError: false };
       this._cacheSet(key, ent);
       DBG.info('Tx ' + sub + ': ' + (out.shared ? 'shared-flight' : (entry ? 'network refresh' : 'network')) + ' · ' + out.rows + ' rows · ' + (Date.now() - t0) + 'ms');
-      if (this._current(gen, key)) this._paintCached(sub, ent, el);
+      if (this._current(gen, key)) { this._paintCached(sub, ent, el); DBG.info('Tx ' + sub + ': painted ' + ent.rows + ' rows'); }
       else DBG.info('Tx ' + sub + ': late result cached, not painted (selection moved)');
     } catch (e) {
       const cls = this._failClass(e);
       if (entry) {
         entry.staleError = true;
         DBG.warn('Tx ' + sub + ': refresh failed (' + cls + ') — kept ' + entry.rows + ' saved rows');
-        if (this._current(gen, key)) this._paintCached(sub, entry, el);
+        if (this._current(gen, key)) { this._paintCached(sub, entry, el); DBG.info('Tx ' + sub + ': painted ' + entry.rows + ' rows (saved, refresh failed)'); }
       } else {
         DBG.warn('Tx ' + sub + ': load failed (' + cls + '): ' + (e && e.message));
         if (this._current(gen, key)) el.innerHTML = '<p class="note">Could not load: ' + e.message + '</p>';
@@ -15103,7 +15212,8 @@ const Tx = {
     const ent = { data: { html }, rows: (typeof LimitUI !== 'undefined' && LimitUI._openTotal) || 0, ts: Date.now(), staleError: false };
     this._cacheSet(key, ent);
     DBG.info('Tx limit: network · ' + ent.rows + ' orders · ' + (Date.now() - t0) + 'ms');
-    if (!this._current(gen, key)) DBG.info('Tx limit: refreshed in background (selection moved)');
+    if (this._current(gen, key)) DBG.info('Tx limit: painted ' + ent.rows + ' rows');
+    else DBG.info('Tx limit: refreshed in background (selection moved)');
   }
 };
 

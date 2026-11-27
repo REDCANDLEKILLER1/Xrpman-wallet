@@ -79,6 +79,22 @@ test('late result: a slow All Trades load cannot paint over Traders — it lands
   assert.ok(el.innerHTML.includes('txrow'), 'the late result was cached — All now paints without drama');
 });
 
+test('F5: overlapping renders of the SAME sub-tab — the slower first load still paints on key match', async () => {
+  let releaseFirst;
+  const gateFirst = new Promise(r => { releaseFirst = r; });
+  let call = 0;
+  const { c, el, dbg } = txCtx({ issuerImpl: async () => { call++; if (call === 1) await gateFirst; return { trades: TRADES, shared: false }; } });
+  c.Tx.sub = 'all'; const p1 = c.Tx.render();              // first render hangs on the gate
+  const p2 = c.Tx.render();                                // same sub-tab re-render (bumps _gen under the old guard)
+  await p2;
+  assert.ok(el.innerHTML.includes('txrow'), 'second render painted');
+  el.innerHTML = 'CLEARED';
+  releaseFirst(); await p1; await flush();
+  assert.ok(el.innerHTML.includes('txrow'), 'the late first load PAINTED — selection key never moved (F5)');
+  assert.ok(dbg.some(m => /Tx all: painted 2 rows/.test(m)), 'paint is logged');
+  assert.ok(!dbg.some(m => /Tx all: late result cached, not painted/.test(m)), 'no false "selection moved" for a same-sub overlap');
+});
+
 test('refresh failure keeps the saved rows (with a notice); first-load failure shows an error, never an eternal spinner', async () => {
   const { c, el, state } = txCtx();
   c.Tx.sub = 'all'; await c.Tx.render();

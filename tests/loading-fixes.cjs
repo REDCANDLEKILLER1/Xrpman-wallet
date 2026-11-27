@@ -150,6 +150,77 @@ test('tape seed requests foreground priority', async () => {
   assert.equal(seed.opts && seed.opts.foreground, true, 'seed is foreground so it jumps the history queue');
 });
 
+// ── Tape F1/F2 (phone-test 2026-11-26): bank backfill + re-seed on re-entry ──
+test('tape opens with bank history (F1) and re-seeds on re-entry when rows are empty (F2)', async () => {
+  const c = baseCtx();
+  c.TK = () => ({ issuer: 'rISS', currency: 'X' });
+  c.TKSYM = () => '$X';
+  const bankTrade = { hash: 'BANK1', ts: 1791239000000 - 3600000, amountXRP: 5, amountTok: 100, priceXRP: 0.05, side: 'buy', maker: 'rBUYER' };
+  c.store['ammhist_rPOOL'] = { data: [bankTrade], ts: 1791239000000 };
+  let seedTrades = [];
+  c.Data = {
+    getPool: async () => ({ account: 'rPOOL' }),
+    parseTxList: () => seedTrades,
+  };
+  c.XRPL = {
+    shouldDeferBackground: () => false,
+    req: async () => ({ result: { transactions: [{}] } }),
+    get: async () => ({ on() {}, off() {}, isConnected: () => true, request: async () => ({}) }),
+  };
+  c.Tier = { ofTrade: () => 0, label: () => '', icon: () => '' };
+  const start = source.indexOf('const Tape = {');
+  const end = source.indexOf('\n};', start) + 3;
+  vm.runInContext(source.slice(start, end) + '\nglobalThis.Tape = Tape;', c);
+  await c.Tape.start();
+  assert.equal(c.Tape.rows.length, 1, 'F1: bank trade backfilled on open even though the live seed parsed nothing');
+  assert.equal(c.Tape.rows[0].hash, 'BANK1');
+  // Simulate the phone defect: rows gone, a seed still owed, user re-enters the trades tab.
+  c.Tape.rows = []; c.Tape._seen = new Set(); c.Tape._seedNeeded = true;
+  seedTrades = [{ hash: 'SEED1', ts: 1791239000000 - 60000, amountXRP: 2, amountTok: 40, priceXRP: 0.05, side: 'sell', maker: 'rSELLER' }];
+  c.advance(13000);   // past the seed throttle (POLL_MS)
+  await c.Tape.start();   // same-key early return — F2 must re-seed here
+  await flush(); await flush();
+  assert.ok(c.Tape.rows.some(r => r.hash === 'SEED1'), 'F2: re-entry re-seeded the tape');
+  assert.equal(c.Tape._seedNeeded, false);
+});
+
+// ── NFT F6 (phone-test 2026-11-26): hedged fetch — cluster error starts the websocket at once ──
+test('NFT fetch: cluster error (tooBusy) falls back to websocket immediately, error is not a 0', async () => {
+  const c = vm.createContext({
+    Map, Set, Promise, Date, Math, Number, JSON, Error, Object, AbortSignal,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    short: a => String(a).slice(0, 8) + '…',
+    DBG: { info() {}, warn() {}, error() {} },
+    fetch: async () => ({ json: async () => ({ result: { error: 'tooBusy' } }) }),
+    XRPL: { req: async () => ({ result: { account_nfts: [{ NFTokenID: 'NFT1' }] } }) },
+  });
+  const start = source.indexOf('const NFT = {');
+  const end = source.indexOf('\n};', start) + 3;
+  assert.ok(start > 0 && end > start, 'NFT slice found');
+  vm.runInContext(source.slice(start, end) + '\nglobalThis.NFT = NFT;', c);
+  const t0 = Date.now();
+  const out = await c.NFT._fetchNfts('rSOMEWALLET');
+  assert.equal(out.length, 1, 'websocket answer returned');
+  assert.equal(out[0].NFTokenID, 'NFT1');
+  assert.ok(Date.now() - t0 < 3000, 'fallback was immediate on cluster error, not hedged at 3s or serial');
+});
+
+test('NFT fetch: every source failing returns null (never a fake empty vault)', async () => {
+  const c = vm.createContext({
+    Map, Set, Promise, Date, Math, Number, JSON, Error, Object, AbortSignal,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    short: a => String(a).slice(0, 8) + '…',
+    DBG: { info() {}, warn() {}, error() {} },
+    fetch: async () => { throw new Error('network down'); },
+    XRPL: { req: async () => { throw new Error('governed timeout'); } },
+  });
+  const start = source.indexOf('const NFT = {');
+  const end = source.indexOf('\n};', start) + 3;
+  vm.runInContext(source.slice(start, end) + '\nglobalThis.NFT = NFT;', c);
+  const out = await c.NFT._fetchNfts('rSOMEWALLET');
+  assert.equal(out, null, 'all-failed is null — the saved list must survive');
+});
+
 // ── Wallet.render: background scans deferred ─────────────────────────────────────
 test('wallet render defers background scans off the sync path', () => {
   assert.ok(!source.includes("try { Inbox.refreshCard(); Inbox.scanQuiet(); } catch {}"),
