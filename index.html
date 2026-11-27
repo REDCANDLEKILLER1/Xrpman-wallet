@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.151-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.152-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -6697,6 +6697,26 @@ const Chart = {
         // No cache yet → kick off the PROGRESSIVE deep scan (it redraws the chart as history loads).
         toast('Loading full history from the ledger…', 'work', 2500);
         Data.ammTrades();
+      }
+      // SEEDED DEEP HISTORY (candles tier — XMEME/RLUSD; 2026-11-27 phone re-test): a candles-tier
+      // pool's seed never enters the bank, and the adapter's two seed call sites only serve seed
+      // candles when the banked series is EMPTY or spans <3 buckets — so once a live scan banks
+      // even a partial series (XMEME: 1,174 trades by the first deep render), the seed's verified
+      // history (XMEME: hourly candles back to 2024-03) could never surface, and the deep tabs
+      // showed only the aggregator's ~6-month window (6h: 122 bars, 24h: 184, 7d: 28). Prepend
+      // seed bars STRICTLY OLDER than the current first bar — the same rule as the ledger prepend
+      // above: no overlap, and no in-window value (provider or ledger) is ever overwritten. Runs
+      // with or without a bank, and in ledgerOnly preloads too (the seed is a local static file —
+      // no aggregator rate limit to respect). With no other series at all, the seed stands alone
+      // (src 'computed'), exactly as the adapter's no-bank case already served it.
+      if (wantDeep && acct && typeof Seed !== 'undefined' && Seed && typeof Seed.candles === 'function') {
+        try {
+          const sc = await Seed.candles(acct, tf).catch(() => null);
+          if (sc && sc.length >= 2) {
+            if (!data || !data.length) { data = sc; src = 'computed'; if (!ledgerData) ledgerData = sc; }
+            else { const older = sc.filter(c => c && c.time < data[0].time); if (older.length) { const before = data.length; const merged = this._mergeCandles(older, data); if (merged.length > before) { data = merged; src = 'merged'; DBG.info('Chart: prepended ' + older.length + ' older seeded candles before the provider window (' + before + ' → ' + merged.length + ')'); } } }
+          }
+        } catch (e) {}
       }
     }
     // STALE-TAIL BRIDGE (deep tabs): GeckoTerminal deep history can lag several days at the recent edge. Adopted

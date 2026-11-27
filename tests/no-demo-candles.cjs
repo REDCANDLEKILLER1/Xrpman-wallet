@@ -177,6 +177,48 @@ test('deep merge: a rich provider series keeps its window, and older ledger bars
   assert.ok(providerFirst && Math.abs(providerFirst.close - provider[0].close) < 1e-9, 'provider values inside their own window are untouched');
 });
 
+test('seeded deep history: candles-tier seed bars older than the provider window are prepended even with NO bank (2026-11-27 phone re-test)', async () => {
+  const c = context();
+  const nowSec = 1791133800, DAY = 86400;
+  const base = Math.floor(nowSec / DAY) * DAY;
+  c.Chart.tf = '24h';
+  // Provider: 50 consecutive daily bars, base-49d .. base (a rich, non-thin series).
+  const provider = Array.from({ length: 50 }, (_, i) => ({ time: base - (49 - i) * DAY, open: 2, high: 2.2, low: 1.8, close: 2 + i * 0.001, volume: 5 }));
+  c.Data.ohlc = async () => provider.map(r => ({ ...r }));
+  c.Data.pool = { _tkey: 'issuer-A|TOK', account: 'rPOOLACC' };
+  c.Data._poolByToken = { 'issuer-A|TOK': { pool: { account: 'rPOOLACC' } } };
+  c.Data.ammTrades = async () => [];   // the scan kick fires but banks nothing yet — the seed must still surface
+  // Seed candles: 30 consecutive daily bars, base-79d .. base-50d — ALL older than the provider window.
+  const seedBars = Array.from({ length: 30 }, (_, i) => ({ time: base - (79 - i) * DAY, open: 1, high: 1.1, low: 0.9, close: 1 + i * 0.001, volume: 7 }));
+  let seedCalls = 0;
+  c.Seed = { candles: async (acct, tf) => { seedCalls++; assert.equal(acct, 'rPOOLACC'); assert.equal(tf, '24h'); return seedBars.map(r => ({ ...r })); } };
+  const built = await c.Chart._computeCandles('24h');
+  assert.ok(seedCalls >= 1, 'the seed was consulted on a deep tab');
+  assert.ok(built && built.data && built.data.length, 'a series was built');
+  assert.equal(built.src, 'merged', 'the older seeded history merged into the provider series');
+  assert.equal(built.coverage.real, 80, 'all 50 provider bars + all 30 older seed bars are real (pre-fill) rows');
+  assert.equal(built.data[0].time, seedBars[0].time, 'the chart STARTS at the seeded history');
+  const providerFirst = built.data.find(b => b.time === provider[0].time);
+  assert.ok(providerFirst && Math.abs(providerFirst.close - provider[0].close) < 1e-9, 'provider values inside their own window are untouched');
+});
+
+test('seeded deep history: with no provider and no bank, the seed stands alone instead of a stub (2026-11-27)', async () => {
+  const c = context();
+  const nowSec = 1791133800, DAY = 86400;
+  const base = Math.floor(nowSec / DAY) * DAY;
+  c.Chart.tf = '7d';
+  c.Data.ohlc = async () => null;
+  c.Data.pool = { _tkey: 'issuer-A|TOK', account: 'rPOOLACC' };
+  c.Data._poolByToken = { 'issuer-A|TOK': { pool: { account: 'rPOOLACC' } } };
+  c.Data.ammTrades = async () => [];
+  const WK = 604800;
+  const seedBars = Array.from({ length: 30 }, (_, i) => ({ time: base - (29 - i) * WK, open: 1, high: 1.1, low: 0.9, close: 1, volume: 7 }));
+  c.Seed = { candles: async () => seedBars.map(r => ({ ...r })) };
+  const built = await c.Chart._computeCandles('7d');
+  assert.ok(built && built.data && built.data.length >= 30, 'the seeded series was served');
+  assert.equal(built.data[0].time, seedBars[0].time, 'the chart starts at the seeded history');
+});
+
 test('history drive: an incomplete bank arms scheduler mode; ticks yield to node deferral, then dispatch (round 4)', async () => {
   const c = context();
   c.Chart.tf = '24h';
