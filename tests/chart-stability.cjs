@@ -125,3 +125,35 @@ test('6h rejects wrong 5m or 4h native spacing even in short provider responses'
 test('6h rejects old malformed memory and persisted caches',async()=>{
  const {c,d}=ohlcContext(),bad=hourly(3);d.ohlcCache['6h']={slug:'issuer-A_TOK',data:bad,ts:c.now()};c.storage['ohlc_6h_issuer-A_TOK']={data:bad,ts:c.now()};assert.equal(await d.ohlc('6h'),null);
 });
+
+test('fresher short series beats a larger stale cache (2026-12-24 realtime regression)',async()=>{
+ const c=context();const nowSec=Math.floor(c.now()/1000);
+ const stale=Array.from({length:100},(_,i)=>({time:1791000000+i*60,open:1,high:1,low:1,close:1,volume:0}));
+ const fresh=Array.from({length:25},(_,i)=>({time:nowSec-(24-i)*60,open:2,high:2,low:2,close:2,volume:1}));
+ c.Chart._cc={'1m|issuer-A|TOK':{data:stale,src:'computed',ts:0}};
+ c.Data.ohlc=async()=>fresh.map(x=>({...x}));
+ const b=await c.Chart._computeCandles('1m',{token:c.token});
+ assert.equal(b.data[b.data.length-1].time,fresh[fresh.length-1].time);
+ assert.equal(b.data[b.data.length-1].close,2);
+ assert.ok(b.data.length>100); // cached depth merged in front, fresh tail kept
+});
+test('intraday adapter never builds a sparse series from stale-only bank trades',async()=>{
+ const c=context();
+ c.Data._ammtr_pool={data:[{ts:1791000000000-10*86400000,priceXRP:1,amountXRP:1},{ts:1791000060000-10*86400000,priceXRP:2,amountXRP:1}]};
+ const out=await c.Adapters.loadChartCandlesFromTxHistory('1m',{account:'pool',token:c.token,cachedOnly:true});
+ assert.equal(out.length,0);
+});
+test('live tick appends across a stale gap, scrolls to realtime, and is not outlier-rejected',async()=>{
+ const c=context();let updated=null,scrolled=false;
+ c.XRPL.shouldDeferBackground=()=>false;c.XRPL._readDeadline=p=>p;
+ c.Data.pool=null;c.Data.spotXRP=async()=>({price:1.3,src:'AMM'});c.Data.getPool=async()=>{};
+ c.Tape={_started:true,_key:'issuer-A|TOK',rows:[{priceXRP:1.3,amountXRP:10,ts:c.now()}]};
+ c.Chart.tf='1m';c.Chart._candleSource='live';c.Chart._renderGen=1;
+ c.Chart._rows=Array.from({length:12},(_,i)=>({time:1791000000+i*60,open:1,high:1,low:1,close:1,volume:0}));
+ c.Chart.series={update:d=>updated=d,priceToCoordinate:()=>150};
+ c.Chart.inst={timeScale:()=>({scrollToRealTime:()=>scrolled=true}),priceScale:()=>({applyOptions(){}})};
+ await c.Chart._liveTick();
+ assert.ok(updated);assert.equal(updated.close,1.3);
+ assert.equal(updated.time,Math.floor(Math.floor(c.now()/1000)/60)*60);
+ assert.equal(scrolled,true);
+});

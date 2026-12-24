@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.152-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.153-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3260,7 +3260,7 @@ function xrplMemos(summary, type) {
 }
 // DEX_VOLUME_HOOK_V1 — immutable on-ledger app attribution + best-effort validated-hash reporting.
 const DEX_VOLUME_APP = 'xrpman';
-const DEX_VOLUME_ENDPOINT = 'https://volume-for-dex.vercel.app/api/record';
+const DEX_VOLUME_ENDPOINT = 'https://volume-for-dex-redcandlekiller.vercel.app/api/record';
 function _dexVolXrp(v) { return typeof v === 'string' && /^\d+$/.test(v); }
 function _dexVolIssued(v) { return !!(v && typeof v === 'object' && typeof v.currency === 'string' && typeof v.issuer === 'string'); }
 function _dexVolIsTrade(tx) {
@@ -6561,8 +6561,10 @@ const Chart = {
       // reject a transient bad spot read (stale/wrong pool variant) so it can't poison the forming candle
       // into a phantom spike — an established token won't legitimately move >15% between 2-second polls;
       // anything bigger is picked up cleanly by the slower authoritative re-fetch instead.
-      { const cl = rows.slice(-12).map(r => (r.close != null ? r.close : r.value)).filter(v => v > 0).sort((x, y) => x - y);
-        const med = cl.length ? cl[cl.length >> 1] : p;
+      { // Median from RECENT buckets only: against a stale tail (series ending weeks ago) today's
+        // real price reads as a >15% "outlier" and the live tick is rejected (2026-12-24 log).
+        const cl = rows.filter(r => r.time >= bt - 12 * sec).slice(-12).map(r => (r.close != null ? r.close : r.value)).filter(v => v > 0).sort((x, y) => x - y);
+        const med = cl.length ? cl[cl.length >> 1] : null;
         if (med > 0 && (p > med * 1.15 || p < med * 0.85)) { DBG.warn('Chart: ignored outlier live tick ' + p + ' (~' + med + ')'); return; } }
       // ── The forming bar is built from TRADES. The quote only moves the price line. ────────────────
       // A candle means trades happened in that interval; a moving quote does not. Driving the bar off
@@ -6606,6 +6608,9 @@ const Chart = {
           else this.series.update({ time: bt, value: c });
         }
       }
+      // Appended across a gap (stale tail): the forming bar lands far right of the framed window —
+      // bring the live edge on screen or the chart reads frozen while it ticks off-screen.
+      if (bt - lastRow.time > sec) { try { this.inst.timeScale().scrollToRealTime(); } catch {} }
       // The Last line marks the last TRADED price, so it agrees with the candles drawn under it.
       // Pointing it at the quote put it a tick away from the series' own last-value label — two price
       // labels on one chart, disagreeing. The live quote still drives the header, where it belongs.
@@ -6782,6 +6787,20 @@ const Chart = {
       // real. Keep the richer series — this is what stops the deep chart from "flashing then collapsing to 2
       // bars": once the full history is in, a bad shallow fetch can't overwrite it.
       if (prev && prev.data && prev.data.length >= 6 && data.length < prev.data.length * 0.6) {
+        // RECENCY BEATS COUNT (2026-12-24 phone log): preload warmed 1m/5m/15m from a bank whose
+        // newest trade was 2026-10-10, building a huge STALE series; this guard then rejected every
+        // fresher series (27 recent bars, then xrpl.to's 1,441 live bars) on count alone, forever —
+        // the short tabs rendered October while Michael traded December. If the new series ends
+        // materially later than the cached one, the fresh tail wins: merge the cached depth in
+        // front of it (same prepend rule as the ledger/seed merges) and cache the merged result.
+        const prevLast = prev.data[prev.data.length - 1].time, newLast = data[data.length - 1].time;
+        if (newLast > prevLast + this._tfSec(tf)) {
+          const older = prev.data.filter(c => c && c.time < data[0].time);
+          const merged = older.length ? this._mergeCandles(older, data) : data;
+          DBG.info('Chart: refresh fresher (' + data.length + ' bars to ' + new Date(newLast * 1000).toISOString().slice(0, 10) + ' vs cached ' + prev.data.length + ' to ' + new Date(prevLast * 1000).toISOString().slice(0, 10) + ') for ' + tf + ' → merged ' + merged.length);
+          this._cc[ckey] = { data: merged.map(c => ({ ...c })), ts: now(), src: older.length ? 'merged' : src, coverage };
+          return { data: merged, src: older.length ? 'merged' : src, coverage };
+        }
         DBG.info('Chart: refresh shallow (' + data.length + '<' + prev.data.length + ') for ' + tf + ' → keep richer cache');
         return { data: prev.data.map(c => ({ ...c })), src: prev.src, coverage: prev.coverage || coverage };
       }
@@ -7275,7 +7294,15 @@ const Adapters = {
     // Intraday tabs only use recent trades so short-interval charts stay tight (not sparse islands
     // smeared across the token's whole life). The long tabs use the full deep history.
     const recentDays = { '1m': 2, '5m': 5, '15m': 14, '1h': 45 }[tf];
-    if (recentDays && trades.length) { const cut = now() - recentDays * 86400000; const r = trades.filter(t => t.ts >= cut); if (r.length >= 2) trades = r; }
+    if (recentDays && trades.length) {
+      const cut = now() - recentDays * 86400000; const r = trades.filter(t => t.ts >= cut);
+      if (r.length >= 2) trades = r;
+      // Intraday tabs NEVER fall back to the full-history sparse build (2026-12-24): a bank whose
+      // front had not freshened yet produced 9,142 one-minute bars ending weeks ago, and that
+      // poisoned series then out-counted every fresh one. No recent trades = no intraday series;
+      // the aggregator / live tail owns the short tabs until the bank front catches up.
+      else if (tf === '1m' || tf === '5m' || tf === '15m') trades = r;
+    }
     // history-span diagnostics — makes it impossible for a rich 18-month input to silently become a 38-day
     // output without the log showing where the span was lost.
     if (trades.length) { try { DBG.info('Chart history input token=' + ((opts.token && opts.token.currency) || '?') + ' tf=' + tf + ' account=' + short(opts.account || '?') + ' trades=' + trades.length + ' oldest=' + new Date(trades[0].ts).toISOString().slice(0, 10) + ' newest=' + new Date(trades[trades.length - 1].ts).toISOString().slice(0, 10)); } catch (e) {} }
@@ -17885,7 +17912,7 @@ you want to know.<br>
 tokens and pools you are viewing. Requests to xrpl.to carry a shared API key that ships inside the
 app and is the same for every user; it identifies the app, not you. You can supply your own key
 instead from ☰ → xrpl.to API Key.<br>
-• <b>A volume endpoint we operate</b> (volume-for-dex.vercel.app) — after a trade you make in this
+• <b>A volume endpoint we operate</b> (volume-for-dex-redcandlekiller.vercel.app) — after a trade you make in this
 app, and only then, it receives the app's name and the <b>transaction hash</b>. Nothing else: not
 your address, not the amount, not the token. The hash is already public and permanent on the ledger;
 sending it lets the trade be counted toward this app's volume. It is the one piece of your activity
