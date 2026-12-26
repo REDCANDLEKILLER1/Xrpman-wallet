@@ -142,7 +142,7 @@ label.fl{font-size:.66em;color:var(--text-dim);letter-spacing:1px;display:block;
 
 #chart{width:100%;height:300px;background:#000;border-radius:var(--radius-sm);border:1px solid var(--border);position:relative}
 .chart-controls{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
-.lowact{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--yellow);font-size:.74em;letter-spacing:1px;text-align:center;pointer-events:none;background:rgba(0,0,0,.5);padding:8px 14px;border-radius:8px;border:1px solid var(--yellow)}
+.lowact{position:absolute;z-index:6;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--yellow);font-size:.74em;letter-spacing:1px;text-align:center;pointer-events:none;background:rgba(0,0,0,.5);padding:8px 14px;border-radius:8px;border:1px solid var(--yellow)}
 .crosshair-readout{font-size:.66em;color:var(--text-dim);min-height:16px;margin-top:4px}
 .crosshair-readout .cx-d{color:var(--neon)}
 .chart-findings{margin-top:6px}
@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.154-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.155-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -4377,7 +4377,13 @@ const MarketData = {
   // simply doesn't track just returns "Token not found" from /token/. Fewer calls = less rate-limit pressure.
   _detailForm: null,
   _detailUrls(slug) {
-    return [{ form: 'token', url: this.base() + '/token/' + slug }];
+    const urls = [{ form: 'token', url: this.base() + '/token/' + slug }];
+    // QA fix 2026-12-25 (Dex review): verify the token identifier separately from availability —
+    // for hex-encoded currencies (e.g. XMEME) xrpl.to may only know the display-code form, and a
+    // 404 on the hex slug must not read as "this token has no data". One fallback form, no more.
+    const parts = String(slug || '').split('_');
+    if (parts.length >= 2) { const disp = curDisplay(parts.slice(1).join('_')); if (disp && disp !== parts.slice(1).join('_')) urls.push({ form: 'token-display', url: this.base() + '/token/' + parts[0] + '_' + disp }); }
+    return urls;
   },
   async _getDetail(slug, retries) {
     for (const { form, url } of this._detailUrls(slug)) {
@@ -5830,7 +5836,7 @@ const Data = {
     // OnTheDEX interval form is ambiguous across their versions (minutes vs 'D'/'W' letters). We can't probe
     // it from this env, so on the DAILY tab try BOTH '1440' and 'D' and take whichever returns bars — robust
     // to either API contract. Intraday stays on the known-good numeric minutes. (7d fetches daily; see ohlc.)
-    const imap = { '5m': ['5'], '15m': ['15'], '1h': ['60'], '6h': ['360', '240'], '24h': ['1440', 'D'], '7d': ['1440', 'D'] };   // 6h = 360 min (240 was 4h); keep 240 as a last-resort form, interval guard rejects a mismatch
+    const imap = { '1m': ['1'], '5m': ['5'], '15m': ['15'], '1h': ['60'], '6h': ['360', '240'], '24h': ['1440', 'D'], '7d': ['1440', 'D'] };   // 6h = 360 min (240 was 4h); keep 240 as a last-resort form, interval guard rejects a mismatch
     const ints = imap[tf] || ['60'];
     const iss = TK().issuer;
     const ck = '_otd_' + iss + '_' + curCode(TK().currency) + '|' + tf;   // 45s result cache: the preload cascade asks for daily twice (24h + 7d) — don't re-hit OnTheDEX and risk a rate-limit
@@ -5915,7 +5921,7 @@ const Data = {
     // can never render worse than the previous behaviour.
     const [norm, otd] = await Promise.all([
       this._fetchOHLC(interval, 2000).catch(() => null),
-      (tf !== '1m') ? this._fetchOTD(otdTf).catch(() => null) : Promise.resolve(null)
+      this._fetchOTD(otdTf).catch(() => null)   // QA fix 2026-12-25: 1m included — skipping OnTheDEX on 1m left that tab with a single source
     ]);
     // INTERVAL VALIDATION: reject a provider series whose rows don't actually line up with the requested
     // interval (xrpl.to fetched `interval`; OnTheDEX fetched `otdTf`) — a severe snap-collapse means wrong
@@ -6748,7 +6754,7 @@ const Chart = {
     // line"). If the aggregator series is missing the current bucket, append the FRESHER on-ledger bars (built
     // even when their span alone is too short for this tf) so the recent move renders as real candles. Only bars
     // NEWER than the aggregator's last are merged, so its clean deep history is never overwritten with noise.
-    if ((tf === '24h' || tf === '7d') && src === 'live' && data && data.length && !opts.ledgerOnly) {
+    if ((tf === '24h' || tf === '7d') && (src === 'live' || src === 'computed' || src === 'merged') && data && data.length && !opts.ledgerOnly) {
       const secB = TF_SEC[tf], lastT = data[data.length - 1].time, curB = Math.floor(now() / 1000 / secB) * secB;
       if (lastT < curB) {
         const pj = (Data._poolByToken && Data._poolByToken[tkey] && Data._poolByToken[tkey].pool) || (Data.pool && Data.pool._tkey === tkey ? Data.pool : null);
@@ -6756,7 +6762,7 @@ const Chart = {
         if (acct) {
           try {
             const tail = await Adapters.loadChartCandlesFromTxHistory(tf, { account: acct, token: { issuer: tokIss, currency: tokCur }, allowShort: true, cachedOnly: true });
-            const fresh = (tail || []).filter(c => c && c.time > lastT);   // ONLY newer-than-aggregator bars → never overwrite Gecko's clean history
+            const fresh = (tail || []).filter(c => c && c.time >= lastT);   // boundary bucket INCLUDED: _mergeCandles replaces (never sums) a same-time bar, so the bucket crossing the seed/provider cutoff is rebuilt from ledger trades instead of staying stale; older bars are never touched
             if (fresh.length) { data = this._mergeCandles(data, fresh); DBG.info('Chart ' + tf + ': bridged stale aggregator tail (last ' + new Date(lastT * 1000).toISOString().slice(0, 10) + ') with ' + fresh.length + ' fresher ledger bar(s)'); }
           } catch (e) { DBG.warn('stale-tail bridge failed: ' + (e && e.message)); }
         }
@@ -6795,6 +6801,7 @@ const Chart = {
       if (snapped.length >= 2) { let mn = snapped[0], mx = snapped[0]; for (const t of snapped) { if (t < mn) mn = t; if (t > mx) mx = t; } possible = Math.round((mx - mn) / sec) + 1; occPct = possible > 0 ? Math.min(100, occupiedBuckets / possible * 100) : null; }
       else if (snapped.length === 1) { possible = 1; occPct = 100; }
       coverage = { real: realRows.length, synth: synthBars, occupied: occupiedBuckets, possible, occupancyPct: occPct == null ? null : Math.round(occPct * 10) / 10 };
+      try { DBG.info('Chart ' + tf + ' latest bar ' + (data.length ? new Date(data[data.length - 1].time * 1000).toISOString() : 'none') + ' src=' + src); } catch (e) {}
       try { DBG.info('Chart ' + tf + ' pipeline rawOHLC=' + rawN + ' afterDropSpike=' + afterDrop + ' afterGapFill=' + afterGap + ' (synth=' + synthBars + ') afterDespike=' + afterDespike + ' ledgerCandidate=' + (ledgerData ? ledgerData.length : 0) + ' final=' + data.length + ' src=' + src); } catch (e) {}
       try { DBG.info('Chart ' + tf + ' coverage: real=' + realRows.length + ' synth=' + synthBars + ' possibleBuckets=' + possible + ' occupiedBuckets=' + occupiedBuckets + ' occupancy=' + (occPct == null ? '?' : occPct.toFixed(1) + '%') + (src === 'computed' ? ' src=ledger-amm' : ' src=' + src)); } catch (e) {}
     }
@@ -6895,7 +6902,13 @@ const Chart = {
         // Honest no-data state (PR #55 ticket 4): name what failed and offer a retry — never fake bars.
         const nd = $('chartNoData');
         if (nd) {
-          nd.innerHTML = '⚠ ' + t('No chart data available') + '<br><span style="opacity:.8">' + t('Sources failed') + ': ' + this._failedSources() + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
+          const _diag = (typeof Data !== 'undefined' && Data._ohlcDiag) || {};
+          const _anyBars = (_diag.xrplto || 0) + (_diag.otd || 0) + (_diag.gecko || 0) > 0;
+          // QA fix 2026-12-25 (Dex review): "no trades in this period" and "market data
+          // unavailable" are different conditions and must read differently on screen.
+          nd.innerHTML = _anyBars
+            ? '⚠ ' + t('No trades during this period')
+            : '⚠ ' + t('No chart data available') + '<br><span style="opacity:.8">' + t('Sources failed') + ': ' + this._failedSources() + '</span> <button class="btn-mini" onclick="Chart.retry()">' + t('Retry') + '</button>';
           nd.classList.remove('hidden');
         }
         this._driveMode = 'recover'; this._armNoDataRetry();   // recover on our own while the user watches — no manual retry needed
@@ -9927,15 +9940,20 @@ const WalletScan = {
   },
   async _nftList(addr) {
     const raw = [];
+    let partial = false, marker;
     try {
-      let marker, guard = 0;
+      let guard = 0;
       do {
         const r = await XRPL.req({ command: 'account_nfts', account: addr, limit: 400, marker });
         const arr = (r.result && r.result.account_nfts) || [];
         raw.push(...arr); marker = r.result && r.result.marker; guard++;
       } while (marker && guard < 30);   // follow the marker to the END — public nodes cap each page well below 400
-    } catch (e) { DBG.warn('WalletScan _nftList(' + short(addr) + '): ' + (e && e.message)); }
-    if (!raw.length) { try { (await NFT._fetchNfts(addr) || []).forEach(n => raw.push(n)); } catch {} }   // cross-origin fallback only if the node gave nothing
+      if (marker) partial = true;       // guard exhausted with pages still outstanding — this list is incomplete
+    } catch (e) { partial = raw.length > 0; DBG.warn('WalletScan _nftList(' + short(addr) + '): ' + (e && e.message)); }
+    if (!raw.length) { try { const fb = await NFT._fetchNfts(addr); if (fb) fb.forEach(n => raw.push(n)); else partial = true; } catch { partial = true; } }   // cross-origin fallback only if the node gave nothing
+    // QA fix 2026-12-25 (Dex review): a partial list must SAY so — the header/section counts carry
+    // the flag instead of presenting an incomplete count as the wallet's true NFT total.
+    this._nftPartial = partial;
     return raw.map(n => ({ id: n.NFTokenID, taxon: n.NFTokenTaxon, issuer: n.Issuer || '', serial: n.nft_serial || 0, uri: NFT._hex(n.URI || ''), flags: Number(n.Flags) || 0, xfee: Number(n.TransferFee) || 0 }));
   },
   // The wallet that ACTIVATED (first funded) this account = sender of its oldest transaction.
@@ -9996,7 +10014,7 @@ const WalletScan = {
     let html = head + `<div class="ws-grid">
       <div class="ws-card"><div class="ws-k">XRP Balance</div><div class="ws-v">${fmt(xrp, 4)}</div><div class="ws-s">${usd != null ? '$' + fmt(usd, 2) : ''}</div></div>
       <div class="ws-card"><div class="ws-k">Tokens</div><div class="ws-v">${toks.length}</div><div class="ws-s">${lps.length ? lps.length + ' LP position' + (lps.length > 1 ? 's' : '') : ''}</div></div>
-      <div class="ws-card"><div class="ws-k">NFTs</div><div class="ws-v">${(d.nfts || []).length}</div><div class="ws-s"></div></div>
+      <div class="ws-card"><div class="ws-k">NFTs</div><div class="ws-v" id="wsHeadNftCount">${d.nfts == null ? '…' : (d.nfts || []).length}</div><div class="ws-s" id="wsHeadNftSub">${this._nftPartial ? 'partial scan' : ''}</div></div>
       <div class="ws-card"><div class="ws-k">Reserve</div><div class="ws-v">${fmt(reserve, 1)}</div><div class="ws-s">spendable ${fmt(Math.max(0, xrp - reserve), 2)}</div></div>
     </div>`;
 
@@ -10073,7 +10091,12 @@ const WalletScan = {
     const items = await this._nftList(addr);
     if (this.cur !== addr) return;
     this.data.nfts = items;
-    const c = $('wsNftCount'); if (c) c.textContent = items.length;
+    // QA fix 2026-12-25: update BOTH counts — the header card used to keep its first-paint value
+    // (0, because the dossier paints before NFTs load) while the section below counted correctly.
+    const label = items.length + (this._nftPartial ? '+' : '');
+    const c = $('wsNftCount'); if (c) c.textContent = label;
+    const h = $('wsHeadNftCount'); if (h) h.textContent = label;
+    const hs = $('wsHeadNftSub'); if (hs) hs.textContent = this._nftPartial ? 'partial scan' : '';
     this._renderNftGrid();
   },
   _renderNftGrid() {
@@ -13777,7 +13800,7 @@ const NFT = {
   // disclosure that someone else can destroy this one too.
   FLAG: { BURNABLE: 1, ONLY_XRP: 2, TRUSTLINE: 4, TRANSFERABLE: 8 },
   _canSign() { return !!Wallet.addr && Wallet.walletType !== 'watch'; },
-  CACHE_KEY: 'xrpman_nft_meta_v4', TTL: 6048e5,
+  CACHE_KEY: 'xrpman_nft_meta_v5', TTL: 6048e5,
   // The NFT LIST itself is cached now, not just its metadata. account_nfts for a big vault takes ~10s,
   // and until now every visit to the tab paid that as a blank spinner. The last known list paints
   // instantly and the ledger fetch reconciles it in the background.
@@ -13856,11 +13879,25 @@ const NFT = {
   _typeFromMime(mime) { if (!mime) return null; mime = String(mime).toLowerCase(); if (mime.startsWith('audio/')) return 'audio'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('image/')) return 'image'; return null; },
   // Fetch an IPFS path by racing all gateways (Promise.any), aborting the losers. Returns the first
   // OK Response, or null if every gateway fails. This is what makes loading reliable on iOS Safari.
+  // Shared gateway budget (QA fix 2026-12-25, Dex review): the vault resolver and Wallet Scan
+  // thumbnails share this resolver, so the cap lives HERE, not per screen — at most GW_MAX
+  // gateway requests in flight across both, and every race is bounded by GW_TIMEOUT_MS
+  // (previously a race could hang forever on a dead gateway set).
+  GW_MAX: 12, GW_TIMEOUT_MS: 9000, _gwActive: 0, _gwWaiters: [],
+  async _gwAcquire() {
+    if (this._gwActive < this.GW_MAX) { this._gwActive++; return; }
+    await new Promise(res => this._gwWaiters.push(res)); this._gwActive++;
+  },
+  _gwRelease() { this._gwActive = Math.max(0, this._gwActive - 1); const w = this._gwWaiters.shift(); if (w) w(); },
   async _raceFetch(path) {
+    await this._gwAcquire();
     const ctrls = this.GATEWAYS.map(() => new AbortController());
     const ps = this.GATEWAYS.map((g, i) => fetch(g + path, { signal: ctrls[i].signal }).then(r => r.ok ? { r, i } : Promise.reject(new Error('status ' + r.status))));
-    try { const { r, i } = await Promise.any(ps); ctrls.forEach((c, j) => { if (j !== i) try { c.abort(); } catch {} }); return r; }
-    catch { return null; }
+    let timer = null;
+    const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('gateway race timeout')), this.GW_TIMEOUT_MS); });
+    try { const { r, i } = await Promise.race([Promise.any(ps), timeout]); ctrls.forEach((c, j) => { if (j !== i) try { c.abort(); } catch {} }); return r; }
+    catch { ctrls.forEach(c => { try { c.abort(); } catch {} }); return null; }
+    finally { if (timer) clearTimeout(timer); this._gwRelease(); }
   },
   // Gather candidate media files from nested metadata schemas: properties.files[], files[], assets[], media[].
   _candidates(m) {
@@ -13907,7 +13944,15 @@ const NFT = {
     const c = this._cache[it.id];
     if (c && c.type) { Object.assign(it, { type: c.type, media: c.media, thumb: c.thumb, name: c.name, coll: c.coll }); return; }
     const uri = this._resolve(it.uri); if (!uri) { it.reason = 'unresolvable-uri'; return; }
-    const fin = (reason) => { it.reason = reason; if (!it.name) it.name = '#' + (it.serial || ''); this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name, coll: it.coll || '', t: Date.now() }; this._tally(it); };
+    const fin = (reason) => { it.reason = reason; if (!it.name) it.name = '#' + (it.serial || '');
+      // QA fix 2026-12-25: a FAILED resolution (every gateway failed, fetch error, unparseable or
+      // media-less metadata) must never enter the persistent cache — caching it as a fake image
+      // URL is what kept tiles broken for the cache's whole 7-day TTL. Failures stay in-memory
+      // only, flagged _unresolved so the calmer retry pass in _resolveMeta gets another shot.
+      const FAILED = reason === 'gateways-failed→img' || reason === 'fetch-error→img' || reason === 'json-parse-fail→img' || reason === 'json-no-media';
+      if (FAILED) { it._unresolved = true; }
+      else { it._unresolved = false; this._cache[it.id] = { type: it.type, media: it.media, thumb: it.thumb, name: it.name, coll: it.coll || '', t: Date.now() }; }
+      this._tally(it); };
     const dt = this._detectType(uri);
     if (dt !== 'data') { it.type = dt; it.media = uri; it.thumb = dt === 'image' ? uri : ''; it.fetchStatus = 'direct-uri'; it.mediaStatus = dt; return fin('direct-uri'); }
     try {
@@ -14091,8 +14136,19 @@ const NFT = {
         this._scheduleRender();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(60, total) }, worker));   // 60-wide pool (deck-style)
+    await Promise.all(Array.from({ length: Math.min(6, total) }, worker));   // QA fix 2026-12-25: 6-wide pool (was 60 — the burst throttled every gateway, then the failures were cached)
     if (this._scanned !== addr) return;
+    // One calmer retry pass over the failures only: narrower pool, a breath of backoff first.
+    const retry = (this._items || []).filter(it => it._unresolved);
+    if (retry.length) {
+      DBG.info('NFT: calmer retry pass over ' + retry.length + ' failed resolution(s)');
+      await new Promise(r => setTimeout(r, 800));
+      if (this._scanned !== addr) return;
+      let j = 0;
+      const rworker = async () => { while (j < retry.length) { if (this._scanned !== addr) return; const it = retry[j++]; it._unresolved = false; delete it.type; try { await this._meta(it); } catch (e) { it.reason = 'worker-throw'; } this._scheduleRender(); } };
+      await Promise.all(Array.from({ length: Math.min(3, retry.length) }, rworker));
+      if (this._scanned !== addr) return;
+    }
     this.saveCache();
     this._finalizeMeta(addr);
   },
@@ -14772,6 +14828,23 @@ const AMM = {
     setOpts('wdMode', [[0, t('Two-sided (burn LP → XRP + %s)').replace('%s', sym)], [1, t('One-sided XRP only')], [2, t('One-sided %s only').replace('%s', sym)], [3, t('Withdraw all')], [4, t('Withdraw exact asset out')]]);
     const wm = $('wdMode'); if (wm && wm.options.length >= 3) { wm.options[0].text = 'Two-sided (burn LP → XRP + ' + sym + ')'; wm.options[2].text = 'One-sided ' + sym + ' only'; }
   },
+  // QA fix 2026-12-25 (Dex review): after a deposit/withdraw/vote the pool page used to fire ONE
+  // re-render 3.5s later — often before the validated ledger state was visible — and then never
+  // again, so "Your LP Tokens" kept showing the pre-tx balance and a successful deposit looked
+  // lost. Now: invalidate the trustline snapshot + pool cache, mark the LP row as refreshing,
+  // and re-read from the ledger until the balance actually changes (bounded retries).
+  async _refreshAfterTx(beforeLp) {
+    const addr = Wallet.addr; if (!addr) return;
+    try { Data._lineSnapshots && Data._lineSnapshots.delete(addr); } catch {}
+    try { Data.poolTs = 0; } catch {}
+    const el = $('amm_lp'); if (el) el.textContent = t('Refreshing…');
+    for (const wait of [2500, 5000, 9000]) {
+      await new Promise(r => setTimeout(r, wait));
+      if (Wallet.addr !== addr) return;
+      try { await this.render(); } catch {}
+      if (Wallet._lpBal != null && Wallet._lpBal !== beforeLp) return;   // ledger now shows the new balance — done
+    }
+  },
   async render() {
     this._applyLabels();
     const gen = this._renderGen = (this._renderGen || 0) + 1, addr = Wallet.addr;
@@ -14912,7 +14985,7 @@ const AMM = {
     try { window.xrpmanReact && window.xrpmanReact('deposit'); } catch {}
     Confirm.show('Confirm AMM Deposit', lines, async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('ammdep'), label: 'AMM Deposit' });
-      if (res.signed) { toast('Deposit submitted', 'ok'); setTimeout(() => this.render(), 3500); }
+      if (res.signed) { toast('Deposit submitted', 'ok'); this._refreshAfterTx(Wallet._lpBal); }
     });
   },
   onWdMode() {
@@ -15015,7 +15088,7 @@ const AMM = {
     try { window.xrpmanReact && window.xrpmanReact('withdraw'); } catch {}
     Confirm.show('Confirm AMM Withdraw', lines, async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('ammwd'), label: 'AMM Withdraw' });
-      if (res.signed) { toast('Withdraw submitted', 'ok'); setTimeout(() => this.render(), 3500); }
+      if (res.signed) { toast('Withdraw submitted', 'ok'); this._refreshAfterTx(Wallet._lpBal); }
     });
   },
   onVoteSlider() {
@@ -15039,7 +15112,7 @@ const AMM = {
       ['Weight', 'Proportional to LP holdings'], ['Issuer', short(iss)]
     ], async () => {
       const res = await Wallet.signAndSubmit(tx, { cid: Xaman.newCid('ammvote'), label: 'AMM Fee Vote' });
-      if (res.signed) { toast('Vote submitted', 'ok'); setTimeout(() => this.render(), 3500); }
+      if (res.signed) { toast('Vote submitted', 'ok'); this._refreshAfterTx(Wallet._lpBal); }
     });
   },
   guard() {
@@ -15098,6 +15171,19 @@ const Info = {
     } catch (e) { DBG.warn('Token info: issuer account_info failed — ' + ((e.data && e.data.error) || e.message)); }
 
     let t = null; try { t = await MarketData.tokenDetail(); } catch {}
+    if (!t) {
+      // QA fix 2026-12-25: tokenDetail returned nothing (xrpl.to doesn't track this token or is
+      // down). The page used to sit on em-dashes with no explanation. Say so, and fill the one
+      // metric the ledger itself can answer — holder count from the issuer's trustlines —
+      // instead of leaving every field blank. Unavailable stays unavailable, never a fake zero.
+      DBG.warn('Token info: no provider detail for ' + short(TK().issuer) + ' — fields stay unavailable, holders fall back to the ledger');
+      try {
+        const lr = await XRPL.req({ command: 'account_lines', account: TK().issuer, limit: 400, ledger_index: 'validated' });
+        const code = curCode(TK().currency);
+        const holders = ((lr.result && lr.result.lines) || []).filter(l => l.currency === code && Number(l.balance) !== 0).length;
+        if (holders) this._set('md_holders', fmt(holders, 0) + '+');
+      } catch {}
+    }
     if (t) {
       const vol = this._pick(t, ['vol24hxrp', 'vol24h']);
       if (vol != null) this._set('m_vol', fmt(vol, vol < 1 ? 4 : 0) + ' XRP');
