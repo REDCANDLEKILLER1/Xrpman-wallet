@@ -69,8 +69,30 @@ test('saved NFT list TTL is 30 days so the warm paint almost always lands', () =
   assert.ok(source.includes('LIST_TTL: 2592e6'), 'LIST_TTL is 30 days in ms');
 });
 
+test('scan status narrates the stage into the spinner message (no silent mystery)', async () => {
+  const el = { textContent: '' };
+  let fetches = 0;
+  const c = nftCtx({
+    document: { getElementById: id => (id === 'nftScanMsg' ? el : null) },
+    fetch: async () => {
+      fetches++;
+      if (fetches === 1) return { json: async () => ({ result: { error: 'tooBusy' } }) };
+      return { json: async () => ({ result: { account_nfts: [{ NFTokenID: 'N1' }] } }) };
+    },
+    XRPL: { req: async () => ({ result: { account_nfts: [] } }) },
+  });
+  c.NFT._scanT0 = Date.now();
+  const out = await c.NFT._fetchNfts('rSOMEWALLET');
+  assert.equal(out.length, 1);
+  assert.ok(el.textContent.includes('another try'), 'retry stage was painted, got: ' + el.textContent);
+  // Elapsed seconds append once the wait runs long.
+  c.NFT._scanT0 = Date.now() - 7000;
+  c.NFT._paintScanMsg();
+  assert.ok(/· 7s$/.test(el.textContent), 'elapsed seconds appended, got: ' + el.textContent);
+});
+
 test('version + service worker bumped for this change set', () => {
   const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.ok(source.includes("const APP_VERSION = 'v2.6.156-hybrid-xrpla-history'"));
-  assert.ok(sw.includes("const CACHE = 'xrpman-shell-v8'"));
+  assert.ok(source.includes("const APP_VERSION = 'v2.6.157-hybrid-xrpla-history'"));
+  assert.ok(sw.includes("const CACHE = 'xrpman-shell-v9'"));
 });

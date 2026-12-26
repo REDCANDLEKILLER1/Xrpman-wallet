@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.156-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.157-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -14033,6 +14033,7 @@ const NFT = {
     const t0 = Date.now();
     const first = await this._fetchNftsClusterOnce(addr, t0);
     if (!first.error || !first.overload || first.arr.length) return first;
+    this._scanStatus('Main source is busy — giving it another try…');
     await new Promise(res => setTimeout(res, 1200));
     DBG.info('NFT: xrplcluster retrying after overload · ' + (Date.now() - t0) + 'ms');
     const second = await this._fetchNftsClusterOnce(addr, t0);
@@ -14056,7 +14057,7 @@ const NFT = {
   async _fetchNfts(addr) {
     const t0 = Date.now();
     let wsP = null;
-    const startWs = () => { if (!wsP) { DBG.info('NFT: websocket fallback started · ' + (Date.now() - t0) + 'ms'); wsP = this._fetchNftsWs(addr); } return wsP; };
+    const startWs = (why) => { if (!wsP) { DBG.info('NFT: websocket fallback started · ' + (Date.now() - t0) + 'ms'); this._scanStatus(why || 'Switching to the backup connection…'); wsP = this._fetchNftsWs(addr); } return wsP; };
     const clusterP = this._fetchNftsCluster(addr);
     let hedgeT = null;
     const hedged = new Promise(res => { hedgeT = setTimeout(() => res('hedge'), 3000); });
@@ -14067,9 +14068,9 @@ const NFT = {
       cl = first.v;
       if (cl.arr.length) { DBG.info('NFT: source won: xrplcluster · ' + cl.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return cl.arr; }
       if (cl.answered && !cl.error) return cl.arr;   // a genuine empty vault — no fallback needed
-      startWs();                                       // cluster error / no answer → fallback NOW, not after it gives up
+      startWs('Main source is busy — switching to the backup connection…');   // cluster error / no answer → fallback NOW, not after it gives up
     } else {
-      startWs();                                       // cluster silent for 3s → hedge with the websocket
+      startWs('Taking a while — checking the backup connection too…');        // cluster silent for 3s → hedge with the websocket
     }
     // First NON-EMPTY answer wins between the websocket and the (possibly retrying) cluster.
     // Awaiting the websocket alone is what burned 53s on 2026-12-26: it queued behind governor
@@ -14094,10 +14095,25 @@ const NFT = {
   // _scanning is set here and cleared in a finally. It used to be cleared only on the success paths,
   // so a throw in _applyMeta / _saveList / renderGrid left it true — and render() gates on
   // !_scanning, which wedged the vault behind its spinner until the app was reloaded.
+  // The cold-scan spinner used to be a silent mystery (phone log 2026-12-26: 53s of it).
+  // The stage text says what the fetch is doing right now, and a 1s tick appends the
+  // elapsed seconds so a long wait reads as progress, not a hang. Michael's ask, verbatim
+  // in spirit: "let it know what's going on… so it won't be a mystery."
+  _scanStage: '', _scanT0: 0, _scanTickT: null,
+  _scanStatus(msg) { this._scanStage = msg; this._paintScanMsg(); },
+  _paintScanMsg() {
+    try {
+      const el = document.getElementById('nftScanMsg'); if (!el) return;
+      const s = this._scanT0 ? Math.max(0, Math.round((Date.now() - this._scanT0) / 1000)) : 0;
+      el.textContent = this._scanStage + (s >= 3 ? ' · ' + s + 's' : '');
+    } catch {}
+  },
   async scan(addr) {
-    this._scanning = true;
+    this._scanning = true; this._scanT0 = Date.now(); this._scanStage = 'Scanning the ledger…';
+    if (this._scanTickT) clearInterval(this._scanTickT);
+    this._scanTickT = setInterval(() => this._paintScanMsg(), 1000);
     try { await this._scanBody(addr); }
-    finally { this._scanning = false; }
+    finally { this._scanning = false; if (this._scanTickT) { clearInterval(this._scanTickT); this._scanTickT = null; } }
   },
   async _scanBody(addr) {
     this.loadCache();
