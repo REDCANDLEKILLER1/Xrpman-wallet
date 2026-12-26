@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.153-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.154-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -5106,9 +5106,28 @@ const Data = {
   },
 
   async account(addr) {
+    return this._account(addr, null);
+  },
+
+  // Snapshot-reuse variant for read-only scans (2026-12-25): accountLines() stores every
+  // completed snapshot in _lineSnapshots but nothing ever read it back, so back-to-back scans
+  // of the same wallet re-fetched the full trustline page from the node every time (a 99-line
+  // wallet was logged fetched 4× in 30s during one scan session). WalletScan uses this: a
+  // snapshot ≤30s old serves the lines leg while account_info still fetches live.
+  // Balance-critical callers (Wallet.refresh and friends) keep using account(), which always
+  // fetches live, exactly as before.
+  async accountCached(addr) {
+    const snap = this._lineSnapshots.get(addr);
+    const freshSnap = (snap && (now() - snap.ts < 30000)) ? snap : null;
+    if (freshSnap) { try { DBG.info('LP trustlines snapshot ' + short(addr) + ' · ' + freshSnap.lines.length + ' lines · age ' + Math.round((now() - freshSnap.ts) / 1000) + 's'); } catch {} }
+    return this._account(addr, freshSnap);
+  },
+
+  async _account(addr, freshSnap) {
     const [infoR, linesR] = await Promise.all([
       XRPL.req({ command: 'account_info', account: addr, ledger_index: 'validated' }, { foreground: true, timeoutMs: 12000 }).catch(e => ({ __err: e })),
-      this.accountLines(addr).then(s => ({ result: { lines: s.lines } })).catch(e => ({ __err: e }))
+      freshSnap ? Promise.resolve({ result: { lines: freshSnap.lines } })
+        : this.accountLines(addr).then(s => ({ result: { lines: s.lines } })).catch(e => ({ __err: e }))
     ]);
     const infoError = (infoR && infoR.__err && (infoR.__err.data && infoR.__err.data.error || infoR.__err.message)) || null;
     const linesError = (linesR && linesR.__err && (linesR.__err.data && linesR.__err.data.error || linesR.__err.message)) || null;
@@ -9872,19 +9891,39 @@ const WalletScan = {
     const inp = $('wsInput'); if (inp) inp.value = addr;
     body.innerHTML = '<div class="spinner" style="margin:30px auto"></div>';
     try {
-      const [acct, activ, txs] = await Promise.all([
-        Data.account(addr),
-        this._activatedBy(addr),
-        this._history(addr)
-      ]);
+      // FAST PAINT (2026-12-25 phone log): the dossier used to wait on ALL THREE reads before
+      // painting anything — including _activatedBy, a FORWARD account_tx (the most expensive
+      // history query there is), and _history, both serialized on the governor's single
+      // account_tx lane behind whatever the chart/Tx tabs had queued (one logged issuer fetch
+      // took 28s; the scan sat on a spinner the whole time). The dossier needs only the
+      // account snapshot (account_info + one trustline page, ~1s). Activation and connection
+      // history now load in the BACKGROUND, exactly like NFTs already did, and fill their
+      // sections in when they land.
+      const acct = await (typeof Data.accountCached === 'function' ? Data.accountCached(addr) : Data.account(addr));
       if (this.cur !== addr) return;          // a newer scan superseded this one
-      this.data = { addr, acct, activ, txs, nfts: null };
+      this.data = { addr, acct, activ: null, txs: { events: [], peers: [] }, nfts: null, extrasLoaded: false };
       this.renderDossier();
       this._loadNfts(addr);                   // NFTs load in the background so the dossier never waits on 2k+ tokens
+      this._loadExtras(addr);                 // activation + connections, background — never blocks the dossier
     } catch (e) {
       DBG.warn('WalletScan(' + short(addr) + ') failed: ' + (e && e.message));
       if (this.cur === addr && $('wsBody')) $('wsBody').innerHTML = '<p class="note" style="text-align:center;margin:20px 0">Scan failed — the node may be rate-limited. Try again.</p>';
     }
+  },
+  // Background half of scan(): the two account_tx reads (activation lookup + recent history
+  // for the connections graph). Fills the activation row and mounts the graph in place when
+  // they land; a superseded scan's results are dropped, never painted.
+  async _loadExtras(addr) {
+    let activ = null, txs = { events: [], peers: [] };
+    try { [activ, txs] = await Promise.all([this._activatedBy(addr), this._history(addr)]); } catch {}
+    if (this.cur !== addr || !this.data || this.data.addr !== addr) return;
+    this.data.activ = activ; this.data.txs = txs || { events: [], peers: [] }; this.data.extrasLoaded = true;
+    const host = $('wsActiv');
+    if (host && activ && activ.by) host.innerHTML = this._activRowHtml(addr, activ);
+    if ($('wsGraphHost')) { try { this._mountGraph(); } catch {} }
+  },
+  _activRowHtml(addr, av) {
+    return `<div class="ws-row" onclick="WalletScan.navTo('${av.by}')"><span class="ws-row-k">Activated by</span><span class="ws-row-v">${short(av.by)}${av.ts ? ' · ' + new Date(av.ts).toLocaleDateString(undefined, { year: '2-digit', month: 'short', day: 'numeric' }) : ''} 🕵️</span></div>`;
   },
   async _nftList(addr) {
     const raw = [];
@@ -9962,7 +10001,7 @@ const WalletScan = {
     </div>`;
 
     const av = d.activ;
-    if (av && av.by) html += `<div class="ws-row" onclick="WalletScan.navTo('${av.by}')"><span class="ws-row-k">Activated by</span><span class="ws-row-v">${short(av.by)}${av.ts ? ' · ' + new Date(av.ts).toLocaleDateString(undefined, { year: '2-digit', month: 'short', day: 'numeric' }) : ''} 🕵️</span></div>`;
+    html += `<div id="wsActiv">${(av && av.by) ? this._activRowHtml(d.addr, av) : ''}</div>`;
 
     if (toks.length) html += `<div class="disco-h">Token Holdings <span class="ws-graphhint">tap to open chart</span></div>` + toks.slice(0, 40).map(l => `<div class="tokrow tap" onclick="WalletScan.loadToken('${l.account}','${l.currency}')">
       ${Registry.iconHtml(l.account, l.currency, 'ic')}
@@ -9980,7 +10019,10 @@ const WalletScan = {
     body.innerHTML = html;
     if (d.nfts != null) this._renderNftGrid();   // already loaded → render now; otherwise _loadNfts fills it
     this._loadActivity(this.cur, 0);
-    this._mountGraph();
+    // The connections graph needs the background history (peers) — mount it only once extras
+    // have landed; _loadExtras mounts it in place when they do.
+    if (d.extrasLoaded) this._mountGraph();
+    else { const gh = $('wsGraphHost'); if (gh) gh.innerHTML = '<p class="note" style="text-align:center;padding:24px">Loading connections…</p>'; }
   },
   // ── paginated on-ledger activity: 50 per page, marker-based ‹ back / next › navigation ──
   async _loadActivity(addr, dir) {
