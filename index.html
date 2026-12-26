@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.155-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.156-hybrid-xrpla-history';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -3710,9 +3710,9 @@ const XRPL = {
   _priority(r) {
     const c = String((r && r.command) || '');
     if (/^(account_info|account_lines|account_offers|ledger_current|ledger)$/.test(c)) return 0;
-    if (/^(book_offers|gateway_balances)$/.test(c)) return 1;
+    if (/^(book_offers|gateway_balances|account_nfts)$/.test(c)) return 1;
     if (c === 'amm_info') return 2;
-    if (/^(account_objects|ledger_entry|nft_sell_offers|nft_buy_offers|account_nfts)$/.test(c)) return 3;
+    if (/^(account_objects|ledger_entry|nft_sell_offers|nft_buy_offers)$/.test(c)) return 3;
     if (c === 'account_tx') return 5;
     return 2;
   },
@@ -13804,7 +13804,7 @@ const NFT = {
   // The NFT LIST itself is cached now, not just its metadata. account_nfts for a big vault takes ~10s,
   // and until now every visit to the tab paid that as a blank spinner. The last known list paints
   // instantly and the ledger fetch reconciles it in the background.
-  LIST_KEY: 'xrpman_nft_list_v1', LIST_TTL: 6048e5, LIST_KEEP: 3,
+  LIST_KEY: 'xrpman_nft_list_v1', LIST_TTL: 2592e6, LIST_KEEP: 3,
   _cache: null, _items: [], _scanned: null, _scanning: false, _refreshing: false,
   filter: 'all', group: 'coll', sort: 'new', q: '', page: 0, PAGE: 100, openColl: null, _st: null,
   loadCache() {
@@ -13996,8 +13996,14 @@ const NFT = {
   // answered within ~3s, or immediately on a cluster error; the first NON-EMPTY
   // answer wins. An error is a failure, never a 0: the answered-vs-failed distinction
   // is preserved (null = every source failed, [] = a source answered "none").
-  async _fetchNftsCluster(addr) {
-    const t0 = Date.now(); let arr = [], answered = false, error = false;
+  // F8 (phone log 2026-12-26): the hedge still lost when the cluster shed ONE tooBusy
+  // and the websocket then sat behind a fresh 30s backpressure window (53s total).
+  // Three reinforcements: the cluster retries once after an overload error; the
+  // websocket's account_nfts rides governor priority 1 so backpressure cannot park
+  // it behind background reads; and once both are running, the first non-empty
+  // answer wins instead of the websocket being awaited to completion.
+  async _fetchNftsClusterOnce(addr, t0) {
+    let arr = [], answered = false, error = false, overload = false;
     try {
       let marker, g = 0;
       do {
@@ -14009,7 +14015,7 @@ const NFT = {
         if (d && d.result && d.result.error) {
           // actNotFound means the account holds nothing — an answer. Anything else is a failure.
           if (/actNotFound|Account not found/i.test(d.result.error)) answered = true;
-          else { error = true; DBG.warn('NFT: xrplcluster error → ' + d.result.error); }
+          else { error = true; overload = /tooBusy|slowDown|too much load|overload|rate.?limit|\b429\b/i.test(String(d.result.error)); DBG.warn('NFT: xrplcluster error → ' + d.result.error); }
           break;
         }
         const page = d && d.result && d.result.account_nfts; if (!page) { error = !answered; break; }
@@ -14017,7 +14023,20 @@ const NFT = {
       } while (marker && ++g < 80);
       DBG.info('NFT: xrplcluster ' + (error ? 'failed' : 'returned ' + arr.length) + ' for ' + short(addr) + ' · ' + (Date.now() - t0) + 'ms');
     } catch (e) { error = true; DBG.error('NFT: xrplcluster fetch threw (CORS/network?): ' + e.message); }
-    return { arr, answered, error, ms: Date.now() - t0 };
+    return { arr, answered, error, overload, ms: Date.now() - t0 };
+  },
+  // tooBusy is the cluster shedding load for a moment, not a verdict — one retry after a short
+  // pause lands most of the time (phone log 2026-12-26: a single tooBusy pushed the vault onto
+  // the governed websocket, which sat behind backpressure for 53s). The retry runs inside this
+  // promise, so the hedged race in _fetchNfts can still take it if it lands before the websocket.
+  async _fetchNftsCluster(addr) {
+    const t0 = Date.now();
+    const first = await this._fetchNftsClusterOnce(addr, t0);
+    if (!first.error || !first.overload || first.arr.length) return first;
+    await new Promise(res => setTimeout(res, 1200));
+    DBG.info('NFT: xrplcluster retrying after overload · ' + (Date.now() - t0) + 'ms');
+    const second = await this._fetchNftsClusterOnce(addr, t0);
+    return (second.answered || second.arr.length) ? second : first;
   },
   async _fetchNftsWs(addr) {
     const t0 = Date.now(); let arr = [], answered = false;
@@ -14052,10 +14071,23 @@ const NFT = {
     } else {
       startWs();                                       // cluster silent for 3s → hedge with the websocket
     }
-    const ws = await startWs();
-    if (ws.arr.length) { DBG.info('NFT: source won: websocket · ' + ws.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return ws.arr; }
-    if (!cl) cl = await clusterP;                      // hedged: the cluster may still land after the ws
-    if (cl.arr.length) { DBG.info('NFT: source won: xrplcluster · ' + cl.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return cl.arr; }
+    // First NON-EMPTY answer wins between the websocket and the (possibly retrying) cluster.
+    // Awaiting the websocket alone is what burned 53s on 2026-12-26: it queued behind governor
+    // backpressure while the cluster had already recovered and could have answered in ~2s.
+    const contenders = [
+      startWs().then(v => ({ src: 'websocket', v })),
+      clusterP.then(v => ({ src: 'xrplcluster', v })),
+    ];
+    const winner = await new Promise(res => {
+      let pending = contenders.length;
+      contenders.forEach(p => p.then(({ src, v }) => {
+        if (v.arr.length) res({ src, v });
+        else if (--pending === 0) res(null);
+      }));
+    });
+    if (winner) { DBG.info('NFT: source won: ' + winner.src + ' · ' + winner.v.arr.length + ' · ' + (Date.now() - t0) + 'ms total'); return winner.v.arr; }
+    const ws = (await contenders[0]).v;
+    if (!cl) cl = (await contenders[1]).v;
     const answered = cl.answered || ws.answered;
     return answered ? ws.arr : null;
   },

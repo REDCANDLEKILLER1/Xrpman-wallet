@@ -80,8 +80,10 @@ test('LP refresh: deposit/withdraw/vote re-render until the balance moves', () =
 });
 
 test('version + service worker bumped for this change set', () => {
-  assert.ok(source.includes("const APP_VERSION = 'v2.6.155-hybrid-xrpla-history'"));
-  assert.ok(sw.includes("const CACHE = 'xrpman-shell-v7'"));
+  // This change set shipped as v2.6.155 / shell v7; later bumps supersede the exact
+  // strings, so pin that the version moved PAST this set's base (v2.6.154 / v6).
+  assert.ok(!source.includes("const APP_VERSION = 'v2.6.154-hybrid-xrpla-history'"), 'APP_VERSION bumped off the v2.6.154 base');
+  assert.ok(!sw.includes("const CACHE = 'xrpman-shell-v6'"), 'service worker cache bumped off v6');
 });
 
 // ── behavioural: NFT slice — failures never enter the persistent cache ──────
