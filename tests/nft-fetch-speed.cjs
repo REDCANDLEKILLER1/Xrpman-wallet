@@ -93,6 +93,6 @@ test('scan status narrates the stage into the spinner message (no silent mystery
 
 test('version + service worker bumped for this change set', () => {
   const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.ok(source.includes("const APP_VERSION = 'v2.6.157-hybrid-xrpla-history'"));
-  assert.ok(sw.includes("const CACHE = 'xrpman-shell-v9'"));
+  assert.ok(source.includes("const APP_VERSION = 'v2.6.158-sw-settle'"));
+  assert.ok(sw.includes("const CACHE = 'xrpman-shell-v10'"));
 });

@@ -2019,7 +2019,7 @@ body.cockpit .dock-body{padding:4px 12px 12px}
 // One message for every "a request failed, so this screen would be a lie" case: Pools, Portfolio's
 // history scan, and the NFT vault. One string means one dictionary key rather than four.
 const POOL_OFFLINE = "Couldn’t reach a node just now — rather than show you something wrong, here’s nothing. Try again in a moment.";
-const APP_VERSION = 'v2.6.157-hybrid-xrpla-history';
+const APP_VERSION = 'v2.6.158-sw-settle';
 // ── Brand marks, embedded ─────────────────────────────────────────────────────────────────────────
 // 160px WebP data URIs. These used to be xumm.app avatar URLs, which meant our OWN tokens' icons were
 // one dead host — or one ad-blocker list — away from disappearing. A data URI cannot be blocked,
@@ -17571,12 +17571,11 @@ const PWA = {
 
   register() {
     if (!('serviceWorker' in navigator)) return;
-    // When a freshly-installed SW takes control, the page is running the OLD build → reload once onto
-    // the new one. Only arm this if a controller already exists, so a first-ever install doesn't reload.
-    if (navigator.serviceWorker.controller) {
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
-    }
+    // NO reload on SW takeover (v2.6.158, Michael's first-open restart report 2026-12-29):
+    // a new worker no longer forces its way in mid-session — sw.js waits for the next
+    // launch — and this page never reloads in response to one. Build freshness is the
+    // version gate's job (_gateBoot/_checkVersion below): it settles BEFORE the lock
+    // screen, so an update can never land on top of the user's unlock again.
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').then(reg => {
         this._reg = reg;
